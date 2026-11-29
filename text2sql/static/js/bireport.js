@@ -98,7 +98,9 @@ export function renderReport(payload, opts = {}) {
 
   function statements(c) {
     return h('ul', { class: 'bi-items' }, c.items.map(it => h('li', {},
-      h('span', { class: 'badge ' + KIND[it.kind][1] }, KIND[it.kind][0]), ' ', it.text,
+      h('span', { class: 'badge ' + KIND[it.kind][1] }, KIND[it.kind][0]),
+      it.source === 'computed' ? h('span', { class: 'badge', title: 'Written by AskData from the data, not by the AI' }, '∑ from the data')
+        : it.source === 'ai' ? h('span', { class: 'badge', title: 'Written by the AI; any figure in it was checked against the data' }, '✨ AI') : null, ' ', it.text,
       h('span', { class: 'small dim' }, '  — based on ', it.evidence.map(e => titles[e] || e).join('; ')))));
   }
 

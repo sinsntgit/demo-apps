@@ -84,6 +84,54 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await page.locator('#bi-host .bi-section').first().screenshot({ path: `${OUT}/bi-preview-phone.png` });
   });
 
+  await step('AI based Business Intelligence Assistant: pick answers, generate, preview', async () => {
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await page.goto(B + '#/reports'); await page.reload();
+    await page.click('button:has-text("AI based Business Intelligence Assistant")');
+    await page.waitForSelector('.modal .bi-pick-row');
+    for (const q of ['revenue by region', 'revenue by month']) await page.locator('.modal .bi-pick-row', { has: page.locator(`.bi-pick-q:text-is("${q}")`) }).first().locator('input').check();
+    await page.fill('.modal input[placeholder^="e.g. Sales, Profitability"]', 'Retail sales review');
+    await page.locator('.modal label.field', { hasText: 'Audience' }).locator('select').selectOption('CFO');
+    await page.locator('.modal label.field', { hasText: 'Template' }).locator('select').selectOption('sales');
+    if (!(await page.locator('.modal .banner.info').innerText()).includes('no figures')) throw new Error('privacy note');
+    await page.locator('.modal').screenshot({ path: `${OUT}/bi-assistant.png` });
+    await page.click('.modal footer .primary');
+    await page.waitForSelector('.modal .bi-report .bi-kpi-value', { timeout: 30000 }); await page.waitForTimeout(1200);
+    const t = await page.locator('.modal .bi-report').innerText();
+    for (const want of ['Retail sales review', 'For CFO', 'Key figures (computed from the data)', '∑ from the data', '✨ AI', 'Source: “revenue by region”'])
+      if (!t.includes(want)) throw new Error('preview lacks ' + want);
+    await page.click('.modal summary:has-text("About this report")');
+    if (!(await page.locator('.modal .bi-about').innerText()).includes('no figures')) throw new Error('about');
+    const drawn = await page.$$eval('.modal canvas', cs => cs.filter(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n > 500; }).length);
+    if (drawn < 3) throw new Error('charts drawn: ' + drawn);
+    await page.click('.modal header button[aria-label="Maximise"]'); await page.waitForTimeout(600);
+    await page.setViewportSize({ width: 1320, height: 2400 }); await page.waitForTimeout(600);
+    await page.locator('.modal').screenshot({ path: `${OUT}/bi-generated.png` });
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await page.click('.modal footer button:text-is("Close")');
+  });
+
+  await step('a made-up figure from the AI is removed and the removal is shown', async () => {
+    await page.click('button:has-text("AI based Business Intelligence Assistant")'); await page.waitForSelector('.modal .bi-pick-row');
+    for (const q of ['revenue by region', 'revenue by month']) await page.locator('.modal .bi-pick-row', { has: page.locator(`.bi-pick-q:text-is("${q}")`) }).first().locator('input').check();
+    await page.fill('.modal input[placeholder^="e.g. Sales, Profitability"]', 'Fabricate and inject test');
+    await page.click('.modal footer .primary'); await page.waitForSelector('.modal .bi-report', { timeout: 30000 });
+    const t = await page.locator('.modal').innerText();
+    if (t.includes('47%') || t.includes('alert(1)')) throw new Error('unchecked content shown');
+    await page.click('.modal summary:has-text("Checks:")');
+    const checks = await page.locator('.modal details.banner.warn').innerText();
+    if (!checks.includes('does not match the data (47%)') || !checks.includes('unsafe text')) throw new Error('checks: ' + checks);
+    await page.locator('.modal details.banner.warn').screenshot({ path: `${OUT}/bi-checks.png` });
+    await page.click('.modal footer button:text-is("Close")');
+  });
+
+  await step('admin settings: the totals switch, off by default', async () => {
+    await page.goto(B + '#/admin/settings'); await page.reload();
+    const card = page.locator('.card', { has: page.locator('h2:text-is("AI based Business Intelligence Assistant")') });
+    if (await card.locator('input[type=checkbox]').isChecked()) throw new Error('on by default');
+    await card.screenshot({ path: `${OUT}/bi-settings.png` });
+  });
+
   console.log('console errors:', errors.length ? errors.join(' | ') : 'none');
   await browser.close();
 })();

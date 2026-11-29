@@ -7,6 +7,13 @@ from tests.conftest import H
 from tests.test_platform import ask
 
 
+def _opted_in_report(req) -> bool:
+    """A report request made while an administrator allowed the AI to see small totals (tests/test_bi_generate.py) -
+    the one place figures are sent on purpose; every other request must hold none."""
+    text = json.dumps(req)
+    return "enterprise BI report planner" in text and '\\"totals\\": {' in text
+
+
 def _tables(a):
     return {t["key"]: t for t in a["result"]["tables"] + a["result"]["stats"]}
 
@@ -32,7 +39,7 @@ def test_forecast_runs_on_server_and_shows_the_code(admin, fake_llm):
     sent = json.dumps(fake_llm.REQUESTS[-1])
     assert "Predictive questions" in sent
     for value in [row[1] for row in t["forecast"]["rows"]] + [run["rows"][0][1]]:
-        assert all(str(value) not in json.dumps(req) for req in fake_llm.REQUESTS), "figures leaked to the model"
+        assert all(str(value) not in json.dumps(req) for req in fake_llm.REQUESTS if not _opted_in_report(req)), "figures leaked to the model"
 
     # change the horizon: data is fetched again and the analysis re-run
     again = client.post(f"/api/chat/runs/{run['id']}/analysis", headers=H, json={"horizon": 3}).json()

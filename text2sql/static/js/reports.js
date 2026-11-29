@@ -13,7 +13,8 @@ export async function reportsView(root, arg) {
     const r = await api('POST', '/api/reports', { title: 'Untitled report', components: [] });
     sessionStorage.setItem('t2s-edit-report', r.id); location.hash = `#/reports/${r.id}`;
   }) }, '＋ New report');
-  fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Reports'), h('span', { class: 'spacer' }), create),
+  const assistant = h('button', { class: 'btn', onclick: () => busy(assistant, async () => (await import('./biassistant.js')).openAssistant()) }, '✨ AI based Business Intelligence Assistant');
+  fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Reports'), h('span', { class: 'spacer' }), assistant, create),
     h('p', { class: 'muted', style: 'max-width:760px' }, 'A report combines results from any of your chats with your own headings and text. It stores the queries, not the numbers — every time it is opened it is refreshed with the latest data, for the person looking at it.'), body));
   const list = await api('GET', '/api/reports');
   fill(body, list.length ? list.map(r => h('a', { class: 'card report-card', href: `#/reports/${r.id}` },

@@ -392,6 +392,29 @@
 <p>A placeholder that does not exist (a typing mistake) is refused when you save the schedule. Each outside address gets its own email, so recipients never see each other's addresses.</p>
 </section>
 
+<section id="bi-assistant" data-title="AI based Business Intelligence Assistant">
+<h2>AI based Business Intelligence Assistant</h2>
+<p>The assistant turns several answered questions into a management report: KPI cards, charts, tables, key figures and points for attention, grouped into sections for the audience you choose. Open <b>Reports → ✨ AI based Business Intelligence Assistant</b>.</p>
+<ol>
+<li>Tick two or more of your answered questions (only questions that ran successfully are listed).</li>
+<li>Optionally give a title, the audience (CEO, CFO, sales leader…), a template (sales, finance, inventory, customer, executive review) and the AI model.</li>
+<li>Press <b>✨ Generate report</b>. The AI plans the sections and proposes the charts; AskData checks the proposal and computes every figure; the preview opens.</li>
+</ol>
+<figure><img src="/static/help/img/bi-assistant.png" alt="The assistant dialog: two answered questions ticked, title Retail sales review, audience CFO, template Sales performance, and a note that the AI sees no figures"><figcaption>Choosing the answers for a report.</figcaption></figure>
+<figure><img src="/static/help/img/bi-report-preview.png" alt="A generated report preview: key figures computed from the data, a point for management attention, and details of how the report was written"><figcaption>The preview: key figures and points for attention are computed from the data.</figcaption></figure>
+<h3>How you can trust the numbers</h3>
+<ul>
+<li><b>Every figure is computed by AskData</b> from your data, re-run when you generate the report, with your own access (your data filters and hidden columns apply). The AI never supplies a number.</li>
+<li><b>Key figures</b> and <b>points for management attention</b> (for example a fall of 10% or more against the previous period, or a latest period that looks incomplete) are written by AskData from the data and marked <span class="badge">∑ from the data</span>. Sentences the AI wrote are marked <span class="badge">✨ AI</span>, and every statement is labelled <i>Fact</i>, <i>Interpretation</i> or <i>Recommendation</i> and names the charts it is based on.</li>
+<li><b>Checks:</b> anything the checks could not trust is removed and listed under <i>Checks</i> — a chart the data cannot support, a column that does not exist, text with HTML, scripts, links or SQL, or an AI sentence with a figure that does not match the data.</li>
+<li><b>About this report</b> says which AI model wrote it, how long it took, its tokens and cost, and what the AI saw; people who may see SQL can open exactly what was sent.</li>
+</ul>
+<figure><img src="/static/help/img/bi-checks.png" alt="The checks panel listing two parts removed for unsafe text and two AI statements removed because their figure did not match the data"><figcaption>What the checks removed, and why.</figcaption></figure>
+<h3>What the AI sees</h3>
+<p>By default the AI sees only each question, its column names and meanings (date, category, amount, percentage…), the row counts and how many different values a column has — <b>no figures at all</b>. An administrator can switch on <b>Let the AI see small totals</b> (Admin → Settings → AI based Business Intelligence Assistant): the AI then also sees totals, the first and last period of a trend and the top 5 of each breakdown, so it can write richer observations — never individual rows, never hidden columns. Every report generated is recorded in the audit log with the mode it used.</p>
+<p><b>Coming next:</b> saving, editing, versions, sharing and PDF export of generated reports, and a query library to pick answers from.</p>
+</section>
+
 <section id="security" data-title="Security &amp; 2FA">
 <h2>Your account, password and two-factor authentication</h2>
 <p>Click your name at the bottom of the left menu to open <b>My account</b>.</p>
@@ -428,6 +451,7 @@
 <ul><li>Query results — no rows, no totals, no charts</li><li>Anything from a predictive analysis: the model is fitted on the AskData server; the AI model only names the method and columns</li><li>Summaries (they are computed on the AskData server)</li><li>Database passwords or connection details</li><li>Literal values from database error messages</li></ul>
 </td></tr>
 </table>
+<p><b>Reports written by the AI based Business Intelligence Assistant</b> follow the same rule: the AI sees question and column names, not figures. An administrator can allow it to see small computed totals (never rows) — see <a href="#/help/bi-assistant">AI based Business Intelligence Assistant</a>.</p>
 <p><b>One optional exception</b>, off by default and set per data model by an administrator: the distinct values of specific named columns (for example the list of order statuses) can be included to help the model write correct filters. Data models with this turned on show a badge “sample values shared with model” on the Data models page.</p>
 <p>If even table and column names must stay inside your network, your administrator can configure a self-hosted AI model.</p>
 </section>
@@ -915,6 +939,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 <tr><td>AI model that rephrases</td><td>The user's model</td><td>Pick a smaller, cheaper model here to keep rephrasing cheap; rewording does not need the most capable model.</td></tr>
 <tr><td>Allow predictive questions</td><td>On</td><td>Master switch for forecasts, predictions, segmentation, key drivers and anomalies. Users still opt in per question with <i>Use predictive capability</i>. See <a href="#/help/predictive">Predictive questions</a>.</td></tr>
 <tr><td>Rows a predictive question may read</td><td>50,000</td><td>Models need history, so predictive questions use this larger limit instead of <i>Maximum rows returned</i>.</td></tr>
+<tr><td>Let the AI see small totals (AI based Business Intelligence Assistant)</td><td>Off</td><td>When on, the AI writing a report also sees totals, trend ends and the top 5 of each breakdown — never rows.</td></tr>
 <tr><td>Combined data models: data models in one, rows per step, rows per answer, keys passed between steps</td><td>4 · 200,000 · 500,000 · 1,000</td><td>See <a href="#/help/combined">Combined data models</a>.</td></tr>
 <tr><td>Keep result snapshots in chat history</td><td>On</td><td>Off = results are never stored by AskData; users re-run to see them again.</td></tr>
 <tr><td>When an analyst confirms or corrects SQL</td><td>Approval first</td><td>Whether analyst feedback trains the model straight away or waits in the review queue.</td></tr>

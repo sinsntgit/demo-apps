@@ -57,6 +57,8 @@ DEFAULT_SETTINGS = {
     "combined_step_max_rows": 200000,   # rows one source may return to a combined answer before it fails
     "combined_total_max_rows": 500000,  # rows held across all sources of one combined answer
     "combined_max_keys": 1000,     # keys one step may pass to a later step (WHERE x IN ({{s1.col}}))
+    # AI based Business Intelligence Assistant: may the AI see small computed totals (never rows) to write observations?
+    "bi_ai_sees_totals": False,
     # outgoing email, for scheduled reports
     "smtp_host": "",
     "smtp_port": 587,

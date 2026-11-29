@@ -151,7 +151,64 @@ def plan(user: str) -> dict:
     return {**PLANS[-1][1], "explanation": "Combines SAP net sales with CRM open tickets.", "followups": []}
 
 
+def _bi(system: str, user: str) -> dict:
+    """Stand-in for the AI based Business Intelligence Assistant: a plan, then a specification built from the column
+    metadata it was given. The report title steers deliberate mistakes the platform must catch."""
+    req = json.loads(user.split("\n\nThe plan to follow:")[0])
+    views, title = req["selected_results"], (req.get("report_title") or "Business review")
+    if "Step 1 of 2" in system:
+        cur = {v.get("currency") for v in views if v.get("currency")}
+        return {"theme": "Business performance", "title": title,
+                "sections": [{"title": v["question"][:60].capitalize(), "result_ids": [v["result_id"]], "purpose": "show the answer"} for v in views],
+                "issues": ["The results use different currencies."] if len(cur) > 1 else []}
+    repairing = "had these problems" in user
+    sections, kpis = [], []
+    for n, v in enumerate(views, 1):
+        cols = v["columns"]
+        time = next((c["name"] for c in cols if c["semantic_type"] == "time"), None)
+        cat = next((c for c in cols if c["semantic_type"] == "category"), None)
+        amt = next((c["name"] for c in cols if c["additive"] and c["semantic_type"] in ("currency", "quantity", "number")), None)
+        comps = []
+        if amt and time:
+            comps.append({"component_id": f"kpi_{n}", "type": "kpi", "title": f"{amt.replace('_', ' ').capitalize()} (latest)",
+                          "data": {"result_id": v["result_id"], "value_column": amt, "aggregation": "latest", "comparison": "previous_period"},
+                          "layout": {"column_span": 3, "order": 0}})
+            comps.append({"component_id": f"trend_{n}", "type": "line_chart", "title": v["question"].capitalize(),
+                          "data": {"result_id": v["result_id"], "x_column": time, "series": [{"column": amt, "label": amt}]}, "layout": {"column_span": 12, "order": 2}})
+        elif amt and cat:
+            comps.append({"component_id": f"kpi_{n}", "type": "kpi", "title": f"Total {amt.replace('_', ' ')}",
+                          "data": {"result_id": v["result_id"], "value_column": amt, "aggregation": "sum"}, "layout": {"column_span": 3, "order": 0}})
+            comps.append({"component_id": f"bars_{n}", "type": "bar_chart", "title": v["question"].capitalize(),
+                          "data": {"result_id": v["result_id"], "x_column": cat["name"], "series": [amt], "orientation": "horizontal", "sort": "desc"},
+                          "layout": {"column_span": 6, "order": 2}})
+            if cat["distinct"] <= 8:
+                comps.append({"component_id": f"share_{n}", "type": "donut_chart", "title": f"Share of {amt.replace('_', ' ')}",
+                              "data": {"result_id": v["result_id"], "category_column": cat["name"], "value_column": amt}, "layout": {"column_span": 6, "order": 3}})
+        comps.append({"component_id": f"table_{n}", "type": "table", "title": "Detail", "data": {"result_id": v["result_id"], "columns": [c["name"] for c in cols]},
+                      "layout": {"column_span": 12, "order": 4}})
+        first = comps[0]["component_id"]
+        comps.append({"component_id": f"note_{n}", "type": "text_insight", "kind": "interpretation", "evidence": [first],
+                      "text": "This view shows how the measure is spread, which helps decide where to look first.", "layout": {"column_span": 12, "order": 5}})
+        tot = (v.get("totals") or {}).get("totals") or {}
+        if tot and amt in tot:
+            comps.append({"component_id": f"total_note_{n}", "type": "text_insight", "kind": "fact", "evidence": [first],
+                          "text": f"The total {amt.replace('_', ' ')} is {tot[amt]:,.2f}.", "layout": {"column_span": 12, "order": 6}})
+        if "fabricate" in title.lower():
+            comps.append({"component_id": f"made_up_{n}", "type": "text_insight", "kind": "fact", "evidence": [first],
+                          "text": "Sales grew 47% after the price change.", "layout": {"column_span": 12, "order": 7}})
+        if "invalid" in title.lower() and not repairing:
+            comps.append({"component_id": f"ghost_{n}", "type": "kpi", "title": "Profit", "data": {"result_id": v["result_id"], "value_column": "profit_imaginary", "aggregation": "sum"}})
+        if "inject" in title.lower():
+            comps.append({"component_id": f"evil_{n}", "type": "section_heading", "title": "<img src=x onerror=alert(1)>", "text": "click http://evil.example"})
+        sections.append({"section_id": f"s{n}", "title": v["question"].capitalize()[:80], "components": comps})
+    return {"schema_version": "1.0", "title": title, "description": "Generated from the selected answers.",
+            "audience": req.get("audience") or "Management", "sections": sections,
+            "recommendations_note": "unsupported property", "warnings": ["Periods differ between results."] if len(views) > 1 else []}
+
+
 def answer(system: str, user: str) -> dict:
+    if "enterprise BI report planner" in system:
+        return _bi(system, user)
     if "rewrite a business user's question" in system:
         return rephrase(user.split("## Question to rewrite")[-1])
     if "short plan of SQL steps" in system:

@@ -294,6 +294,8 @@ function settingsTab(el) {
       h('div', { class: 'card stack' }, h('h2', {}, 'Predictive analysis'),
         bool('predictive_enabled', 'Allow predictive questions (forecast, prediction, segmentation, key drivers, anomalies)', 'Users still choose it per question with “Use predictive capability” on the Ask page. The statistics run on this server; the AI model only names the method and never sees the data.'),
         h('div', { class: 'grid2' }, field('Rows a predictive question may read', num('analysis_max_rows'), 'models need history; normal answers keep the smaller limit above'))),
+      h('div', { class: 'card stack' }, h('h2', {}, 'AI based Business Intelligence Assistant'),
+        bool('bi_ai_sees_totals', 'Let the AI see small totals when it writes reports', 'Off by default: the AI then sees only the questions, column names and row counts, and every figure is computed here. When on, it also sees totals, the first and last period of a trend and the top 5 of each breakdown — never individual rows — so it can write richer observations. Every figure it writes is checked against the data; each report generated this way is recorded in the audit log.')),
       h('div', { class: 'card stack' }, h('h2', {}, 'Combined data models'),
         h('p', { class: 'small dim', style: 'margin:0' }, 'Data models answered together (Data models → ＋ Combined data model). The row limits apply when questions across data models arrive.'),
         h('div', { class: 'grid2' }, field('Data models in one combined model', num('combined_max_sources'), '2 to 6'),

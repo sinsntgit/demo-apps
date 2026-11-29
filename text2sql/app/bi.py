@@ -173,7 +173,8 @@ COMPONENTS = {
 TOP_KEYS = {"schema_version", "report_id", "title", "description", "audience", "reporting_period", "currency", "source_result_ids",
             "theme", "layout", "sections", "narrative", "warnings"}
 SECTION_KEYS = {"section_id", "title", "description", "components"}
-COMPONENT_KEYS = {"component_id", "type", "title", "subtitle", "data", "format", "layout", "text", "items", "kind", "evidence", "alt_text"}
+COMPONENT_KEYS = {"component_id", "type", "title", "subtitle", "data", "format", "layout", "text", "items", "kind", "evidence", "alt_text", "source"}
+SOURCES = ("computed", "ai", "user")     # who wrote a statement: the server from the data, the AI, or a person
 THEMES = ("enterprise_light", "enterprise_dark", "print")
 
 
@@ -236,7 +237,7 @@ def _items(raw, where: str, r: Report, ids: set, recommendation: bool) -> list[d
         if not isinstance(it, dict):
             r.err(w, "is not readable.")
             continue
-        it = _drop_unknown(it, {"text", "kind", "evidence"}, w, r)
+        it = _drop_unknown(it, {"text", "kind", "evidence", "source"}, w, r)
         text = _text(it.get("text"), 600, w, r, "text")
         kind = it.get("kind") or ("recommendation" if recommendation else "fact")
         if kind not in KINDS:
@@ -252,7 +253,7 @@ def _items(raw, where: str, r: Report, ids: set, recommendation: bool) -> list[d
             r.err(w, "must point to the components or results it is based on (evidence)" +
                   (f"; unknown: {', '.join(missing)}" if missing else "") + " - removed.")
             continue
-        out.append({"text": text, "kind": kind, "evidence": ev})
+        out.append({"text": text, "kind": kind, "evidence": ev, "source": it.get("source") if it.get("source") in SOURCES else "user"})
     return out
 
 
@@ -324,9 +325,14 @@ def _component(c, where: str, results: dict, r: Report, seen: set, all_ids: set)
     """One checked component, or None. Any text with HTML, a script, a link or SQL removes the whole component."""
     before = len(r.errors)
     out = _component_inner(c, where, results, r, seen, all_ids)
-    if out is not None and any("contains HTML, a script, a link or SQL" in e for e in r.errors[before:]):
-        seen.discard(out["component_id"])
-        r.err(f"{out['component_id']} ({out['type']})", "removed because of unsafe text.")
+    unsafe = [e for e in r.errors[before:] if "contains HTML, a script, a link or SQL" in e]
+    if unsafe:
+        if out is not None:
+            seen.discard(out["component_id"])
+        fields = sorted({e.split(": ", 1)[1].split(" contains")[0] for e in unsafe})
+        del r.errors[before:]           # one clear line instead of one per field
+        r.err(f"{c.get('component_id', where)} ({c.get('type', '?')})" if isinstance(c, dict) else where,
+              f"removed because its {' and '.join(fields)} contain{'s' if len(fields) == 1 else ''} HTML, a script, a link or SQL (unsafe text).")
         return None
     return out
 
@@ -380,8 +386,9 @@ def _component_inner(c, where: str, results: dict, r: Report, seen: set, all_ids
                 return None
             out["format"]["date_style"] = fmt["date_style"]
     if typ in ("text_insight", "executive_summary", "recommendations"):
-        if typ == "text_insight":
-            raw = [{"text": c.get("text"), "kind": c.get("kind") or "fact", "evidence": c.get("evidence")}]
+        if typ == "text_insight":       # written as text/kind/evidence, or already in the checked form (items)
+            raw = (c.get("items") or [])[:1] if c.get("items") else \
+                [{"text": c.get("text"), "kind": c.get("kind") or "fact", "evidence": c.get("evidence"), "source": c.get("source")}]
         else:
             raw = c.get("items")
         items = _items(raw, where, r, all_ids - {cid}, typ == "recommendations")
