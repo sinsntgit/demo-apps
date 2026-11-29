@@ -108,7 +108,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await page.setViewportSize({ width: 1320, height: 2400 }); await page.waitForTimeout(600);
     await page.locator('.modal').screenshot({ path: `${OUT}/bi-generated.png` });
     await page.setViewportSize({ width: 1320, height: 900 });
-    await page.click('.modal footer button:text-is("Close")');
+    await page.click('.modal footer button:text-is("Discard")');
   });
 
   await step('a made-up figure from the AI is removed and the removal is shown', async () => {
@@ -122,7 +122,79 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     const checks = await page.locator('.modal details.banner.warn').innerText();
     if (!checks.includes('does not match the data (47%)') || !checks.includes('unsafe text')) throw new Error('checks: ' + checks);
     await page.locator('.modal details.banner.warn').screenshot({ path: `${OUT}/bi-checks.png` });
-    await page.click('.modal footer button:text-is("Close")');
+    await page.click('.modal footer button:text-is("Discard")');
+  });
+
+  let reportId;
+  await step('query library: tick answers in History, generate, save', async () => {
+    await page.goto(B + '#/history'); await page.reload(); await page.waitForSelector('table.tbl');
+    const gen = page.locator('button:has-text("Generate report")');
+    if (!(await gen.isDisabled())) throw new Error('generate enabled with nothing ticked');
+    const failed = page.locator('tr', { has: page.locator('.badge:text-is("blocked"), .badge:text-is("error")') }).first();
+    if (await failed.count() && !(await failed.locator('input[type=checkbox]').isDisabled())) throw new Error('a failed answer can be ticked');
+    for (const q of ['revenue by region', 'revenue by month']) await page.locator('tr', { has: page.locator(`td.clip:text-is("${q}")`) }).first().locator('input[type=checkbox]').check();
+    if (!(await gen.innerText()).includes('(2)')) throw new Error('count: ' + await gen.innerText());
+    await page.screenshot({ path: `${OUT}/bi-library.png` });
+    await gen.click(); await page.waitForSelector('.modal .bi-pick-row');
+    const ticked = await page.locator('.modal .bi-pick-row input:checked').count();
+    if (ticked !== 2) throw new Error('preselected ' + ticked);
+    await page.fill('.modal input[placeholder^="e.g. Sales, Profitability"]', 'Retail sales review');
+    await page.click('.modal footer .primary'); await page.waitForSelector('.modal .bi-report', { timeout: 30000 });
+    await page.click('.modal footer button:has-text("Save report")');
+    await page.waitForSelector('.page-head button:has-text("Versions")');
+    reportId = Number(page.url().split('/').pop());
+    const meta = await page.locator('.page .small.dim').first().innerText();
+    if (!meta.includes('version 1')) throw new Error('meta: ' + meta);
+    const table = await page.locator('.bi-report table.tbl').first().innerText();
+    if (!/£\d{3},\d{3}\.\d{2}/.test(table)) throw new Error('table currency: ' + table.slice(0, 200));
+  });
+
+  await step('the saved report is listed and opens from Reports', async () => {
+    await page.goto(B + '#/reports'); await page.reload();
+    const card = page.locator('.report-card', { hasText: 'Retail sales review' });
+    if (!(await card.innerText()).includes('AI report · v1')) throw new Error(await card.innerText());
+    await card.click(); await page.waitForSelector('.bi-report .bi-kpi-value');
+  });
+
+  await step('edit: rename, change a chart among allowed types, edit a statement, preview, save as version 2', async () => {
+    await page.click('.page-head button:text-is("✎ Edit")'); await page.waitForSelector('.bi-editor');
+    await page.waitForSelector('.bi-editor .bi-report');
+    await page.fill('.bi-editor input[aria-label="Report title"]', 'Retail sales review (edited)');
+    const bars = page.locator('.bi-edit-comp', { has: page.locator('b:text-is("Bar chart")') }).first();
+    const opts = await bars.locator('select[aria-label="Chart type"] option').allTextContents();
+    if (opts.includes('Line chart')) throw new Error('line offered for a category: ' + opts);
+    if (!opts.includes('Donut chart')) throw new Error('donut not offered: ' + opts);
+    await bars.locator('select[aria-label="Chart type"]').selectOption('donut_chart');
+    const st = page.locator('.bi-edit-comp textarea[aria-label="Statement"]').first();
+    await st.fill('Revenue is spread fairly evenly across the regions.');
+    await page.click('.page-head button:has-text("Preview changes")'); await page.waitForTimeout(1200);
+    await page.setViewportSize({ width: 1500, height: 1400 }); await page.waitForTimeout(500);
+    await page.screenshot({ path: `${OUT}/bi-editor.png` });
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await page.fill('.bi-editor input[placeholder^="What changed"]', 'Donut for regions');
+    await page.click('.page-head button:has-text("Save as new version")'); await page.waitForSelector('.toast:has-text("Saved as version 2")');
+    const t = await page.locator('.bi-report').innerText();
+    if (!t.includes('Retail sales review (edited)') || !t.includes('Revenue is spread fairly evenly')) throw new Error('not saved');
+    const edited = page.locator('.bi-items li', { hasText: 'Revenue is spread fairly evenly' });
+    if (!(await edited.innerText()).includes('✍ edited')) throw new Error('edited statement not labelled');
+    if (!(await page.locator('.bi-items li', { hasText: 'South has the highest revenue' }).innerText()).includes('from the data')) throw new Error('computed label lost');
+  });
+
+  await step('versions: restore version 1 as version 3', async () => {
+    await page.click('.page-head button:has-text("Versions")'); await page.waitForSelector('.modal >> text=Version 2');
+    if (!(await page.locator('.modal').innerText()).includes('Donut for regions')) throw new Error('note missing');
+    await page.locator('.modal .item', { hasText: 'Version 1' }).locator('button:text-is("Restore")').click();
+    await page.click('.modal footer .danger, .modal footer .primary');
+    await page.waitForSelector('.toast:has-text("Version 1 restored")');
+    if (!(await page.locator('.page .small.dim').first().innerText()).includes('version 3')) throw new Error('not v3');
+  });
+
+  await step('print preview shows the report on a page', async () => {
+    await page.setViewportSize({ width: 1100, height: 2600 });
+    await page.click('.page-head button:has-text("Print preview")'); await page.waitForSelector('.bi-print-sheet .bi-report');
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: `${OUT}/bi-print-preview.png` });
+    await page.setViewportSize({ width: 1320, height: 900 });
   });
 
   await step('admin settings: the totals switch, off by default', async () => {

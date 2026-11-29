@@ -394,12 +394,13 @@
 
 <section id="bi-assistant" data-title="AI based Business Intelligence Assistant">
 <h2>AI based Business Intelligence Assistant</h2>
-<p>The assistant turns several answered questions into a management report: KPI cards, charts, tables, key figures and points for attention, grouped into sections for the audience you choose. Open <b>Reports → ✨ AI based Business Intelligence Assistant</b>.</p>
+<p>The assistant turns several answered questions into a management report: KPI cards, charts, tables, key figures and points for attention, grouped into sections for the audience you choose. Start it from <b>History</b> (your query library) or from <b>Reports → ✨ AI based Business Intelligence Assistant</b>.</p>
 <ol>
-<li>Tick two or more of your answered questions (only questions that ran successfully are listed).</li>
+<li>In <b>History</b>, tick two or more answered questions and press <b>✨ Generate report</b>. Only questions that ran successfully can be ticked; hover over the others to see why (failed, blocked, waiting for more detail).</li>
 <li>Optionally give a title, the audience (CEO, CFO, sales leader…), a template (sales, finance, inventory, customer, executive review) and the AI model.</li>
 <li>Press <b>✨ Generate report</b>. The AI plans the sections and proposes the charts; AskData checks the proposal and computes every figure; the preview opens.</li>
 </ol>
+<figure><img src="/static/help/img/bi-library.png" alt="History with two answered questions ticked and the button Generate report (2)"><figcaption>History is the query library: tick answers, then Generate report.</figcaption></figure>
 <figure><img src="/static/help/img/bi-assistant.png" alt="The assistant dialog: two answered questions ticked, title Retail sales review, audience CFO, template Sales performance, and a note that the AI sees no figures"><figcaption>Choosing the answers for a report.</figcaption></figure>
 <figure><img src="/static/help/img/bi-report-preview.png" alt="A generated report preview: key figures computed from the data, a point for management attention, and details of how the report was written"><figcaption>The preview: key figures and points for attention are computed from the data.</figcaption></figure>
 <h3>How you can trust the numbers</h3>
@@ -412,7 +413,16 @@
 <figure><img src="/static/help/img/bi-checks.png" alt="The checks panel listing two parts removed for unsafe text and two AI statements removed because their figure did not match the data"><figcaption>What the checks removed, and why.</figcaption></figure>
 <h3>What the AI sees</h3>
 <p>By default the AI sees only each question, its column names and meanings (date, category, amount, percentage…), the row counts and how many different values a column has — <b>no figures at all</b>. An administrator can switch on <b>Let the AI see small totals</b> (Admin → Settings → AI based Business Intelligence Assistant): the AI then also sees totals, the first and last period of a trend and the top 5 of each breakdown, so it can write richer observations — never individual rows, never hidden columns. Every report generated is recorded in the audit log with the mode it used.</p>
-<p><b>Coming next:</b> saving, editing, versions, sharing and PDF export of generated reports, and a query library to pick answers from.</p>
+<h3>Saving, editing and versions</h3>
+<ul>
+<li><b>💾 Save report</b> in the preview keeps it under Reports (marked <i>✨ AI report</i>). It stores the questions' queries, not the numbers: every time it is opened it is re-run with the latest data, for the person looking at it — their data filters apply, and parts from data models they cannot use are left out. <b>⟳ Refresh</b> re-runs it now.</li>
+<li><b>Key figures</b> and <b>points for attention</b> are recalculated from the data every time the report opens, so they always match the charts. They can be removed as a block, not reworded.</li>
+<li><b>✎ Edit</b> (owner, or people it was shared with to edit): change the title, description and audience; move sections and parts up or down; remove them; rename them; change a chart only to the types its data supports (for example bars to a donut when there are at most 8 slices, never a line chart without dates); set number formats and widths; rewrite AI statements (they are then marked <span class="badge">✍ edited</span>); <b>✨ Regenerate</b> asks the AI for a new version of one section. <b>👁 Preview changes</b> shows the result, checked by the server; <b>Save as new version</b> keeps it.</li>
+<li><b>🕘 Versions</b> lists every saved version with who saved it and the note; <b>Restore</b> brings one back as a new version, so nothing is lost. <b>⧉ Duplicate</b> makes your own copy; <b>👥 Share</b> works as for other reports.</li>
+<li><b>🖨 Print preview</b> shows the report on a page; <b>Print / save as PDF</b> uses your browser's print dialog. A server-made PDF with page headers and data freshness comes in the next update, with exports of the underlying tables.</li>
+</ul>
+<figure><img src="/static/help/img/bi-editor.png" alt="The report editor: report details, sections with their parts and controls on the left, the checked preview on the right"><figcaption>Editing: changes are previewed and checked by the server before they are saved as a new version.</figcaption></figure>
+<figure><img src="/static/help/img/bi-print-preview.png" alt="Print preview of a saved report: key figures, points for attention, KPI card, charts and a table with amounts in pounds"><figcaption>Print preview.</figcaption></figure>
 </section>
 
 <section id="security" data-title="Security &amp; 2FA">

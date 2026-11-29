@@ -241,6 +241,25 @@ class Report(Base):
     next_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)   # UTC
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # AI based Business Intelligence Assistant: kind "bi" = a report specification 1.0 (spec) over stored queries (sources:
+    # {result_id: {run_id, connection_id, question, sql, plan}} copied on the server from the owner's answers); NULL = designer report
+    kind: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    spec: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    sources: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    version: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+class ReportVersion(Base):
+    """Every saved version of an AI based Business Intelligence Assistant report: restorable, never changed."""
+    __tablename__ = "report_versions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    spec: Mapped[dict] = mapped_column(JSON)
+    sources: Mapped[dict] = mapped_column(JSON)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class ReportShare(Base):

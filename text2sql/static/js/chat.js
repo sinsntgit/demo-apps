@@ -239,28 +239,46 @@ export async function chatView(root, convId) {
 }
 
 export async function historyView(root) {
+  // History is also the query library of the AI based Business Intelligence Assistant: tick answered questions, then
+  // "Generate report". Only questions that ran successfully can be ticked; the others say why not.
   const body = h('div', {});
   const search = h('input', { type: 'search', placeholder: 'Search your questions and SQL…', style: 'max-width:360px' });
   const STATUS = { success: 'good', error: 'bad', blocked: 'bad', clarification: 'warn', pending_review: 'info' };
+  const WHY = { error: 'It failed - ask it again to use it in a report', blocked: 'It was blocked - ask it again to use it in a report',
+    clarification: 'It needs more detail - answer the question in the chat first', pending_review: 'Run the SQL first (it is waiting for review)' };
   const monthOf = iso => new Date(iso + 'Z').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-  const row = r => h('tr', { class: 'click', onclick: () => { location.hash = `#/ask/${r.conversation_id}`; } },
-    h('td', { class: 'nowrap' }, fmtTime(r.created_at)), h('td', { class: 'clip' }, r.question), h('td', {}, r.connection_name), h('td', {}, r.model_label),
-    h('td', {}, h('span', { class: 'badge ' + (STATUS[r.status] || '') }, r.status.replace('_', ' '))), h('td', { class: 'num' }, r.row_count),
-    h('td', {}, r.feedback ? h('span', { class: 'badge ' + (r.feedback === 'incorrect' ? 'bad' : 'good') }, r.feedback) : ''));
+  const picked = new Set();
+  const gen = h('button', { class: 'btn primary', disabled: true, onclick: () => busy(gen, async () => (await import('./biassistant.js')).openAssistant([...picked])) }, '✨ Generate report');
+  const clear = h('button', { class: 'btn ghost sm', onclick: () => { picked.clear(); load().catch(fail); } }, 'Clear');
+  const sync = () => { gen.disabled = !picked.size; gen.textContent = picked.size ? `✨ Generate report (${picked.size})` : '✨ Generate report'; clear.classList.toggle('hidden', !picked.size); };
+  const open = r => { location.hash = `#/ask/${r.conversation_id}`; };
+  const row = r => {
+    const ok = r.status === 'success';
+    const box = h('input', { type: 'checkbox', checked: picked.has(r.id), disabled: !ok, 'aria-label': `Select “${r.question}” for a report`,
+      title: ok ? 'Select for a report' : WHY[r.status] || 'Only questions that ran successfully can be used',
+      onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? picked.add(r.id) : picked.delete(r.id); sync(); } });
+    return h('tr', { class: 'click', onclick: () => open(r) },
+      h('td', { onclick: e => e.stopPropagation() }, box),
+      h('td', { class: 'nowrap' }, fmtTime(r.created_at)), h('td', { class: 'clip' }, r.question), h('td', {}, r.connection_name), h('td', {}, r.model_label),
+      h('td', { title: ok ? '' : WHY[r.status] || '' }, h('span', { class: 'badge ' + (STATUS[r.status] || '') }, r.status.replace('_', ' '))), h('td', { class: 'num' }, r.row_count),
+      h('td', {}, r.feedback ? h('span', { class: 'badge ' + (r.feedback === 'incorrect' ? 'bad' : 'good') }, r.feedback) : ''));
+  };
   const load = async () => {
     const rows = await api('GET', '/api/chat/history?q=' + encodeURIComponent(search.value));
+    sync();
     if (!rows.length) return fill(body, h('div', { class: 'empty' }, 'Nothing here yet.'));
     const trs = [];
     rows.forEach((r, i) => {       // newest first, with a heading row per month
       const m = monthOf(r.created_at);
-      if (i === 0 || m !== monthOf(rows[i - 1].created_at)) trs.push(h('tr', { class: 'group' }, h('td', { colspan: 7 }, m)));
+      if (i === 0 || m !== monthOf(rows[i - 1].created_at)) trs.push(h('tr', { class: 'group' }, h('td', { colspan: 8 }, m)));
       trs.push(row(r));
     });
     fill(body, h('div', { class: 'tbl-wrap', style: 'max-height:none' }, h('table', { class: 'tbl' },
-      h('thead', {}, h('tr', {}, ['When', 'Question', 'Data model', 'Model', 'Status', 'Rows', 'Feedback'].map(t => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ['', 'When', 'Question', 'Data model', 'Model', 'Status', 'Rows', 'Feedback'].map(t => h('th', {}, t)))),
       h('tbody', {}, trs))));
   };
   let t; search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => load().catch(fail), 250); });
-  fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'History'), h('span', { class: 'spacer' }), search), body));
+  fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'History'), h('span', { class: 'spacer' }), search, clear, gen),
+    h('p', { class: 'muted', style: 'max-width:760px;margin-top:0' }, 'Your questions and answers. Tick answered questions and press ✨ Generate report to have the AI based Business Intelligence Assistant turn them into a management report.'), body));
   await load();
 }

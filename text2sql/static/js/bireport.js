@@ -14,11 +14,12 @@ export function formatValue(v, meta = {}, fmt = {}, currency) {
   if (style === 'percent') return `${v.toLocaleString(undefined, { maximumFractionDigits: d ?? 1 })}%`;
   if (style === 'currency' && currency) {
     try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency, notation: Math.abs(v) >= 1e5 ? 'compact' : 'standard',
-        maximumFractionDigits: d ?? (Math.abs(v) >= 1e5 ? 1 : 2) }).format(v);
+      const compact = !fmt.full && Math.abs(v) >= 1e5;
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency, notation: compact ? 'compact' : 'standard',
+        maximumFractionDigits: d ?? (compact ? 1 : 2) }).format(v);
     } catch { /* unknown code: fall through */ }
   }
-  if (style === 'plain') return fmtNum(v, d);
+  if (style === 'plain' || fmt.full) return fmtNum(v, d);
   return Math.abs(v) >= 1e4 ? fmtCompact(v) : fmtNum(v, d);
 }
 
@@ -89,7 +90,13 @@ export function renderReport(payload, opts = {}) {
     }
     const shown = rows.slice(0, c.data.max_rows);
     const totals = values[c.component_id]?.totals;
-    return h('div', {}, dataTable({ columns: idx.map(i => r.columns[i]), rows: shown, truncated: r.contract.truncated }),
+    const metas = c.data.columns.map(n => metaOf(c, n));
+    const cur = r.contract.reporting_context.currency;
+    const fmt = (i, v) => typeof v === 'number' && ['currency', 'percentage', 'quantity', 'number'].includes(metas[i].semantic_type)
+      ? formatValue(v, metas[i], { full: true, decimals: c.format.decimals ?? (metas[i].semantic_type === 'quantity' ? 0 : 2), number_style: c.format.number_style || (metas[i].semantic_type === 'currency' ? 'currency' : metas[i].semantic_type === 'percentage' ? 'percent' : 'plain') }, metas[i].currency || cur)
+      : typeof v === 'number' ? String(v) : String(v).replace(/ 00:00:00$/, '');
+    return h('div', {}, dataTable({ columns: idx.map(i => r.columns[i]), rows: shown, truncated: r.contract.truncated },
+      { format: fmt, label: col => metaOf(c, col.name).label || col.name, blank: '(blank)' }),
       shown.length < rows.length ? h('div', { class: 'small dim' }, `First ${shown.length} of ${rows.length} rows.`) : null,
       totals && Object.keys(totals).length ? h('div', { class: 'bi-total small' }, h('b', {}, 'Total: '),
         Object.entries(totals).map(([n, v], i) => [i ? ' · ' : '', `${metaOf(c, n).label || n} ${formatValue(v, metaOf(c, n), c.format, metaOf(c, n).currency)}`])) : null,
@@ -100,7 +107,8 @@ export function renderReport(payload, opts = {}) {
     return h('ul', { class: 'bi-items' }, c.items.map(it => h('li', {},
       h('span', { class: 'badge ' + KIND[it.kind][1] }, KIND[it.kind][0]),
       it.source === 'computed' ? h('span', { class: 'badge', title: 'Written by AskData from the data, not by the AI' }, '∑ from the data')
-        : it.source === 'ai' ? h('span', { class: 'badge', title: 'Written by the AI; any figure in it was checked against the data' }, '✨ AI') : null, ' ', it.text,
+        : it.source === 'ai' ? h('span', { class: 'badge', title: 'Written by the AI; any figure in it was checked against the data' }, '✨ AI')
+        : h('span', { class: 'badge', title: 'Written or edited by a person; not checked against the data' }, '✍ edited'), ' ', it.text,
       h('span', { class: 'small dim' }, '  — based on ', it.evidence.map(e => titles[e] || e).join('; ')))));
   }
 

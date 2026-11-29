@@ -62,7 +62,11 @@ export function showPreview(out) {
     removed.length ? [h('b', { class: 'small' }, 'Removed'), h('ul', { class: 'small' }, removed.map(e => h('li', {}, e)))] : null,
     notes.length ? [h('b', { class: 'small' }, 'Notes'), h('ul', { class: 'small' }, notes.map(w => h('li', {}, w)))] : null) : null;
   modal(`${BI_TITLE} — preview`, h('div', { class: 'stack' }, h('div', { class: 'banner info small' },
-    'Preview. Saving, editing and sharing generated reports arrive in the next update.'), checks, about, report.el), {
+    'Preview. Save it to keep it as a report: it then re-runs with the latest data for whoever opens it, and you can edit, version and share it.'), checks, about, report.el), {
     wide: true, maximizable: true, onClose: () => report.destroy(),
-    actions: close => [h('button', { class: 'btn', onclick: close }, 'Close')] });
+    actions: close => [h('button', { class: 'btn', onclick: close }, 'Discard'),
+      h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
+        const saved = await api('POST', '/api/bi/reports', { spec: out.spec, result_ids: Object.keys(out.results) });
+        close(); toast('Report saved'); location.hash = `#/reports/${saved.id}`;
+      }) }, '💾 Save report')] });
 }

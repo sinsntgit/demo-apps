@@ -18,10 +18,11 @@ export async function reportsView(root, arg) {
     h('p', { class: 'muted', style: 'max-width:760px' }, 'A report combines results from any of your chats with your own headings and text. It stores the queries, not the numbers — every time it is opened it is refreshed with the latest data, for the person looking at it.'), body));
   const list = await api('GET', '/api/reports');
   fill(body, list.length ? list.map(r => h('a', { class: 'card report-card', href: `#/reports/${r.id}` },
-    h('div', { class: 'row wrap' }, h('h2', { style: 'margin:0' }, r.title), r.mine ? null : h('span', { class: 'badge info' }, `shared by ${r.owner}`),
+    h('div', { class: 'row wrap' }, h('h2', { style: 'margin:0' }, r.title), r.kind === 'bi' ? h('span', { class: 'badge info', title: 'Made with the AI based Business Intelligence Assistant' }, `✨ AI report · v${r.version || 1}`) : null,
+      r.mine ? null : h('span', { class: 'badge info' }, `shared by ${r.owner}`),
       r.scheduled ? h('span', { class: 'badge good' }, '🕒 scheduled') : null, r.can_edit && !r.mine ? h('span', { class: 'badge' }, 'can edit') : null),
     r.description ? h('div', { class: 'muted', style: 'margin-top:4px' }, r.description) : null,
-    h('div', { class: 'small dim', style: 'margin-top:4px' }, `${r.results} result${r.results === 1 ? '' : 's'} · updated ${ago(r.updated_at)}` + (r.next_run_at ? ` · next run ${fmtTime(r.next_run_at)}` : ''))))
+    h('div', { class: 'small dim', style: 'margin-top:4px' }, (r.kind === 'bi' ? 'AI based Business Intelligence Assistant' : `${r.results} result${r.results === 1 ? '' : 's'}`) + ` · updated ${ago(r.updated_at)}` + (r.next_run_at ? ` · next run ${fmtTime(r.next_run_at)}` : ''))))
     : h('div', { class: 'empty' }, 'No reports yet. Create one here, or use Export → “Add to a report” on any result in a chat.'));
 }
 
@@ -33,6 +34,7 @@ async function openReport(root, id) {
   fill(root, page);
   const cleanup = () => { blocks.forEach(b => b.destroy()); blocks = []; };
   try { def = await api('GET', `/api/reports/${id}`); } catch (e) { return fill(page, h('div', { class: 'banner bad' }, e.message), h('p', {}, h('a', { href: '#/reports' }, '← All reports'))); }
+  if (def.kind === 'bi') return (await import('./bireportview.js')).biReportView(root, id, def);
 
   // ---------------------------------------------------------------- view
   function resultView(c, editable) {
@@ -296,28 +298,7 @@ async function openReport(root, id) {
       }) }, 'Save schedule')] });
   }
 
-  async function share() {
-    const people = await api('GET', '/api/reports/people').catch(fail);
-    if (!people) return;
-    const key = s => s.scope === 'role' ? 'role:' + s.role : s.scope === 'group' ? 'group:' + s.group_id : 'user:' + s.user_id;
-    const cur = new Map((def.shares || []).map(s => [key(s), s.can_edit ? 'edit' : 'view']));
-    const OPT = [['', 'No access'], ['view', 'Can view'], ['edit', 'Can view and edit']];
-    const row = (k, label, sub) => h('div', { class: 'item row' }, h('div', { style: 'flex:1' }, h('b', {}, label), sub ? h('div', { class: 'small dim' }, sub) : null),
-      select(OPT, cur.get(k) || '', v => v ? cur.set(k, v) : cur.delete(k), { class: 'inline' }));
-    const others = people.users.filter(u => !u.me && u.role !== 'admin');
-    modal('Share “' + def.title + '”', h('div', { class: 'stack' },
-      h('p', { class: 'muted small' }, 'Reports are private until shared. People you share with see the report refreshed with their own data access: results from data models they cannot use are hidden, and their data filters apply.'),
-      h('h3', {}, 'User groups'), people.groups.length ? h('div', { class: 'card flush' }, people.groups.map(g => row('group:' + g.id, g.name, `${g.members} member${g.members === 1 ? '' : 's'}${g.description ? ' · ' + g.description : ''}`)))
-        : h('div', { class: 'small dim' }, 'No groups yet. An administrator creates them under Admin → User groups.'),
-      h('h3', {}, 'By role'), h('div', { class: 'card flush' }, row('role:analyst', 'All analysts'), row('role:steward', 'All data stewards')),
-      h('h3', {}, 'Individual people'), others.length ? h('div', { class: 'card flush', style: 'max-height:34vh;overflow:auto' }, others.map(u => row('user:' + u.id, u.name, `${u.email} · ${u.role}`))) : h('div', { class: 'small dim' }, 'No other users yet.'),
-      h('p', { class: 'small dim' }, 'Administrators can always open every report. To email the report to these people, use Schedule.')), {
-      wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
-        const shares = [...cur].map(([k, v]) => { const [scope, val] = k.split(':'); const can_edit = v === 'edit';
-          return scope === 'role' ? { scope, role: val, can_edit } : scope === 'group' ? { scope, group_id: Number(val), can_edit } : { scope, user_id: Number(val), can_edit }; });
-        await api('PUT', `/api/reports/${id}/shares`, { shares }); def.shares = shares; close(); toast('Sharing updated');
-      }) }, 'Save')] });
-  }
+  const share = () => shareReport(id, def);
 
   async function snapshots() {
     const list = await api('GET', `/api/reports/${id}/snapshots`).catch(fail);
@@ -331,4 +312,28 @@ async function openReport(root, id) {
   }
 
   if (editFirst && def.can_edit) edit(); else await view();
+}
+
+// Share a report (designer or AI based Business Intelligence Assistant): people, roles, groups - to view or to edit.
+export async function shareReport(id, def) {
+  const people = await api('GET', '/api/reports/people').catch(fail);
+  if (!people) return;
+  const key = s => s.scope === 'role' ? 'role:' + s.role : s.scope === 'group' ? 'group:' + s.group_id : 'user:' + s.user_id;
+  const cur = new Map((def.shares || []).map(s => [key(s), s.can_edit ? 'edit' : 'view']));
+  const OPT = [['', 'No access'], ['view', 'Can view'], ['edit', 'Can view and edit']];
+  const row = (k, label, sub) => h('div', { class: 'item row' }, h('div', { style: 'flex:1' }, h('b', {}, label), sub ? h('div', { class: 'small dim' }, sub) : null),
+    select(OPT, cur.get(k) || '', v => v ? cur.set(k, v) : cur.delete(k), { class: 'inline' }));
+  const others = people.users.filter(u => !u.me && u.role !== 'admin');
+  modal('Share “' + def.title + '”', h('div', { class: 'stack' },
+    h('p', { class: 'muted small' }, 'Reports are private until shared. People you share with see the report refreshed with their own data access: results from data models they cannot use are hidden, and their data filters apply.'),
+    h('h3', {}, 'User groups'), people.groups.length ? h('div', { class: 'card flush' }, people.groups.map(g => row('group:' + g.id, g.name, `${g.members} member${g.members === 1 ? '' : 's'}${g.description ? ' · ' + g.description : ''}`)))
+      : h('div', { class: 'small dim' }, 'No groups yet. An administrator creates them under Admin → User groups.'),
+    h('h3', {}, 'By role'), h('div', { class: 'card flush' }, row('role:analyst', 'All analysts'), row('role:steward', 'All data stewards')),
+    h('h3', {}, 'Individual people'), others.length ? h('div', { class: 'card flush', style: 'max-height:34vh;overflow:auto' }, others.map(u => row('user:' + u.id, u.name, `${u.email} · ${u.role}`))) : h('div', { class: 'small dim' }, 'No other users yet.'),
+    h('p', { class: 'small dim' }, 'Administrators can always open every report. To email the report to these people, use Schedule.')), {
+    wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
+      const shares = [...cur].map(([k, v]) => { const [scope, val] = k.split(':'); const can_edit = v === 'edit';
+        return scope === 'role' ? { scope, role: val, can_edit } : scope === 'group' ? { scope, group_id: Number(val), can_edit } : { scope, user_id: Number(val), can_edit }; });
+      await api('PUT', `/api/reports/${id}/shares`, { shares }); def.shares = shares; close(); toast('Sharing updated');
+    }) }, 'Save')] });
 }

@@ -69,8 +69,16 @@ def _get(db, user, report_id, edit=False, owner=False) -> Report:
     return r
 
 
+def _designer_only(r: Report):
+    """Reports made by the AI based Business Intelligence Assistant have their own API (/api/bi/reports)."""
+    if r.kind == "bi":
+        raise HTTPException(400, "This report was made by the AI based Business Intelligence Assistant; open it from Reports. "
+                                 "PDF export and schedules for these reports arrive in the next update.")
+
+
 def _summary(db, user, r: Report, owners: dict) -> dict:
-    return {"id": r.id, "title": r.title, "description": r.description, "owner": owners.get(r.owner_id, ""),
+    return {"id": r.id, "title": r.title, "description": r.description, "owner": owners.get(r.owner_id, ""), "kind": r.kind or "",
+            "version": r.version,
             "mine": r.owner_id == user.id, "can_edit": reporting.can_edit(db, user, r),
             "is_owner": reporting.is_owner(user, r), "updated_at": r.updated_at.isoformat(),
             "results": sum(c["type"] == "result" for c in r.components or []),
@@ -146,6 +154,7 @@ def get_report(report_id: int, user: User = Depends(current_user), db: Session =
 def update(report_id: int, body: ReportIn, request: Request, user: User = Depends(current_user),
            db: Session = Depends(get_db)):
     r = _get(db, user, report_id, edit=True)
+    _designer_only(r)
     try:
         r.components = reporting.clean_components(db, user, body.components, r.components or [])
     except ValueError as e:
@@ -176,6 +185,7 @@ def add_result(report_id: int, body: AddIn, request: Request, user: User = Depen
                db: Session = Depends(get_db)):
     """Append one of the user's answered questions to a report (used from the chat's Export menu)."""
     r = _get(db, user, report_id, edit=True)
+    _designer_only(r)
     run = db.get(QueryRun, body.run_id)
     if not run or run.user_id != user.id or run.status != "success":
         raise HTTPException(400, "Only your own successfully answered questions can be added.")
@@ -192,6 +202,7 @@ def add_result(report_id: int, body: AddIn, request: Request, user: User = Depen
 def render(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Re-runs every result for the person opening the report."""
     r = _get(db, user, report_id)
+    _designer_only(r)
     out = reporting.render(db, r, user)
     out.pop("logo", None)                # a server file path: the browser shows the logo from /api/company/logo
     audit(db, request, user, "report.opened", r.title)
@@ -202,6 +213,7 @@ def render(report_id: int, request: Request, user: User = Depends(current_user),
 @router.get("/{report_id}/pdf")
 def pdf(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     r = _get(db, user, report_id)
+    _designer_only(r)
     data = reporting.build_pdf(reporting.render(db, r, user))
     audit(db, request, user, "report.exported", r.title)
     db.commit()
@@ -220,6 +232,7 @@ def pptx(report_id: int, request: Request, user: User = Depends(current_user), d
                         status_code=503, media_type="text/plain; charset=utf-8")
     from ..models import Company
     r = _get(db, user, report_id)
+    _designer_only(r)
     company = db.get(Company, r.company_id) if r.company_id else None
     from .companies import template_path
     tpl = template_path(db, r.company_id)
@@ -235,6 +248,7 @@ def pptx(report_id: int, request: Request, user: User = Depends(current_user), d
 def set_schedule(report_id: int, body: ScheduleIn, request: Request, user: User = Depends(current_user),
                  db: Session = Depends(get_db)):
     r = _get(db, user, report_id, owner=True)
+    _designer_only(r)
     if body.frequency not in ("daily", "weekdays", "weekly", "monthly"):
         raise HTTPException(400, "Unknown frequency.")
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", body.time):
@@ -269,6 +283,7 @@ def set_schedule(report_id: int, body: ScheduleIn, request: Request, user: User 
 def email_preview(report_id: int, body: PreviewIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """The email as the owner would receive it, with every placeholder filled in."""
     r = _get(db, user, report_id, owner=True)
+    _designer_only(r)
     probe = Report(id=r.id, title=r.title, owner_id=r.owner_id, schedule={**(r.schedule or {}), "frequency": body.frequency, "tz": body.tz})
     probe.company_id = getattr(r, "company_id", None)
     sender = mailer.pick_sender(db, body.sender_id, user.company_id)
@@ -313,6 +328,7 @@ def snapshots(report_id: int, user: User = Depends(current_user), db: Session = 
 def snapshot_now(report_id: int, body: SnapshotIn, request: Request, user: User = Depends(current_user),
                  db: Session = Depends(get_db)):
     r = _get(db, user, report_id, owner=True)
+    _designer_only(r)
     snap = reporting.make_snapshot(db, r, "manual", send=body.send)
     audit(db, request, user, "report.snapshot", r.title, snap.note or snap.status)
     db.commit()

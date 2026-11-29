@@ -153,3 +153,241 @@ def generate(body: GenerateIn, request: Request, user: User = Depends(current_us
             "results": {rid: {"contract": contracts[rid], "columns": data[rid]["columns"], "rows": data[rid]["rows"]} for rid in contracts},
             "refreshed_at": now().isoformat(timespec="seconds") + "Z", "valid": bool(spec) and not errors,
             "generation": {**log, "plan": out["plan"], "ai_saw": out["views"] if sees_sql(user) else None}}
+
+
+# ---- saved reports (step 3): stored queries, re-run for whoever opens them; every save is a version --------------------------
+from types import SimpleNamespace
+
+from ..models import Report, ReportVersion
+
+
+class SaveIn(BaseModel):
+    spec: dict
+    result_ids: list[str] = []
+    note: str = ""
+
+
+class SectionIn(BaseModel):
+    section_id: str
+    spec: dict
+    model_id: int | None = None
+
+
+def _sources_from_runs(db: Session, user: User, ids: list[str]) -> dict:
+    """The stored queries of a new report, copied on the server from the person's own successful answers - never from the browser."""
+    out = {}
+    for rid in dict.fromkeys(ids):
+        try:
+            run, conn = _load(db, user, rid)
+        except LookupError as e:
+            raise HTTPException(400, f"{rid}: {e}")
+        out[rid] = {"run_id": run.id, "connection_id": conn.id, "question": run.question, "sql": run.final_sql,
+                    "plan": {"steps": [{k: st[k] for k in ("id", "source", "sql")} for st in run.plan["steps"]], "combine": run.plan["combine"]}
+                    if run.plan else None}
+    return out
+
+
+def gather_sources(db: Session, user: User, sources: dict) -> tuple[dict, dict, list[dict]]:
+    """Re-run a saved report's queries for this viewer (their access, filters and masking)."""
+    cfg = get_settings(db, user.company_id)
+    contracts, data, problems = {}, {}, []
+    for rid, src in sources.items():
+        conn = db.get(Connection, src["connection_id"])
+        if not conn or conn.company_id != user.company_id or not conn.is_active or not can_use(db, user, conn):
+            problems.append({"result_id": rid, "status": "no_access", "message": f"“{src['question']}” uses a data model you do not have access to."})
+            continue
+        try:
+            res = engine.run_sql(db, conn, src["sql"], cfg, user, plan=src.get("plan"))
+        except (sqlguard.SQLBlocked, connectors.ConnectorError) as e:
+            problems.append({"result_id": rid, "status": "failed", "message": f"“{src['question']}” could not be run: {e}"})
+            continue
+        run = SimpleNamespace(id=src["run_id"], question=src["question"], status="success", created_at=now(), final_sql=src["sql"],
+                              plan=src.get("plan"))
+        c = bi.contract(db, run, conn, res["columns"], res["rows"], res["truncated"], sees_sql(user), len(res["filters"]))
+        c["result_id"] = rid
+        contracts[rid] = c
+        data[rid] = {"columns": res["columns"], "rows": res["rows"], "meta": c["columns"]}
+    return contracts, data, problems
+
+
+def _without(spec: dict, missing: set) -> dict:
+    """The specification without the components of answers that could not be run for this viewer."""
+    spec = dict(spec)
+    spec["sections"] = [{**s, "components": [c for c in s.get("components", []) if (c.get("data") or {}).get("result_id") not in missing]}
+                        for s in spec.get("sections", [])]
+    spec["source_result_ids"] = [r for r in spec.get("source_result_ids", []) if r not in missing]
+    return spec
+
+
+def _report(db: Session, user: User, report_id: int, edit: bool = False) -> Report:
+    from .. import reporting
+    r = db.get(Report, report_id)
+    if not r or r.kind != "bi" or not reporting.can_view(db, user, r):
+        raise HTTPException(404, "Report not found")
+    if edit and not reporting.can_edit(db, user, r):
+        raise HTTPException(403, "You can view this report but not change it.")
+    return r
+
+
+def _payload(db: Session, user: User, r: Report, spec: dict | None = None) -> dict:
+    from .. import reporting
+    contracts, data, problems = gather_sources(db, user, r.sources or {})
+    clean, errors, warnings = bi.validate(_without(spec or r.spec, {p["result_id"] for p in problems}), contracts)
+    if clean:
+        clean = bi_ai.refresh_computed(clean, contracts, data)
+    for p in problems:
+        warnings.insert(0, f"{p['message']} Its parts are not shown.")
+    for e in errors:          # a saved report that no longer fits its data (a column renamed at the source, ...)
+        warnings.append("No longer fits the data: " + e)
+    owner = db.get(User, r.owner_id)
+    return {"spec": clean, "errors": [], "warnings": warnings, "values": bi.resolve(clean, data) if clean else {},
+            "results": {rid: {"contract": contracts[rid], "columns": data[rid]["columns"], "rows": data[rid]["rows"]} for rid in contracts},
+            "refreshed_at": now().isoformat(timespec="seconds") + "Z", "valid": bool(clean),
+            "report": {"id": r.id, "title": r.title, "version": r.version, "updated_at": r.updated_at.isoformat(),
+                       "owner": (owner.name or owner.email) if owner else "", "can_edit": reporting.can_edit(db, user, r),
+                       "is_owner": reporting.is_owner(user, r)}}
+
+
+def _store_version(db: Session, user: User, r: Report, spec: dict, note: str):
+    r.version = (r.version or 0) + 1
+    r.spec, r.title, r.description, r.updated_at = spec, spec.get("title") or r.title, spec.get("description") or "", now()
+    db.add(ReportVersion(report_id=r.id, version=r.version, spec=spec, sources=r.sources, note=note[:300], created_by=user.id))
+
+
+@router.post("/reports")
+def save_new(body: SaveIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Save a generated (or edited) preview as a report. The queries are copied from the person's own answers."""
+    ids = body.result_ids or [str(x) for x in body.spec.get("source_result_ids") or []]
+    sources = _sources_from_runs(db, user, ids)
+    contracts, data, problems = gather_sources(db, user, sources)
+    if problems:
+        raise HTTPException(400, problems[0]["message"])
+    spec, errors, _ = bi.validate(body.spec, contracts)
+    spec = bi_ai.refresh_computed(spec, contracts, data) if spec else spec
+    if errors:
+        raise HTTPException(400, "The report could not be saved: " + " · ".join(errors[:5]))
+    r = Report(company_id=user.company_id, owner_id=user.id, title=spec["title"][:300], description=spec.get("description", ""),
+               components=[], kind="bi", sources=sources, version=0)
+    db.add(r)
+    db.flush()
+    _store_version(db, user, r, spec, body.note or "Created with the AI based Business Intelligence Assistant")
+    audit(db, request, user, "bi.report_saved", r.title, f"report #{r.id} v{r.version} from {', '.join(sources)}")
+    db.commit()
+    return {"id": r.id, "version": r.version}
+
+
+@router.get("/reports/{report_id}")
+def open_report(report_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A saved report, re-run now for this viewer."""
+    return _payload(db, user, _report(db, user, report_id))
+
+
+@router.post("/reports/{report_id}/preview")
+def preview_edit(report_id: int, body: SaveIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The editor's unsaved changes, checked and computed like a saved report (nothing is stored)."""
+    r = _report(db, user, report_id, edit=True)
+    out = _payload(db, user, r, body.spec)
+    contracts = {rid: v["contract"] for rid, v in out["results"].items()}
+    _, errors, _ = bi.validate(body.spec, contracts)
+    out["errors"] = errors
+    return out
+
+
+@router.put("/reports/{report_id}")
+def save_edit(report_id: int, body: SaveIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Save the editor's changes as a new version (checked like a generated report)."""
+    r = _report(db, user, report_id, edit=True)
+    contracts, data, problems = gather_sources(db, user, r.sources or {})
+    spec, errors, _ = bi.validate(_without(body.spec, {p["result_id"] for p in problems}), contracts)
+    spec = bi_ai.refresh_computed(spec, contracts, data) if spec else spec
+    if problems:
+        raise HTTPException(400, "Some of this report's answers cannot be run with your access, so it cannot be saved by you: "
+                                 + problems[0]["message"])
+    if errors:
+        raise HTTPException(400, "Not saved: " + " · ".join(errors[:5]))
+    _store_version(db, user, r, spec, body.note or "Edited")
+    audit(db, request, user, "bi.report_edited", r.title, f"report #{r.id} v{r.version}")
+    db.commit()
+    return _payload(db, user, r)
+
+
+@router.get("/reports/{report_id}/versions")
+def versions(report_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from sqlalchemy import select
+    r = _report(db, user, report_id)
+    names = {u.id: u.name or u.email for u in db.scalars(select(User).where(User.company_id == user.company_id))}
+    return [{"version": v.version, "note": v.note, "by": names.get(v.created_by, ""), "at": v.created_at.isoformat(),
+             "title": v.spec.get("title", ""), "current": v.version == r.version}
+            for v in db.scalars(select(ReportVersion).where(ReportVersion.report_id == r.id).order_by(ReportVersion.version.desc()))]
+
+
+@router.post("/reports/{report_id}/versions/{version}/restore")
+def restore(report_id: int, version: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Bring back an earlier version - as a new version, so nothing is lost."""
+    from sqlalchemy import select
+    r = _report(db, user, report_id, edit=True)
+    v = db.scalar(select(ReportVersion).where(ReportVersion.report_id == r.id, ReportVersion.version == version))
+    if not v:
+        raise HTTPException(404, "Version not found")
+    r.sources = v.sources
+    _store_version(db, user, r, v.spec, f"Restored version {version}")
+    audit(db, request, user, "bi.report_restored", r.title, f"report #{r.id}: version {version} restored as v{r.version}")
+    db.commit()
+    return _payload(db, user, r)
+
+
+@router.post("/reports/{report_id}/duplicate")
+def duplicate(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A copy owned by the person duplicating it; it still re-runs with each viewer's own access."""
+    r = _report(db, user, report_id)
+    copy = Report(company_id=user.company_id, owner_id=user.id, title=f"{r.title} (copy)"[:300], description=r.description,
+                  components=[], kind="bi", sources=r.sources, version=0)
+    db.add(copy)
+    db.flush()
+    _store_version(db, user, copy, {**r.spec, "title": copy.title}, f"Copied from report #{r.id} version {r.version}")
+    audit(db, request, user, "bi.report_duplicated", copy.title, f"report #{copy.id} from #{r.id}")
+    db.commit()
+    return {"id": copy.id}
+
+
+@router.post("/reports/{report_id}/regenerate-section")
+def regenerate_section(report_id: int, body: SectionIn, request: Request, user: User = Depends(current_user),
+                       db: Session = Depends(get_db)):
+    """Ask the AI for a new version of one section (its answers only). Returned for the editor; saved only with Save."""
+    from .chat import _pick_model
+    r = _report(db, user, report_id, edit=True)
+    sec = next((s for s in body.spec.get("sections", []) if s.get("section_id") == body.section_id), None)
+    if not sec:
+        raise HTTPException(404, "Section not found")
+    rids = list(dict.fromkeys((c.get("data") or {}).get("result_id") for c in sec.get("components", []) if (c.get("data") or {}).get("result_id")))
+    rids = [x for x in rids if x in (r.sources or {})]
+    if not rids:
+        raise HTTPException(400, "This section shows no answers, so there is nothing to regenerate.")
+    model = _pick_model(db, user, body.model_id)
+    contracts, data, problems = gather_sources(db, user, {k: r.sources[k] for k in rids})
+    if not contracts:
+        raise HTTPException(400, problems[0]["message"] if problems else "Nothing could be run.")
+    cfg = get_settings(db, user.company_id)
+    try:
+        out = bi_ai.generate(model, contracts, data, {"title": body.spec.get("title"), "audience": body.spec.get("audience")},
+                             bool(cfg["bi_ai_sees_totals"]))
+    except llm.LLMError as e:
+        raise HTTPException(502, f"The AI model could not write the section: {e}")
+    taken = {c.get("component_id") for s in body.spec.get("sections", []) if s is not sec for c in s.get("components", [])}
+    comps, rename = [], {}
+    for s in out["spec"].get("sections", []):
+        for c in s["components"]:
+            cid = c["component_id"]
+            while cid in taken:
+                cid = (cid[:37] + "_n" + str(len(taken) % 10))
+            taken.add(cid)
+            rename[c["component_id"]] = cid
+            comps.append({**c, "component_id": cid})
+    for c in comps:             # statements keep pointing at the (renamed) components they are based on
+        if c.get("items"):
+            c["items"] = [{**it, "evidence": [rename.get(e, e) for e in it["evidence"]]} for it in c["items"]]
+    for i, c in enumerate(comps):
+        c["layout"] = {**c["layout"], "order": i}
+    audit(db, request, user, "bi.section_regenerated", r.title, f"report #{r.id} section {body.section_id} · {out['log']['mode']} · {out['log']['calls']} calls")
+    db.commit()
+    return {"section": {**sec, "components": comps}, "warnings": out["warnings"], "errors": out["errors"]}

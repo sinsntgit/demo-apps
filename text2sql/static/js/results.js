@@ -221,7 +221,7 @@ function exportPDF(run, cfg) {
   doc.save(`query-${run.id}.pdf`);
 }
 
-export function dataTable(run) {
+export function dataTable(run, opts = {}) {      // opts (reports): format(i, v) -> text, label(column) -> heading, blank -> text
   let sort = null, dir = 1, page = 0;
   const size = 50, wrap = h('div', {});
   const draw = () => {
@@ -234,10 +234,10 @@ export function dataTable(run) {
         h('thead', {}, h('tr', {}, run.columns.map((c, i) => h('th', {
           class: 'sortable' + (c.type === 'number' ? ' num' : ''), title: c.masked ? 'Masked by policy' : 'Sort',
           onclick: () => { dir = sort === i ? -dir : 1; sort = i; draw(); },
-        }, c.name, c.masked ? ' 🔒' : '', sort === i ? (dir > 0 ? ' ▲' : ' ▼') : '')))),
+        }, opts.label ? opts.label(c) : c.name, c.masked ? ' 🔒' : '', sort === i ? (dir > 0 ? ' ▲' : ' ▼') : '')))),
         h('tbody', {}, rows.slice(page * size, (page + 1) * size).map(r => h('tr', {}, r.map((v, i) =>
-          v == null ? h('td', { class: 'null' }, 'null')
-            : h('td', { class: run.columns[i].type === 'number' ? 'num' : '' }, run.columns[i].type === 'number' ? fmtNum(v) : label(v)))))))),
+          v == null ? h('td', { class: 'null' }, opts.blank ?? 'null')
+            : h('td', { class: run.columns[i].type === 'number' ? 'num' : '' }, opts.format ? opts.format(i, v) : run.columns[i].type === 'number' ? fmtNum(v) : label(v)))))))),
       pages > 1 ? h('div', { class: 'row small muted', style: 'margin-top:8px' },
         h('button', { class: 'btn sm', disabled: page === 0, onclick: () => { page--; draw(); } }, '‹ Prev'),
         `Page ${page + 1} of ${pages}`,

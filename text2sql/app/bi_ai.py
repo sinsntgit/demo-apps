@@ -304,3 +304,29 @@ def computed_narrative(spec: dict, contracts: dict, data: dict, values: dict) ->
         spec["sections"] = [{"section_id": "computed_summary", "title": "Summary", "description": "", "components": comps}] + \
             [s for s in spec.get("sections", []) if s["section_id"] != "computed_summary"]
     return spec
+
+
+def refresh_computed(spec: dict, contracts: dict, data: dict) -> dict:
+    """Key figures and points for attention are recomputed from the live data every time a report is opened, previewed or
+    saved, so their numbers are never stale. A statement elsewhere that claims to be computed is relabelled as edited, so
+    only what the server computes here can carry the "from the data" mark. A removed computed component stays removed."""
+    if not spec or not spec.get("sections"):
+        return spec
+    plain = {**spec, "sections": [{**s, "components": [c for c in s["components"] if not c["component_id"].startswith("computed_")]}
+                                  for s in spec["sections"]]}
+    fresh = computed_narrative(plain, contracts, data, bi.resolve(plain, data))
+    fresh_comps = {c["component_id"]: c for s in fresh.get("sections", []) for c in s["components"] if c["component_id"].startswith("computed_")}
+    sections = []
+    for s in spec["sections"]:
+        comps = []
+        for c in s["components"]:
+            if c["component_id"].startswith("computed_"):
+                if c["component_id"] in fresh_comps:
+                    comps.append({**c, "items": fresh_comps[c["component_id"]]["items"]})
+                continue
+            if c.get("items"):
+                c = {**c, "items": [{**it, "source": "user"} if it.get("source") == "computed" else it for it in c["items"]]}
+            comps.append(c)
+        if comps or not s["section_id"].startswith("computed_"):
+            sections.append({**s, "components": comps})
+    return {**spec, "sections": sections}
