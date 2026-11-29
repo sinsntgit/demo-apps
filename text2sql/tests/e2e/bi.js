@@ -3,10 +3,11 @@
 // and the currency field on the data model form.
 // Usage: node tests/e2e/bi.js <screenshot dir>
 const { chromium } = require('playwright');
+const fs = require('fs');
 const OUT = process.argv[2], B = 'http://localhost:8010/';
 (async () => {
   const browser = await chromium.launch();
-  const page = await (await browser.newContext({ viewport: { width: 1320, height: 900 } })).newPage(); page.setDefaultTimeout(15000);
+  const page = await (await browser.newContext({ viewport: { width: 1320, height: 900 }, acceptDownloads: true })).newPage(); page.setDefaultTimeout(15000);
   const errors = []; page.on('console', m => { if (m.type() === 'error' && !/40[013]/.test(m.text())) errors.push(m.text()); }); page.on('pageerror', e => errors.push('PAGEERROR ' + e.message));
   const call = (method, path, body) => page.evaluate(async ([m, u, b]) => (await fetch(u, { method: m, headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined })).json(), [method, path, body]);
   const step = async (name, fn) => { try { await fn(); console.log('ok  ', name); } catch (e) { console.log('FAIL', name, '-', e.message.split('\n')[0]); await page.screenshot({ path: `${OUT}/FAIL-${name.replace(/\W+/g, '_')}.png` }); } };
@@ -195,6 +196,32 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await page.waitForTimeout(1200);
     await page.screenshot({ path: `${OUT}/bi-print-preview.png` });
     await page.setViewportSize({ width: 1320, height: 900 });
+  });
+
+  await step('refresh records what happened; history lists it', async () => {
+    await page.click('.page-head button:has-text("Screen view")');                            // back to the screen view
+    await page.click('.page-head button:text-is("⟳ Refresh")');
+    await page.waitForSelector('.banner.good:has-text("every answer ran")');
+    await page.screenshot({ path: `${OUT}/bi-refreshed.png`, clip: { x: 0, y: 0, width: 1320, height: 260 } });
+    await page.click('.page-head button:has-text("Refresh history")'); await page.waitForSelector('.modal .item .badge.good');
+    await page.locator('.modal').screenshot({ path: `${OUT}/bi-refresh-history.png` });
+    await page.click('.modal button[aria-label="Close"]'); await page.waitForTimeout(200);
+  });
+
+  await step('export: server PDF, Excel and CSV download', async () => {
+    const get = async (label) => {
+      await page.click('.page-head .menu > button'); await page.waitForTimeout(150);
+      if (label === 'PDF') await page.locator('.page-head .menu .pop').screenshot({ path: `${OUT}/bi-export-menu.png` });
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('.page-head .menu .pop button', { hasText: label }).first().click()]);
+      const f = await dl.path(); return { name: dl.suggestedFilename(), bytes: fs.readFileSync(f) };
+    };
+    const pdf = await get('PDF');
+    if (!pdf.name.endsWith('.pdf') || pdf.bytes.slice(0, 4).toString() !== '%PDF') throw new Error('pdf ' + pdf.name);
+    fs.writeFileSync(`${OUT}/bi-report.pdf`, pdf.bytes);
+    const x = await get('Excel');
+    if (!x.name.endsWith('.xlsx') || x.bytes.slice(0, 2).toString() !== 'PK') throw new Error('xlsx ' + x.name);
+    const c = await get('CSV');
+    if (!c.name.endsWith('.csv') || !c.bytes.toString('utf8').replace(/^\uFEFF/, '').match(/^[A-Z]/)) throw new Error('csv ' + c.name);
   });
 
   await step('admin settings: the totals switch, off by default', async () => {

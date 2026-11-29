@@ -158,7 +158,7 @@ def generate(body: GenerateIn, request: Request, user: User = Depends(current_us
 # ---- saved reports (step 3): stored queries, re-run for whoever opens them; every save is a version --------------------------
 from types import SimpleNamespace
 
-from ..models import Report, ReportVersion
+from ..models import Report, ReportRefresh, ReportVersion
 
 
 class SaveIn(BaseModel):
@@ -235,6 +235,9 @@ def _payload(db: Session, user: User, r: Report, spec: dict | None = None) -> di
     clean, errors, warnings = bi.validate(_without(spec or r.spec, {p["result_id"] for p in problems}), contracts)
     if clean:
         clean = bi_ai.refresh_computed(clean, contracts, data)
+    changes = column_changes(r.sources or {}, contracts)
+    for ch in reversed(changes):
+        warnings.insert(0, ch["text"])
     for p in problems:
         warnings.insert(0, f"{p['message']} Its parts are not shown.")
     for e in errors:          # a saved report that no longer fits its data (a column renamed at the source, ...)
@@ -243,9 +246,39 @@ def _payload(db: Session, user: User, r: Report, spec: dict | None = None) -> di
     return {"spec": clean, "errors": [], "warnings": warnings, "values": bi.resolve(clean, data) if clean else {},
             "results": {rid: {"contract": contracts[rid], "columns": data[rid]["columns"], "rows": data[rid]["rows"]} for rid in contracts},
             "refreshed_at": now().isoformat(timespec="seconds") + "Z", "valid": bool(clean),
+            "problems": problems, "changes": changes,
+            "status": "failed" if problems and not contracts else "partial" if problems else "changed" if changes else "ok",
             "report": {"id": r.id, "title": r.title, "version": r.version, "updated_at": r.updated_at.isoformat(),
                        "owner": (owner.name or owner.email) if owner else "", "can_edit": reporting.can_edit(db, user, r),
                        "is_owner": reporting.is_owner(user, r)}}
+
+
+def column_changes(sources: dict, contracts: dict) -> list[dict]:
+    """What changed at the source since the report was saved: columns gone, new, or of another type. The layout is never
+    changed because of it; parts that no longer fit are left out and listed."""
+    out = []
+    for rid, src in sources.items():
+        before, k = src.get("columns"), contracts.get(rid)
+        if not before or not k:
+            continue
+        now_cols = {m["name"]: m["data_type"] for m in k["columns"]}
+        then = {c["name"]: c["data_type"] for c in before}
+        gone = [n for n in then if n not in now_cols]
+        new = [n for n in now_cols if n not in then]
+        typed = [f"{n} ({then[n]} → {now_cols[n]})" for n in then if n in now_cols and then[n] != now_cols[n]
+                 and not {then[n], now_cols[n]} <= {"integer", "decimal"}]
+        if gone or new or typed:
+            parts = ([f"column{'s' if len(gone) > 1 else ''} {', '.join(gone)} no longer returned"] if gone else []) + \
+                    ([f"new column{'s' if len(new) > 1 else ''} {', '.join(new)}"] if new else []) + ([f"changed type: {', '.join(typed)}"] if typed else [])
+            out.append({"result_id": rid, "question": src["question"], "gone": gone, "new": new, "changed_type": typed,
+                        "text": f"“{src['question']}” changed at the source since the report was saved: {'; '.join(parts)}."})
+    return out
+
+
+def _remember_columns(sources: dict, contracts: dict):
+    for rid, k in contracts.items():
+        if rid in sources and not sources[rid].get("columns"):
+            sources[rid] = {**sources[rid], "columns": [{"name": m["name"], "data_type": m["data_type"]} for m in k["columns"]]}
 
 
 def _store_version(db: Session, user: User, r: Report, spec: dict, note: str):
@@ -266,6 +299,7 @@ def save_new(body: SaveIn, request: Request, user: User = Depends(current_user),
     spec = bi_ai.refresh_computed(spec, contracts, data) if spec else spec
     if errors:
         raise HTTPException(400, "The report could not be saved: " + " · ".join(errors[:5]))
+    _remember_columns(sources, contracts)
     r = Report(company_id=user.company_id, owner_id=user.id, title=spec["title"][:300], description=spec.get("description", ""),
                components=[], kind="bi", sources=sources, version=0)
     db.add(r)
@@ -305,6 +339,9 @@ def save_edit(report_id: int, body: SaveIn, request: Request, user: User = Depen
                                  + problems[0]["message"])
     if errors:
         raise HTTPException(400, "Not saved: " + " · ".join(errors[:5]))
+    srcs = dict(r.sources or {})
+    _remember_columns(srcs, contracts)            # older reports learn their columns on their first edit
+    r.sources = srcs
     _store_version(db, user, r, spec, body.note or "Edited")
     audit(db, request, user, "bi.report_edited", r.title, f"report #{r.id} v{r.version}")
     db.commit()
@@ -391,3 +428,131 @@ def regenerate_section(report_id: int, body: SectionIn, request: Request, user: 
     audit(db, request, user, "bi.section_regenerated", r.title, f"report #{r.id} section {body.section_id} · {out['log']['mode']} · {out['log']['calls']} calls")
     db.commit()
     return {"section": {**sec, "components": comps}, "warnings": out["warnings"], "errors": out["errors"]}
+
+
+# ---- step 4: refresh with change reporting, refresh history, PDF and table exports -------------------------------------------
+@router.post("/reports/{report_id}/refresh")
+def refresh(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Re-run every answer now for this viewer, report what failed or changed at the source, and keep it in the history."""
+    r = _report(db, user, report_id)
+    out = _payload(db, user, r)
+    details = {"failed": [{"question": (r.sources or {}).get(p["result_id"], {}).get("question", p["result_id"]), "message": p["message"]}
+                          for p in out["problems"]],
+               "changed": [{k: ch[k] for k in ("question", "gone", "new", "changed_type")} for ch in out["changes"]],
+               "answers": len(r.sources or {})}
+    db.add(ReportRefresh(report_id=r.id, by=user.id, status=out["status"], details=details))
+    audit(db, request, user, "bi.report_refreshed", r.title,
+          f"report #{r.id}: {out['status']} · {len(details['failed'])} failed · {len(details['changed'])} changed")
+    db.commit()
+    out["refreshes"] = refreshes(report_id, user, db)
+    return out
+
+
+@router.get("/reports/{report_id}/refreshes")
+def refreshes(report_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from sqlalchemy import select
+    r = _report(db, user, report_id)
+    names = {u.id: u.name or u.email for u in db.scalars(select(User).where(User.company_id == user.company_id))}
+    return [{"at": x.at.isoformat(), "by": names.get(x.by, ""), "status": x.status, "details": x.details}
+            for x in db.scalars(select(ReportRefresh).where(ReportRefresh.report_id == r.id).order_by(ReportRefresh.id.desc()).limit(50))]
+
+
+def _file_name(title: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", title)[:60].strip("-") or "report"
+
+
+@router.get("/reports/{report_id}/pdf")
+def pdf(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The report as a PDF, built on the server from the viewer's own refreshed data."""
+    from fastapi.responses import Response
+    from .. import bi_pdf
+    from .companies import logo_path
+    r = _report(db, user, report_id)
+    out = _payload(db, user, r)
+    if not out["spec"] or not out["spec"].get("sections"):
+        raise HTTPException(400, "There is nothing in this report that you can see, so no PDF was made.")
+    try:
+        data = bi_pdf.build(out, user.name or user.email, logo_path(db, r.company_id))
+    except Exception as e:
+        audit(db, request, user, "bi.report_export_failed", r.title, f"report #{r.id} pdf: {type(e).__name__}")
+        db.commit()
+        raise HTTPException(500, "The PDF could not be made. Try again; if it keeps failing, tell your administrator.")
+    audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} v{r.version} pdf · {out['status']}")
+    db.commit()
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{_file_name(r.title)}.pdf"'})
+
+
+def _sheet_name(text: str, used: set) -> str:
+    base = re.sub(r"[\\/*?:\[\]]", " ", text)[:28].strip() or "Answer"
+    name, n = base, 2
+    while name.lower() in used:
+        name, n = f"{base[:25]} {n}", n + 1
+    used.add(name.lower())
+    return name
+
+
+@router.get("/reports/{report_id}/export.xlsx")
+def export_xlsx(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The underlying tables as the viewer may see them (their filters, masked columns): one sheet per answer + About."""
+    import io
+    import openpyxl
+    from fastapi.responses import StreamingResponse
+    from openpyxl.styles import Font
+    r = _report(db, user, report_id)
+    out = _payload(db, user, r)
+    wb = openpyxl.Workbook()
+    about = wb.active
+    about.title = "About"
+    for row in (("Report", r.title), ("Version", r.version), ("Refreshed (UTC)", out["refreshed_at"]), ("For", user.name or user.email),
+                ("Made with", "AI based Business Intelligence Assistant - figures computed from the data, re-run with your access")):
+        about.append(row)
+    about.append([])
+    about.append(["Sheet", "Question", "Data model", "Period", "Rows", "Row limit reached", "Data filters applied"])
+    for cell in about[about.max_row]:
+        cell.font = Font(bold=True)
+    used = {"about"}
+    for rid, res in out["results"].items():
+        k = res["contract"]
+        name = _sheet_name(k["question"], used)
+        rc = k["reporting_context"]
+        about.append([name, k["question"], k["data_source"]["source_name"], f"{rc.get('start') or ''} - {rc.get('end') or ''}".strip(" -"),
+                      k["row_count"], "yes" if k["truncated"] else "no", "yes" if rc.get("row_filters_applied") else "no"])
+        ws = wb.create_sheet(name)
+        ws.append([m["label"] for m in k["columns"]])
+        for cell in ws[1]:
+            cell.font = Font(bold=True)
+        for row in res["rows"]:
+            ws.append(row)
+        ws.freeze_panes = "A2"
+    if out["warnings"]:
+        about.append([])
+        for w in out["warnings"]:
+            about.append(["Note", w])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} v{r.version} xlsx · {len(out['results'])} tables")
+    db.commit()
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="{_file_name(r.title)}.xlsx"'})
+
+
+@router.get("/reports/{report_id}/export.csv")
+def export_csv(report_id: int, result: str, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """One underlying table as CSV (the viewer's own view of it)."""
+    import csv
+    import io
+    from fastapi.responses import Response
+    r = _report(db, user, report_id)
+    out = _payload(db, user, r)
+    res = out["results"].get(result)
+    if not res:
+        raise HTTPException(404, "That table is not part of this report, or you cannot see it.")
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([m["label"] for m in res["contract"]["columns"]])
+    w.writerows(res["rows"])
+    audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} csv {result}")
+    db.commit()
+    return Response(buf.getvalue().encode("utf-8-sig"), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="report-{r.id}-{result}.csv"'})

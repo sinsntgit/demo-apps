@@ -1,0 +1,329 @@
+"""PDF of a report of the AI based Business Intelligence Assistant (step 4), built on the server from the same payload the
+screen shows (re-run for the viewer). Uses the designer reports' chart drawing (`reporting.chart_panels` / `draw_panel`, which
+mirror the browser's chart rules) and fonts. Every page: report title and period in the header; generation time, data
+freshness and page numbers in the footer. KPI rows and section headings are never split from what follows; table headings
+repeat on every page; the notes and caveats (answers left out, changed columns, warnings) close the report."""
+import datetime as dt
+import io
+import os
+
+from . import reporting
+
+SYMBOL = {"INR": "₹", "EUR": "€", "USD": "$", "GBP": "£", "JPY": "¥", "CNY": "¥", "AUD": "A$", "CAD": "C$", "SGD": "S$", "HKD": "HK$",
+          "NZD": "NZ$", "CHF": "CHF ", "AED": "AED ", "SAR": "SAR ", "ZAR": "R", "BRL": "R$", "MXN": "MX$", "SEK": "SEK ", "NOK": "NOK ",
+          "DKK": "DKK ", "MYR": "RM", "IDR": "Rp", "THB": "฿"}
+KIND = {"fact": "Fact", "interpretation": "Interpretation", "recommendation": "Recommendation"}
+SOURCE = {"computed": "from the data", "ai": "AI", "user": "edited"}
+
+
+def fmt_value(v, meta: dict | None = None, fmt: dict | None = None, currency: str | None = None, full: bool = False) -> str:
+    """The same rules as the browser's formatValue: currency, percent, compact or plain."""
+    meta, fmt = meta or {}, fmt or {}
+    if v is None:
+        return "–"
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return str(v).replace(" 00:00:00", "")
+    style = fmt.get("number_style") or ("currency" if meta.get("semantic_type") == "currency" else
+                                        "percent" if meta.get("semantic_type") == "percentage" else "compact")
+    d = fmt.get("decimals")
+    if style == "percent":
+        text = f"{v:,.{1 if d is None else d}f}"
+        if d is None and "." in text:            # automatic: at most one decimal, no trailing zero (22.0 -> 22%)
+            text = text.rstrip("0").rstrip(".")
+        return text + "%"
+    prefix = SYMBOL.get(currency or "", (currency + " ") if currency else "") if style == "currency" and currency else ""
+    a = abs(v)
+    if not full and style in ("compact", "currency") and a >= 1e4:
+        for size, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+            if a >= size:
+                return f"{prefix}{v / size:,.{1 if d is None else d}f}{suffix}"
+    if style == "currency" or (isinstance(v, float) and not float(v).is_integer()):
+        return f"{prefix}{v:,.{2 if d is None else d}f}"
+    return f"{prefix}{v:,.{0 if d is None else d}f}"
+
+
+def chart_cfg(c: dict, res: dict) -> tuple[dict, list]:
+    """Component -> (chart settings, rows), exactly as bireport.js maps it."""
+    d, rows = c["data"], res["rows"]
+    if c["type"] == "line_chart":
+        return {"type": "line", "x": d["x_column"], "y": [s["column"] for s in d["series"]], "series": d.get("split_column")}, rows
+    if c["type"] == "bar_chart":
+        names = [col["name"] for col in res["columns"]]
+        xi, yi = names.index(d["x_column"]), names.index(d["series"][0]["column"])
+        if len({str(r[xi]) for r in rows}) == len(rows):
+            if d.get("sort") in ("asc", "desc"):
+                rows = sorted(rows, key=lambda r: (r[yi] is None, r[yi] if r[yi] is not None else 0), reverse=d["sort"] == "desc")
+            if d.get("limit"):
+                rows = rows[:d["limit"]]
+        return {"type": "hbar" if d.get("orientation") == "horizontal" else "bar", "x": d["x_column"], "y": [s["column"] for s in d["series"]]}, rows
+    if c["type"] == "stacked_bar_chart":
+        return {"type": "stacked", "x": d["x_column"], "y": [d["value_column"]], "series": d["split_column"]}, rows
+    return {"type": "doughnut", "x": d["category_column"], "y": [d["value_column"]]}, rows
+
+
+def build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
+    import matplotlib
+    from fpdf import FPDF
+    from fpdf.enums import XPos, YPos
+    from fpdf.fonts import FontFace
+
+    spec, results, values = payload["spec"], payload["results"], payload["values"]
+    fonts = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
+    generated = dt.datetime.now().strftime("%d %b %Y %H:%M")
+    refreshed = payload.get("refreshed_at", "")[:16].replace("T", " ") + " UTC" if payload.get("refreshed_at") else generated
+    rp = spec.get("reporting_period") or {}
+    periods = sorted({f"{r['contract']['reporting_context'].get('start')} – {r['contract']['reporting_context'].get('end')}"
+                      for r in results.values() if r["contract"]["reporting_context"].get("start")})
+    period = f"{rp['start']} – {rp['end']}" if rp.get("start") else ("; ".join(periods[:3]) if periods else "")
+    title = spec.get("title") or "Report"
+
+    class PDF(FPDF):
+        def header(self):
+            if self.page_no() == 1:
+                if logo:
+                    try:
+                        self.image(logo, x=self.w - self.r_margin - 30, y=6, h=9, keep_aspect_ratio=True, w=30)
+                    except Exception:
+                        pass
+                return
+            self.set_font("dv", "", 7.5)
+            self.set_text_color(120)
+            self.cell(0, 5, title[:90], new_x=XPos.LMARGIN, new_y=YPos.TOP)
+            if period:
+                self.cell(0, 5, "Period " + period, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            else:
+                self.ln(5)
+            self.set_draw_color(220)
+            self.line(self.l_margin, self.get_y(), self.w - self.r_margin, self.get_y())
+            self.ln(3)
+
+        def footer(self):
+            self.set_y(-12)
+            self.set_font("dv", "", 7.5)
+            self.set_text_color(120)
+            w = self.w - self.l_margin - self.r_margin
+            self.cell(w - 26, 6, f"Generated {generated} for {viewer[:40]} · data refreshed {refreshed}")
+            self.cell(26, 6, f"Page {self.page_no()} of {{nb}}", align="R")
+
+    pdf = PDF(format="A4")
+    pdf.add_font("dv", "", os.path.join(fonts, "DejaVuSans.ttf"))
+    pdf.add_font("dv", "B", os.path.join(fonts, "DejaVuSans-Bold.ttf"))
+    pdf.set_auto_page_break(True, margin=16)
+    pdf.set_margins(15, 14, 15)
+    pdf.add_page()
+    W = pdf.w - pdf.l_margin - pdf.r_margin
+    gap = 5
+
+    def para(x, w, text, size=10, style="", color=30, after=2.0):
+        pdf.set_font("dv", style, size)
+        pdf.set_text_color(color)
+        pdf.set_x(x)
+        pdf.multi_cell(w, size * 0.5, text, new_x=XPos.LEFT, new_y=YPos.NEXT, align="L")
+        pdf.ln(after)
+
+    def text_h(text, size, w):
+        pdf.set_font("dv", "", size)
+        return len(pdf.multi_cell(w, size * 0.5, text, dry_run=True, output="LINES")) * size * 0.5 + 2
+
+    def room(h):
+        if pdf.get_y() + h > pdf.h - 18:
+            pdf.add_page()
+
+    # ---- title block
+    para(pdf.l_margin, W, title, 19, "B", 15, 1.5)
+    if spec.get("description"):
+        para(pdf.l_margin, W, spec["description"], 10, "", 90, 1.5)
+    bits = [f"For {spec['audience']}" if spec.get("audience") else "", f"Period {period}" if period else "",
+            f"Currency {spec['currency']}" if spec.get("currency") else "",
+            f"Live data, refreshed {refreshed} with the access of {viewer}"]
+    para(pdf.l_margin, W, " · ".join(b for b in bits if b), 8.5, "", 120, 5)
+
+    contract = lambda c: results.get((c.get("data") or {}).get("result_id"), {}).get("contract")      # noqa: E731
+
+    def meta_of(c, name):
+        k = contract(c)
+        return next((m for m in k["columns"] if m["name"] == name), {}) if k else {}
+
+    def source_line(x, w, c):
+        k = contract(c)
+        if k:
+            rc = k["reporting_context"]
+            para(x, w, f"Source: “{k['question']}” · {k['data_source']['source_name']}" + (f" · {rc['start']} – {rc['end']}" if rc.get("start") else "")
+                 + (" · first rows only (row limit)" if k["truncated"] else ""), 7, "", 140, 1.5)
+
+    def kpi_height(c, w):
+        """The card's height for its content (a caution can take several lines), so nothing spills out of the box."""
+        v = values.get(c["component_id"]) or {}
+        h = 6 + text_h(c.get("title") or "x", 8.5, w - 6) + 9
+        if (v.get("previous") or {}).get("change_pct") is not None:
+            h += text_h("▲ 100% vs 2025-01-01", 7.5, w - 6)
+        if v.get("caution"):
+            h += text_h("⚠ " + v["caution"], 6.8, w - 6)
+        if v.get("blanks"):
+            h += text_h("0 blank value(s) left out", 6.8, w - 6)
+        return max(26, h + 2)
+
+    def kpi_box(c, x, w, h):
+        v = values.get(c["component_id"]) or {}
+        m = meta_of(c, c["data"]["value_column"])
+        cur = m.get("currency") or (contract(c) or {}).get("reporting_context", {}).get("currency")
+        pdf.set_draw_color(220)
+        pdf.set_fill_color(250, 250, 248)
+        pdf.rect(x, pdf.get_y(), w, h, style="DF")
+        top = pdf.get_y()
+        pdf.set_y(top + 3)
+        para(x + 3, w - 6, c.get("title") or m.get("label") or c["data"]["value_column"], 8.5, "", 90, 0.5)
+        para(x + 3, w - 6, fmt_value(v.get("value"), m, c.get("format"), cur), 15, "B", 20, 0.5)
+        prev = v.get("previous") or {}
+        if prev.get("change_pct") is not None:
+            para(x + 3, w - 6, f"{'▲' if prev['change_pct'] >= 0 else '▼'} {abs(prev['change_pct'])}% vs {str(prev['period'])[:10]}", 7.5, "B",
+                 30 if prev["change_pct"] >= 0 else 160, 0.5)
+        if v.get("caution"):
+            para(x + 3, w - 6, "⚠ " + v["caution"], 6.8, "", 130, 0.5)
+        if v.get("blanks"):
+            para(x + 3, w - 6, f"{v['blanks']} blank value(s) left out", 6.8, "", 130, 0.5)
+        pdf.set_y(top + h)
+
+    def chart(c, x, w, narrow):
+        res = results[c["data"]["result_id"]]
+        cfg, rows = chart_cfg(c, res)
+        panels = reporting.chart_panels([dict(col) for col in res["columns"]], rows, cfg)
+        if c.get("title"):
+            para(x, w, c["title"], 11, "B", 25, 1)
+        for p in panels:
+            png = reporting.draw_panel(p, tall=len(panels) == 1, narrow=narrow)
+            if not png:
+                continue
+            h = w * (0.58 if narrow else 0.45 if len(panels) == 1 else 0.34)
+            if len(panels) > 1:
+                para(x, w, p.get("y_title", ""), 9, "B", 60, 0.5)
+            pdf.image(io.BytesIO(png), x=x, y=pdf.get_y(), w=w, h=h, keep_aspect_ratio=True)
+            pdf.set_y(pdf.get_y() + h + 2)
+        source_line(x, w, c)
+
+    def table(c):
+        res = results[c["data"]["result_id"]]
+        d = c["data"]
+        names = [col["name"] for col in res["columns"]]
+        idx = [names.index(n) for n in d["columns"]]
+        rows = [[r[i] for i in idx] for r in res["rows"]]
+        if d.get("sort_column"):
+            si = d["columns"].index(d["sort_column"])
+            rows.sort(key=lambda r: (r[si] is None, r[si] if r[si] is not None else 0), reverse=d.get("sort") != "asc")
+        shown = rows[:d.get("max_rows") or 25]
+        metas = [meta_of(c, n) for n in d["columns"]]
+        cur = (contract(c) or {}).get("reporting_context", {}).get("currency")
+        numeric = [m.get("semantic_type") in ("currency", "quantity", "percentage", "number") for m in metas]
+        cols = d["columns"][:9]
+        room(min(14 + (len(shown) + 2) * 5.2, 110) if len(shown) <= 18 else 30)     # a short table is never split
+        if c.get("title"):
+            para(pdf.l_margin, W, c["title"], 11, "B", 25, 1)
+        pdf.set_font("dv", "", 7.5)
+        pdf.set_text_color(40)
+        pdf.set_draw_color(225)
+        with pdf.table(headings_style=FontFace(emphasis="BOLD", color=255, fill_color=(42, 120, 214)), line_height=5, width=W,
+                       cell_fill_color=(246, 246, 244), cell_fill_mode="ROWS", align="LEFT", borders_layout="HORIZONTAL_LINES",
+                       text_align=["RIGHT" if numeric[i] else "LEFT" for i in range(len(cols))], repeat_headings=1) as t:
+            t.row([(metas[i].get("label") or n)[:30] for i, n in enumerate(cols)])
+            for r in shown:
+                t.row(["(blank)" if v is None else fmt_value(v, metas[i], {**c.get("format", {}), "number_style": c.get("format", {}).get("number_style") or
+                       ("currency" if metas[i].get("semantic_type") == "currency" else "percent" if metas[i].get("semantic_type") == "percentage" else "plain")},
+                       metas[i].get("currency") or cur, full=True) if numeric[i] else str(v).replace(" 00:00:00", "")[:60] for i, v in enumerate(r[:len(cols)])])
+            totals = (values.get(c["component_id"]) or {}).get("totals")
+            if totals:
+                t.row(["Total" if i == 0 else fmt_value(totals[n], metas[i], {"number_style": "currency" if metas[i].get("semantic_type") == "currency" else "plain"},
+                       metas[i].get("currency") or cur, full=True) if n in totals else "" for i, n in enumerate(cols)])
+        notes = []
+        if len(shown) < len(rows):
+            notes.append(f"First {len(shown)} of {len(rows)} rows shown.")
+        if len(d["columns"]) > len(cols):
+            notes.append(f"First {len(cols)} of {len(d['columns'])} columns shown.")
+        pdf.ln(1)
+        if notes:
+            para(pdf.l_margin, W, " ".join(notes), 7, "", 130, 1)
+        source_line(pdf.l_margin, W, c)
+        pdf.ln(2)
+
+    def statements(c, x, w):
+        if c.get("title"):
+            para(x, w, c["title"], 11, "B", 25, 1)
+        for it in c["items"]:
+            label = f"[{KIND[it['kind']]} · {SOURCE.get(it.get('source'), 'edited')}] "
+            para(x, w, "•  " + label + it["text"], 9, "", 40, 1)
+        pdf.ln(2)
+
+    def est(c, w):
+        if c["type"] == "kpi":
+            return kpi_height(c, w)
+        if c["type"].endswith("_chart"):
+            return w * (0.58 if w < W - 1 else 0.45) + 18
+        if c["type"] in ("text_insight", "executive_summary", "recommendations"):
+            return sum(text_h("•  [Recommendation · from the data] " + it["text"], 9, w) for it in c["items"]) + 10
+        if c["type"] == "section_heading":
+            return 14
+        return 12
+
+    for s in spec.get("sections", []):
+        comps = [c for c in s["components"] if c["type"] != "filter_bar"]
+        if not comps:
+            continue
+        first_h = est(comps[0], W * comps[0]["layout"]["column_span"] / 12)
+        room(12 + min(first_h, 90))                     # a section heading never ends a page on its own
+        if s.get("title"):
+            para(pdf.l_margin, W, s["title"], 14, "B", 20, 1.5)
+        if s.get("description"):
+            para(pdf.l_margin, W, s["description"], 9, "", 100, 2)
+        row, used = [], 0
+        rows = []
+        for c in comps:
+            span = 12 if c["type"] == "table" else c["layout"]["column_span"]
+            if row and used + span > 12:
+                rows.append(row)
+                row, used = [], 0
+            row.append(c)
+            used += span
+            if used >= 12:
+                rows.append(row)
+                row, used = [], 0
+        if row:
+            rows.append(row)
+        for row in rows:
+            if row[0]["type"] == "table":
+                table(row[0])
+                continue
+            widths = [(W + gap) * c["layout"]["column_span"] / 12 - gap for c in row]
+            if len(row) == 1 and row[0]["layout"]["column_span"] >= 8:
+                widths = [W]                       # wide parts use the whole width; half-width ones keep theirs
+            h = max(est(c, w) for c, w in zip(row, widths))
+            room(h)                                    # a row of KPI cards (or charts) stays on one page
+            top, x, bottom = pdf.get_y(), pdf.l_margin, pdf.get_y()
+            pdf.set_auto_page_break(False)
+            kpi_h = max((kpi_height(c, w) for c, w in zip(row, widths) if c["type"] == "kpi"), default=0)
+            for c, w in zip(row, widths):
+                pdf.set_y(top)
+                if c["type"] == "kpi":
+                    kpi_box(c, x, w, kpi_h)           # cards in one row share the tallest card's height
+                elif c["type"].endswith("_chart"):
+                    chart(c, x, w, w < W - 1)
+                elif c["type"] in ("text_insight", "executive_summary", "recommendations"):
+                    statements(c, x, w)
+                elif c["type"] == "section_heading":
+                    para(x, w, c.get("title") or "", 12, "B", 25, 1)
+                    if c.get("text"):
+                        para(x, w, c["text"], 9, "", 90, 1)
+                bottom = max(bottom, pdf.get_y())
+                x += w + gap
+            pdf.set_auto_page_break(True, margin=16)
+            pdf.set_y(min(bottom + 3, pdf.h - 18))
+        pdf.ln(2)
+
+    notes = payload.get("warnings") or []
+    room(22 + 5 * min(len(notes), 4))
+    para(pdf.l_margin, W, "Notes and caveats", 12, "B", 25, 1.5)
+    para(pdf.l_margin, W, f"Made with the AI based Business Intelligence Assistant. Every figure was computed by AskData from the data, re-run on {refreshed} with the access of {viewer}; the AI "
+         "wrote no numbers. Statements are marked as computed from the data, written by the AI, or edited by a person.", 8.5, "", 70, 1.5)
+    for n in notes:
+        para(pdf.l_margin, W, "•  " + n, 8.5, "", 70, 1)
+    if not notes:
+        para(pdf.l_margin, W, "No answers were left out and no columns changed.", 8.5, "", 70, 1)
+    return bytes(pdf.output())

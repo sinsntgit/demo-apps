@@ -262,6 +262,17 @@ class ReportVersion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class ReportRefresh(Base):
+    """A manual refresh of an AI based Business Intelligence Assistant report: what failed and what changed at the source."""
+    __tablename__ = "report_refreshes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="ok")        # ok | changed | partial | failed
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
 class ReportShare(Base):
     __tablename__ = "report_shares"
     id: Mapped[int] = mapped_column(primary_key=True)

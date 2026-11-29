@@ -419,8 +419,22 @@
 <li><b>Key figures</b> and <b>points for attention</b> are recalculated from the data every time the report opens, so they always match the charts. They can be removed as a block, not reworded.</li>
 <li><b>✎ Edit</b> (owner, or people it was shared with to edit): change the title, description and audience; move sections and parts up or down; remove them; rename them; change a chart only to the types its data supports (for example bars to a donut when there are at most 8 slices, never a line chart without dates); set number formats and widths; rewrite AI statements (they are then marked <span class="badge">✍ edited</span>); <b>✨ Regenerate</b> asks the AI for a new version of one section. <b>👁 Preview changes</b> shows the result, checked by the server; <b>Save as new version</b> keeps it.</li>
 <li><b>🕘 Versions</b> lists every saved version with who saved it and the note; <b>Restore</b> brings one back as a new version, so nothing is lost. <b>⧉ Duplicate</b> makes your own copy; <b>👥 Share</b> works as for other reports.</li>
-<li><b>🖨 Print preview</b> shows the report on a page; <b>Print / save as PDF</b> uses your browser's print dialog. A server-made PDF with page headers and data freshness comes in the next update, with exports of the underlying tables.</li>
+<li><b>🖨 Print preview</b> shows the report on a page; <b>Print / save as PDF</b> uses your browser's print dialog.</li>
 </ul>
+<h3>Refreshing, and what changed at the source</h3>
+<ul>
+<li><b>⟳ Refresh</b> re-runs every question now, with your access, and says what happened: every answer ran (green); a question's columns <b>changed at the source</b> since the report was saved — a column no longer returned, a new column, or a different type (amber); or a question <b>could not be run</b> (red). Parts that use a missing column, or a question that failed, are left out and listed in the notes at the top. <b>The saved layout is never changed by a refresh</b>; to adapt the report, edit it and save a new version.</li>
+<li><b>📜 Refresh history</b> lists every refresh: when, by whom, and which questions failed or changed.</li>
+</ul>
+<figure><img src="/static/help/img/bi-refreshed.png" alt="A saved report after Refresh: a green note says every answer ran and no columns changed, with a link to the refresh history"><figcaption>After ⟳ Refresh.</figcaption></figure>
+<figure><img src="/static/help/img/bi-refresh-history.png" alt="The refresh history: one refresh, status ok, by Administrator, 2 answers"><figcaption>Refresh history.</figcaption></figure>
+<h3>PDF and table exports</h3>
+<ul>
+<li><b>⬇ Export → PDF</b> is made on the server with <i>your</i> figures. Every page shows the report title and its period at the top, and at the bottom when it was generated, for whom, when the data was refreshed, and the page number. Tables that run over a page repeat their headings; KPI cards, headings and short tables are never split from what follows. It ends with <b>Notes and caveats</b>: how the figures were made, which answers were left out and which columns changed.</li>
+<li><b>Excel — every table</b> gives one sheet per question (with readable column headings) and an <i>About</i> sheet: report, version, period, who it was generated for and when. No SQL is included. <b>CSV</b> gives one question's table.</li>
+<li>Every export is recorded in the audit log. People the report is shared with get their own figures, filtered by their access.</li>
+</ul>
+<figure><img src="/static/help/img/bi-export-menu.png" alt="The Export menu: PDF made on the server, Excel with every table, and a CSV for each question"><figcaption>⬇ Export.</figcaption></figure>
 <figure><img src="/static/help/img/bi-editor.png" alt="The report editor: report details, sections with their parts and controls on the left, the checked preview on the right"><figcaption>Editing: changes are previewed and checked by the server before they are saved as a new version.</figcaption></figure>
 <figure><img src="/static/help/img/bi-print-preview.png" alt="Print preview of a saved report: key figures, points for attention, KPI card, charts and a table with amounts in pounds"><figcaption>Print preview.</figcaption></figure>
 </section>

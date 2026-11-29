@@ -32,7 +32,7 @@ export function alternatives(c, contract) {
 export async function biReportView(root, id, def) {
   const page = h('div', { class: 'page' });
   fill(root, page);
-  let data, current = null, printMode = false;
+  let data, current = null, printMode = false, lastRefresh = null;
   const load = async () => { data = await api('GET', `/api/bi/reports/${id}`); };
   try { await load(); } catch (e) { return fill(page, h('div', { class: 'banner bad' }, e.message), h('p', {}, h('a', { href: '#/reports' }, '← All reports'))); }
   const cleanup = () => { current?.destroy(); current = null; };
@@ -40,18 +40,49 @@ export async function biReportView(root, id, def) {
   function view() {
     cleanup();
     const r = data.report;
-    const refresh = h('button', { class: 'btn', onclick: () => busy(refresh, async () => { await load(); view(); toast('Refreshed with the latest data'); }) }, '⟳ Refresh');
+    const refresh = h('button', { class: 'btn', onclick: () => busy(refresh, async () => {
+      data = await api('POST', `/api/bi/reports/${id}/refresh`); lastRefresh = data.status; view();
+      toast(data.status === 'ok' ? 'Refreshed with the latest data' : 'Refreshed — see the notes at the top', data.status !== 'ok');
+    }) }, '⟳ Refresh');
+    const exportMenu = h('div', { class: 'menu' });
+    const pop = h('div', { class: 'pop hidden', style: 'min-width:290px' },
+      h('button', { onclick: () => { toast('Preparing PDF…'); location.href = `/api/bi/reports/${id}/pdf`; } }, 'PDF (made on the server)'),
+      h('button', { onclick: () => { location.href = `/api/bi/reports/${id}/export.xlsx`; } }, 'Excel — every table (.xlsx)'),
+      ...Object.entries(data.results).map(([rid, x]) => h('button', { onclick: () => { location.href = `/api/bi/reports/${id}/export.csv?result=${encodeURIComponent(rid)}`; } },
+        `CSV — ${(x.contract?.question || rid).slice(0, 48)}`)));
+    pop.addEventListener('click', () => pop.classList.add('hidden'));
+    exportMenu.append(h('button', { class: 'btn', onclick: e => { e.stopPropagation(); pop.classList.toggle('hidden'); } }, '⬇ Export'), pop);
+    const status = lastRefresh ? h('div', { class: 'banner small ' + (data.status === 'ok' ? 'good' : data.status === 'changed' ? 'warn' : 'bad') },
+      data.status === 'ok' ? `Refreshed ${fmtTime(data.refreshed_at)}: every answer ran and no columns changed.`
+        : data.status === 'changed' ? `Refreshed ${fmtTime(data.refreshed_at)}: ${data.changes.length} answer(s) changed at the source. The saved layout was not changed; parts that no longer fit are left out and listed below.`
+        : `Refreshed ${fmtTime(data.refreshed_at)}: ${data.problems.length} answer(s) could not be run${data.changes.length ? `, ${data.changes.length} changed at the source` : ''}. Their parts are left out; the saved layout was not changed.`,
+      ' ', h('a', { href: '#', onclick: e => { e.preventDefault(); history_(); } }, 'Refresh history')) : null;
     const printBtn = h('button', { class: 'btn' + (printMode ? ' active' : ''), onclick: () => { printMode = !printMode; view(); } }, printMode ? '🖥 Screen view' : '🖨 Print preview');
     current = renderReport(data);
     const sheet = h('div', { class: printMode ? 'bi-print-sheet' : '' }, current.el);
     fill(page, h('div', { class: 'page-head', style: 'flex-wrap:wrap;row-gap:8px' }, h('a', { class: 'btn ghost', href: '#/reports' }, '← Reports'), h('span', { class: 'spacer' }),
-      refresh, printBtn, printMode ? h('button', { class: 'btn', onclick: () => window.print() }, 'Print / save as PDF') : null,
+      refresh, h('button', { class: 'btn', onclick: history_ }, '📜 Refresh history'), exportMenu, printBtn, printMode ? h('button', { class: 'btn', onclick: () => window.print() }, 'Print / save as PDF') : null,
       h('button', { class: 'btn', onclick: versions }, '🕘 Versions'),
       h('button', { class: 'btn', onclick: e => busy(e.target, async () => { const c = await api('POST', `/api/bi/reports/${id}/duplicate`); toast('Copy created'); location.hash = `#/reports/${c.id}`; }) }, '⧉ Duplicate'),
       r.is_owner ? h('button', { class: 'btn', onclick: () => shareReport(id, def) }, '👥 Share') : null,
       r.can_edit ? h('button', { class: 'btn primary', onclick: edit }, '✎ Edit') : null),
     h('div', { class: 'small dim', style: 'margin:-6px 0 10px' }, `✨ ${BI_TITLE} · version ${r.version} · saved ${fmtTime(r.updated_at)}${r.owner ? ' · owner ' + r.owner : ''}`),
-    sheet);
+    status, sheet);
+  }
+
+  async function history_() {
+    const list = await api('GET', `/api/bi/reports/${id}/refreshes`).catch(fail);
+    if (!list) return;
+    const badge = { ok: ['good', 'ok'], changed: ['warn', 'columns changed'], partial: ['bad', 'some answers failed'], failed: ['bad', 'failed'] };
+    modal('Refresh history', list.length ? h('div', { class: 'card flush' }, list.map(x => {
+      const d = x.details || {};
+      const [cls, label] = badge[x.status] || ['', x.status];
+      return h('div', { class: 'item' },
+        h('div', { class: 'row' }, h('b', {}, fmtTime(x.at)), h('span', { class: 'badge ' + cls }, label), h('span', { class: 'small dim' }, `${x.by} · ${d.answers ?? '?'} answer(s)`)),
+        (d.failed || []).length ? h('ul', { class: 'small' }, d.failed.map(f => h('li', {}, `Could not run “${f.question}”: ${f.message}`))) : null,
+        (d.changed || []).length ? h('ul', { class: 'small' }, d.changed.map(c => h('li', {}, `“${c.question}” changed: ` +
+          [c.gone.length ? `${c.gone.join(', ')} no longer returned` : '', c.new.length ? `new ${c.new.join(', ')}` : '', c.changed_type.length ? `type ${c.changed_type.join(', ')}` : ''].filter(Boolean).join('; ')))) : null);
+    })) : h('div', { class: 'empty small' }, 'No refreshes yet. ⟳ Refresh re-runs every answer and records what failed or changed.'), { wide: true });
   }
 
   async function versions() {

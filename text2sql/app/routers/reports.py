@@ -73,7 +73,7 @@ def _designer_only(r: Report):
     """Reports made by the AI based Business Intelligence Assistant have their own API (/api/bi/reports)."""
     if r.kind == "bi":
         raise HTTPException(400, "This report was made by the AI based Business Intelligence Assistant; open it from Reports. "
-                                 "PDF export and schedules for these reports arrive in the next update.")
+                                 "Its PDF and table exports are under ⬇ Export there; schedules for these reports are not built yet.")
 
 
 def _summary(db, user, r: Report, owners: dict) -> dict:
