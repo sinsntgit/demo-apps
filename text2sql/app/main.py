@@ -12,7 +12,7 @@ from . import config, security
 from . import connectors as connectors_mod
 from .db import Base, SessionLocal, engine
 from .models import Connection, LLMModel, TrainingItem, User
-from .routers import admin, analytics, auth, chat, combined, companies, connections, graph, reports, training
+from .routers import admin, analytics, auth, bi as bi_router, chat, combined, companies, connections, graph, reports, training
 
 log = logging.getLogger("text2sql")
 STATIC = config.BASE_DIR / "static"
@@ -367,7 +367,7 @@ async def security_layer(request: Request, call_next):
 
 
 for r in (auth.router, connections.router, training.router, chat.router, admin.router, analytics.router, reports.router, graph.router,
-          combined.router,
+          combined.router, bi_router.router,
           companies.router):
     app.include_router(r)
 

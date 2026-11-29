@@ -1,0 +1,141 @@
+// BI report renderer (step 1): draws a validated report specification v1.0 from the server's preview. Only the fixed
+// components below exist; every text goes through h() (text nodes, never HTML); every number shown was computed on the
+// server (KPIs, totals) or is drawn from the answer's own rows by the same chart and table code as the Ask page.
+import { h, fill, fmtNum, fmtCompact, fmtTime } from './core.js';
+import { chartBlock, dataTable } from './results.js';
+
+const KIND = { fact: ['Fact', 'good'], interpretation: ['Interpretation', 'info'], recommendation: ['Recommendation', 'warn'] };
+
+export function formatValue(v, meta = {}, fmt = {}, currency) {
+  if (v == null) return '–';
+  if (typeof v !== 'number') return String(v).replace(/ 00:00:00$/, '');
+  const style = fmt.number_style || (meta.semantic_type === 'currency' ? 'currency' : meta.semantic_type === 'percentage' ? 'percent' : 'compact');
+  const d = fmt.decimals;
+  if (style === 'percent') return `${v.toLocaleString(undefined, { maximumFractionDigits: d ?? 1 })}%`;
+  if (style === 'currency' && currency) {
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency, notation: Math.abs(v) >= 1e5 ? 'compact' : 'standard',
+        maximumFractionDigits: d ?? (Math.abs(v) >= 1e5 ? 1 : 2) }).format(v);
+    } catch { /* unknown code: fall through */ }
+  }
+  if (style === 'plain') return fmtNum(v, d);
+  return Math.abs(v) >= 1e4 ? fmtCompact(v) : fmtNum(v, d);
+}
+
+const periodText = p => p && p.start ? (p.start === p.end ? p.start : `${p.start} – ${p.end}`) : '';
+
+/** payload = the /api/bi/preview response. Returns { el, destroy }. */
+export function renderReport(payload, opts = {}) {
+  const { spec, values = {}, results = {} } = payload;
+  const blocks = [];
+  const titles = {};
+  (spec.sections || []).forEach(s => s.components.forEach(c => { titles[c.component_id] = c.title || c.type.replace(/_/g, ' '); }));
+  Object.entries(results).forEach(([rid, r]) => { titles[rid] = r.contract.question; });
+  const contractOf = c => c.data && results[c.data.result_id]?.contract;
+  const metaOf = (c, col) => contractOf(c)?.columns.find(m => m.name === col) || {};
+
+  const source = c => {
+    const k = contractOf(c);
+    if (!k) return null;
+    const p = periodText(k.reporting_context);
+    return h('div', { class: 'bi-source small dim', title: k.sql ? k.sql : '' }, 'Source: “', k.question, '” · ', k.data_source.source_name,
+      p ? ` · ${p}` : '', k.truncated ? ' · first rows only (row limit reached)' : '', k.reporting_context.row_filters_applied ? ' · 🔒 your data filters applied' : '');
+  };
+
+  function kpi(c) {
+    const v = values[c.component_id] || {};
+    const meta = metaOf(c, c.data.value_column), k = contractOf(c);
+    const cur = meta.currency || k?.reporting_context.currency;
+    const def = k?.business_definitions?.find(b => b.metric === c.data.value_column);
+    const prev = v.previous;
+    return h('div', { class: 'bi-kpi', title: def ? `${def.title}: ${def.definition}` : '' },
+      h('div', { class: 'bi-kpi-label' }, c.title || meta.label || c.data.value_column),
+      h('div', { class: 'bi-kpi-value' }, formatValue(v.value, meta, c.format, cur)),
+      v.period ? h('div', { class: 'small dim' }, String(v.period).replace(/ 00:00:00$/, '')) : null,
+      prev && prev.change_pct != null ? h('div', { class: 'bi-kpi-delta ' + (prev.change_pct >= 0 ? 'up' : 'down') },
+        `${prev.change_pct >= 0 ? '▲' : '▼'} ${Math.abs(prev.change_pct).toLocaleString()}% vs ${String(prev.period).replace(/ 00:00:00$/, '')} (${formatValue(prev.value, meta, c.format, cur)})`) : null,
+      v.blanks ? h('div', { class: 'small dim' }, `${v.blanks} blank value${v.blanks === 1 ? '' : 's'} left out`) : null,
+      v.caution ? h('div', { class: 'small', style: 'color:var(--warn)' }, '⚠ ', v.caution) : null,
+      source(c));
+  }
+
+  function chart(c) {
+    const r = results[c.data.result_id];
+    const d = c.data;
+    let rows = r.rows;
+    let cfg;
+    if (c.type === 'line_chart') cfg = { type: 'line', x: d.x_column, y: d.series.map(s => s.column), series: d.split_column || null };
+    else if (c.type === 'bar_chart') {
+      cfg = { type: d.orientation === 'horizontal' ? 'hbar' : 'bar', x: d.x_column, y: d.series.map(s => s.column), series: null };
+      const xi = r.columns.findIndex(col => col.name === d.x_column), yi = r.columns.findIndex(col => col.name === d.series[0].column);
+      const unique = new Set(rows.map(row => String(row[xi]))).size === rows.length;
+      if (unique && d.sort !== 'none') rows = [...rows].sort((a, b) => (d.sort === 'desc' ? -1 : 1) * ((a[yi] ?? -Infinity) - (b[yi] ?? -Infinity)));
+      if (unique && d.limit) rows = rows.slice(0, d.limit);
+    } else if (c.type === 'stacked_bar_chart') cfg = { type: 'stacked', x: d.x_column, y: [d.value_column], series: d.split_column };
+    else cfg = { type: 'doughnut', x: d.category_column, y: [d.value_column], series: null };
+    const block = chartBlock({ ...r, rows }, cfg, { controls: false });
+    blocks.push(block);
+    const alt = c.alt_text || `${c.title || 'Chart'}: ${cfg.y.join(', ')} by ${cfg.x}${cfg.series ? ' and ' + cfg.series : ''}.`;
+    return h('div', { role: 'img', 'aria-label': alt }, block.el, source(c));
+  }
+
+  function table(c) {
+    const r = results[c.data.result_id];
+    const idx = c.data.columns.map(n => r.columns.findIndex(col => col.name === n));
+    let rows = r.rows.map(row => idx.map(i => row[i]));
+    if (c.data.sort_column) {
+      const si = c.data.columns.indexOf(c.data.sort_column), dir = c.data.sort === 'asc' ? 1 : -1;
+      rows.sort((a, b) => (a[si] == null) - (b[si] == null) || (a[si] > b[si] ? dir : a[si] < b[si] ? -dir : 0));
+    }
+    const shown = rows.slice(0, c.data.max_rows);
+    const totals = values[c.component_id]?.totals;
+    return h('div', {}, dataTable({ columns: idx.map(i => r.columns[i]), rows: shown, truncated: r.contract.truncated }),
+      shown.length < rows.length ? h('div', { class: 'small dim' }, `First ${shown.length} of ${rows.length} rows.`) : null,
+      totals && Object.keys(totals).length ? h('div', { class: 'bi-total small' }, h('b', {}, 'Total: '),
+        Object.entries(totals).map(([n, v], i) => [i ? ' · ' : '', `${metaOf(c, n).label || n} ${formatValue(v, metaOf(c, n), c.format, metaOf(c, n).currency)}`])) : null,
+      source(c));
+  }
+
+  function statements(c) {
+    return h('ul', { class: 'bi-items' }, c.items.map(it => h('li', {},
+      h('span', { class: 'badge ' + KIND[it.kind][1] }, KIND[it.kind][0]), ' ', it.text,
+      h('span', { class: 'small dim' }, '  — based on ', it.evidence.map(e => titles[e] || e).join('; ')))));
+  }
+
+  function filterBar() {
+    const p = periodText(spec.reporting_period) || [...new Set(Object.values(results).map(r => periodText(r.contract.reporting_context)).filter(Boolean))].join(' · ');
+    const filtered = Object.values(results).some(r => r.contract.reporting_context.row_filters_applied);
+    return h('div', { class: 'row wrap bi-filters' }, p ? h('span', { class: 'badge' }, '📅 ', p) : null,
+      spec.currency ? h('span', { class: 'badge' }, spec.currency) : null,
+      [...new Set(Object.values(results).map(r => r.contract.data_source.source_name))].map(n => h('span', { class: 'badge' }, '🗄 ', n)),
+      filtered ? h('span', { class: 'badge warn' }, '🔒 your data filters applied') : null);
+  }
+
+  function component(c) {
+    let body;
+    try {
+      if (c.type === 'kpi') body = kpi(c);
+      else if (c.type.endsWith('_chart')) body = chart(c);
+      else if (c.type === 'table') body = table(c);
+      else if (['text_insight', 'executive_summary', 'recommendations'].includes(c.type)) body = statements(c);
+      else if (c.type === 'filter_bar') body = filterBar();
+      else if (c.type === 'section_heading') return h('div', { class: 'bi-cell span-12' }, h('h3', {}, c.title), c.text ? h('p', { class: 'muted' }, c.text) : null);
+    } catch (e) {
+      body = h('div', { class: 'banner bad' }, 'This part could not be drawn.');
+    }
+    const plain = c.type === 'kpi' || c.type === 'filter_bar';
+    return h('div', { class: `bi-cell span-${c.layout.column_span}` + (plain ? '' : ' card'), 'data-component': c.component_id },
+      !plain && c.title ? h('h3', { class: 'bi-title' }, c.title) : null, !plain && c.subtitle ? h('div', { class: 'small dim' }, c.subtitle) : null, body);
+  }
+
+  const k = Object.values(results)[0]?.contract;
+  const el = h('div', { class: 'bi-report' },
+    h('header', { class: 'bi-head' }, h('h1', {}, spec.title), spec.description ? h('p', { class: 'muted' }, spec.description) : null,
+      h('div', { class: 'small dim' }, [spec.audience ? `For ${spec.audience}` : null, periodText(spec.reporting_period) ? `Period ${periodText(spec.reporting_period)}` : null,
+        `Live data, refreshed ${fmtTime(payload.refreshed_at)}`].filter(Boolean).join(' · '))),
+    payload.warnings?.length && opts.showWarnings !== false ? h('details', { class: 'banner warn' }, h('summary', {}, `${payload.warnings.length} note${payload.warnings.length === 1 ? '' : 's'} on this report`),
+      h('ul', {}, payload.warnings.map(w => h('li', {}, w)))) : null,
+    (spec.sections || []).map(s => h('section', { class: 'bi-section' }, s.title ? h('h2', {}, s.title) : null,
+      s.description ? h('p', { class: 'muted' }, s.description) : null, h('div', { class: 'bi-grid' }, s.components.map(component)))));
+  return { el, destroy: () => blocks.forEach(b => b.destroy()), repaint: () => blocks.forEach(b => b.repaint?.()) };
+}

@@ -67,6 +67,7 @@ class Connection(Base):
     allow_samples: Mapped[bool] = mapped_column(Boolean, default=False)
     sample_columns: Mapped[list] = mapped_column(JSON, default=list)   # ["table.column"]
     masked_columns: Mapped[list] = mapped_column(JSON, default=list)   # name patterns
+    currency: Mapped[Optional[str]] = mapped_column(String(3), nullable=True, default="")  # ISO code of its amounts (reports); ''/NULL = not set
     schema_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     schema_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

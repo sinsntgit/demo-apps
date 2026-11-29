@@ -612,6 +612,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 <table>
 <tr><th>Option</th><th>Effect</th></tr>
 <tr><td>Enabled</td><td>Untick to hide the data model from users without deleting it.</td></tr>
+<tr><td>Currency of amounts</td><td>The currency of the money columns in this data model (for example INR or EUR). Reports use it to show amounts with their currency symbol, and never add up amounts from data models in different currencies. Leave it as <i>Not set</i> when the data holds several currencies.</td></tr>
 <tr><td>Restrict to selected users</td><td>Only users you tick under <b>Access</b> (and administrators) can see and query it. Otherwise every signed-in user can. The same settings, together with row-level data filters, are on <a href="#/help/access">Admin → Data access</a>.</td></tr>
 <tr><td>Masked columns</td><td>One column name or pattern per line (<code>email</code>, <code>*phone*</code>, <code>ssn</code>). Values of these columns are replaced with •••••• in every result, including when the column is renamed or wrapped in a function. For strict protection, also remove the column from the database account's grants.</td></tr>
 <tr><td>Share sample values of chosen columns</td><td>Off by default. When on, up to 20 distinct values of the columns you list as <code>table.column</code> are given to the AI model as hints. Use only for harmless code lists such as statuses or regions. Takes effect at the next schema sync; turning it off removes the stored values.</td></tr>

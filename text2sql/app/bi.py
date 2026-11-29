@@ -1,0 +1,683 @@
+"""The BI reporting layer (step 1): the result contract, the report specification v1.0, its validator, and the server-side
+computation of every figure a report shows.
+
+- `contract(run, conn, ...)` describes one answered question in a standard way: question, status, time, data model,
+  reporting period (from the SQL's date filters or the result's dates), currency (the data model's setting), each column's
+  data type and meaning (time, category, identifier, currency, quantity, percentage, number), nulls, row count, truncation,
+  and the business definitions from training that name its columns. SQL only for people who may see SQL.
+- `validate(spec, results)` checks a report specification against the selected, authorised results: known schema version,
+  allowlisted component types and properties, unique ids, existing columns, charts the data can support, no mixed
+  currencies, no summed rates, layout and formatting from fixed lists, narrative that points to its evidence, and no HTML,
+  scripts, links or SQL in any text. Unknown properties are dropped with a warning; a component with an error is removed and
+  the error reported - nothing unchecked is ever rendered.
+- `resolve(spec, results)` computes what each component shows (KPI values, comparisons, table totals) from the rows on the
+  server. The AI never supplies a number.
+"""
+import re
+from datetime import date
+
+import sqlglot
+from sqlglot import exp
+
+from . import summarize
+
+SPEC_VERSION = "1.0"
+SPANS = (3, 4, 6, 8, 12)                 # of a 12-column grid
+NUMBER_STYLES = ("plain", "compact", "currency", "percent")
+DATE_STYLES = ("day", "month", "quarter", "year")
+AGGREGATIONS = ("none", "sum", "avg", "min", "max", "count", "latest")
+KINDS = ("fact", "interpretation", "recommendation")
+MAX_SERIES, MAX_DONUT, MAX_TABLE_ROWS = 8, 8, 500
+ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+UNSAFE = re.compile(r"<\s*[a-z/!?]|javascript:|vbscript:|data:\w+/|https?://|www\.|\bon[a-z]+\s*=|url\s*\(|\bselect\b.+\bfrom\b|"
+                    r"\b(insert|update|delete)\b.+\b(into|set|from)\b", re.I | re.S)
+
+_CURRENCY_WORDS = re.compile(r"(amount|amt|sales|revenue|turnover|value|cost|cogs|price|profit|margin_amount|balance|spend|"
+                             r"receivable|payable|outstanding|overdue|netwr|dmbtr|wrbtr|income|expense|budget|target_value|"
+                             r"invoice_total|gross|net\b|_net|net_)", re.I)
+_PERCENT_WORDS = re.compile(r"(pct|percent|percentage|share|margin(?!_amount)|rate|ratio|growth|yoy|mom|conversion)", re.I)
+_QUANTITY_WORDS = re.compile(r"(count|qty|quantity|units|orders|invoices|tickets|customers|items|lines|number_of|num_|n_)", re.I)
+_ID_WORDS = re.compile(r"(?:^|_)(id|code|no|nr|number|key|sku|kunnr|vbeln|matnr|belnr)$", re.I)
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+# ---- the result contract ------------------------------------------------------------------------------------------------
+def _label(name: str) -> str:
+    return re.sub(r"\s+", " ", name.replace("_", " ")).strip().capitalize() if name.islower() or "_" in name else name
+
+
+def column_meta(columns: list[dict], rows: list[list], currency: str = "") -> list[dict]:
+    """Data type and meaning of each column, from the same rules the summaries and charts use."""
+    cols = summarize.enrich([dict(c) for c in columns])
+    time_col = summarize._period_column(cols, rows)
+    out = []
+    for i, c in enumerate(cols):
+        vals = [r[i] for r in rows]
+        nulls = sum(v is None for v in vals)
+        name, typ = c["name"], c["type"]
+        if c.get("masked"):
+            sem = "masked"
+        elif name == time_col:
+            sem = "time"
+        elif summarize.is_measure(c):
+            if _PERCENT_WORDS.search(name):
+                sem = "percentage"
+            elif currency and _CURRENCY_WORDS.search(name):
+                sem = "currency"
+            elif _QUANTITY_WORDS.search(name):
+                sem = "quantity"
+            else:
+                sem = "number"
+        elif _ID_WORDS.search(name):
+            sem = "identifier"
+        else:
+            sem = "category"
+        data_type = {"number": "integer" if all(isinstance(v, int) for v in vals if v is not None) else "decimal",
+                     "date": "date", "boolean": "boolean"}.get(typ, "string")
+        meta = {"name": name, "label": _label(name), "data_type": data_type, "semantic_type": sem,
+                "additive": bool(c.get("additive")) if summarize.is_measure(c) and sem != "masked" else False,
+                "nulls": nulls, "distinct": len({str(v) for v in vals if v is not None})}
+        if sem == "currency":
+            meta["currency"] = currency
+        out.append(meta)
+    return out
+
+
+def _period_from_sql(sql: str, db_type: str) -> tuple[str | None, str | None]:
+    """The earliest and latest date literal the query filters on (WHERE / HAVING), if any."""
+    from .sqlguard import SQLGLOT_DIALECT
+    try:
+        tree = sqlglot.parse_one(sql, read=SQLGLOT_DIALECT.get(db_type, "duckdb"))
+    except Exception:
+        return None, None
+    found = []
+    for where in list(tree.find_all(exp.Where)) + list(tree.find_all(exp.Having)):
+        for lit in where.find_all(exp.Literal):
+            if lit.is_string and _ISO_DATE.match(lit.this):
+                found.append(lit.this[:10])
+    return (min(found), max(found)) if found else (None, None)
+
+
+def reporting_period(meta: list[dict], columns: list[dict], rows: list[list], sql: str, db_type: str) -> dict:
+    start, end = _period_from_sql(sql, db_type) if sql else (None, None)
+    if start:
+        return {"start": start, "end": end, "source": "query filter"}
+    tcol = next((i for i, m in enumerate(meta) if m["semantic_type"] == "time"), None)
+    if tcol is not None:
+        vals = sorted(str(r[tcol])[:10] for r in rows if r[tcol] is not None)
+        if vals:
+            return {"start": vals[0], "end": vals[-1], "source": "dates in the result"}
+    return {"start": None, "end": None, "source": None}
+
+
+def definitions(db, conn_ids: list[int], meta: list[dict], limit: int = 4) -> list[dict]:
+    """Approved business notes whose title names one of the result's measures (e.g. 'Net sales' for net_sales)."""
+    from sqlalchemy import select
+    from .models import TrainingItem
+    notes = list(db.scalars(select(TrainingItem).where(TrainingItem.connection_id.in_(conn_ids), TrainingItem.kind == "documentation",
+                                                       TrainingItem.status == "approved")))
+    out = []
+    for m in meta:
+        if m["semantic_type"] not in ("currency", "quantity", "percentage", "number"):
+            continue
+        words = [w for w in re.split(r"[_\W]+", m["name"].lower()) if len(w) >= 3]
+        for n in notes:
+            if words and all(w in (n.title or "").lower() for w in words):
+                out.append({"metric": m["name"], "title": n.title, "definition": n.content[:400]})
+                break
+        if len(out) >= limit:
+            break
+    return out
+
+
+def contract(db, run, conn, columns: list[dict], rows: list[list], truncated: bool, with_sql: bool,
+             filters_applied: int = 0) -> dict:
+    """The standard description of one answered question (see the module docstring)."""
+    from . import matching
+    currency = conn.currency or ""
+    member_ids = [conn.id]
+    if conn.db_type == "combined":
+        ms = [c for _, c in matching.members(db, conn)]
+        member_ids = [c.id for c in ms] + [conn.id]
+        codes = {c.currency or "" for c in ms}
+        currency = currency or (codes.pop() if len(codes) == 1 else "")
+    meta = column_meta(columns, rows, currency)
+    sql = run.final_sql or ""
+    out = {"query_id": f"q{run.id}", "result_id": f"r{run.id}", "run_id": run.id, "question": run.question,
+           "execution_status": run.status, "executed_at": run.created_at.isoformat(timespec="seconds") + "Z",
+           "data_source": {"source_id": conn.id, "source_name": conn.name, "combined": conn.db_type == "combined"},
+           "reporting_context": {**{k: v for k, v in reporting_period(meta, columns, rows, sql if not run.plan else "", conn.db_type).items()},
+                                 "currency": currency or None, "row_filters_applied": filters_applied},
+           "columns": meta, "row_count": len(rows), "truncated": bool(truncated),
+           "business_definitions": definitions(db, member_ids, meta)}
+    if with_sql:
+        out["sql"] = sql
+    return out
+
+
+# ---- the report specification v1.0 ----------------------------------------------------------------------------------------
+COMPONENTS = {
+    # type: (allowed keys of "data", needs a result)
+    "kpi": ({"result_id", "value_column", "aggregation", "comparison"}, True),
+    "line_chart": ({"result_id", "x_column", "series", "split_column"}, True),
+    "bar_chart": ({"result_id", "x_column", "series", "orientation", "sort", "limit"}, True),
+    "stacked_bar_chart": ({"result_id", "x_column", "split_column", "value_column", "orientation"}, True),
+    "donut_chart": ({"result_id", "category_column", "value_column"}, True),
+    "table": ({"result_id", "columns", "sort_column", "sort", "total_row", "max_rows"}, True),
+    "text_insight": (set(), False),
+    "executive_summary": (set(), False),
+    "recommendations": (set(), False),
+    "section_heading": (set(), False),
+    "filter_bar": (set(), False),
+}
+TOP_KEYS = {"schema_version", "report_id", "title", "description", "audience", "reporting_period", "currency", "source_result_ids",
+            "theme", "layout", "sections", "narrative", "warnings"}
+SECTION_KEYS = {"section_id", "title", "description", "components"}
+COMPONENT_KEYS = {"component_id", "type", "title", "subtitle", "data", "format", "layout", "text", "items", "kind", "evidence", "alt_text"}
+THEMES = ("enterprise_light", "enterprise_dark", "print")
+
+
+class Report:
+    """Accumulates the cleaned specification, its errors and warnings."""
+    def __init__(self):
+        self.errors, self.warnings = [], []
+
+    def err(self, where: str, msg: str):
+        self.errors.append(f"{where}: {msg}")
+
+    def warn(self, where: str, msg: str):
+        self.warnings.append(f"{where}: {msg}")
+
+
+def _text(v, limit: int, where: str, r: Report, field: str) -> str:
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        r.err(where, f"{field} must be text.")
+        return ""
+    v = v.strip()
+    if UNSAFE.search(v):
+        r.err(where, f"{field} contains HTML, a script, a link or SQL, which reports do not allow.")
+        return ""
+    if len(v) > limit:
+        r.warn(where, f"{field} shortened to {limit} characters.")
+        v = v[:limit]
+    return v
+
+
+def _drop_unknown(d: dict, allowed: set, where: str, r: Report) -> dict:
+    extra = sorted(set(d) - allowed)
+    if extra:
+        r.warn(where, "ignored unsupported properties: " + ", ".join(extra))
+    return {k: v for k, v in d.items() if k in allowed}
+
+
+def _col(res: dict, name, where: str, r: Report, what: str) -> dict | None:
+    if not isinstance(name, str) or not name:
+        r.err(where, f"{what} is missing.")
+        return None
+    meta = next((c for c in res["columns"] if c["name"] == name), None) or \
+        next((c for c in res["columns"] if c["name"].lower() == name.lower()), None)
+    if meta is None:
+        r.err(where, f"{what} “{name}” is not a column of {res['result_id']} ({', '.join(c['name'] for c in res['columns'])}).")
+    return meta
+
+
+def _numeric(meta: dict) -> bool:
+    return meta["semantic_type"] in ("currency", "quantity", "percentage", "number")
+
+
+def _items(raw, where: str, r: Report, ids: set, recommendation: bool) -> list[dict]:
+    out = []
+    for i, it in enumerate(raw if isinstance(raw, list) else [], 1):
+        w = f"{where} item {i}"
+        if isinstance(it, str):
+            it = {"text": it}
+        if not isinstance(it, dict):
+            r.err(w, "is not readable.")
+            continue
+        it = _drop_unknown(it, {"text", "kind", "evidence"}, w, r)
+        text = _text(it.get("text"), 600, w, r, "text")
+        kind = it.get("kind") or ("recommendation" if recommendation else "fact")
+        if kind not in KINDS:
+            r.err(w, f"kind must be one of {', '.join(KINDS)}.")
+            continue
+        if recommendation and kind != "recommendation":
+            kind = "recommendation"
+        ev = [e for e in (it.get("evidence") or []) if isinstance(e, str)]
+        if not text:
+            continue
+        missing = [e for e in ev if e not in ids]
+        if not ev or missing:
+            r.err(w, "must point to the components or results it is based on (evidence)" +
+                  (f"; unknown: {', '.join(missing)}" if missing else "") + " - removed.")
+            continue
+        out.append({"text": text, "kind": kind, "evidence": ev})
+    return out
+
+
+def validate(spec, results: dict[str, dict]) -> tuple[dict, list[str], list[str]]:
+    """Check a specification against the selected results ({result_id: contract}). Returns (clean spec, errors, warnings).
+    The clean spec holds only checked components; errors say what was removed and why."""
+    r = Report()
+    if not isinstance(spec, dict):
+        return {}, ["The report specification is not readable."], []
+    if str(spec.get("schema_version")) != SPEC_VERSION:
+        return {}, [f"Unsupported schema version “{spec.get('schema_version')}”; this version reads {SPEC_VERSION}."], []
+    spec = _drop_unknown(spec, TOP_KEYS, "report", r)
+    out = {"schema_version": SPEC_VERSION, "title": _text(spec.get("title"), 200, "report", r, "title") or "Untitled report",
+           "description": _text(spec.get("description"), 600, "report", r, "description"),
+           "audience": _text(spec.get("audience"), 80, "report", r, "audience"),
+           "theme": spec.get("theme") if spec.get("theme") in THEMES else "enterprise_light"}
+    period = spec.get("reporting_period") if isinstance(spec.get("reporting_period"), dict) else {}
+    out["reporting_period"] = {k: str(period[k])[:10] for k in ("start", "end") if isinstance(period.get(k), str) and _ISO_DATE.match(period[k])}
+    srcs = spec.get("source_result_ids") or list(results)
+    unknown = [s for s in srcs if s not in results]
+    if unknown:
+        r.err("report", f"refers to results that were not selected or that you may not use: {', '.join(map(str, unknown))}.")
+    out["source_result_ids"] = [s for s in srcs if s in results] or list(results)
+    currencies = {res["reporting_context"]["currency"] for res in results.values() if res["reporting_context"].get("currency")}
+    out["currency"] = currencies.pop() if len(currencies) == 1 else None
+    if len({res["reporting_context"]["currency"] for res in results.values() if res["reporting_context"].get("currency")}) > 1:
+        r.warn("report", "the selected results are in different currencies; amounts are shown in their own currency and never added up.")
+
+    sections_in = spec.get("sections") if isinstance(spec.get("sections"), list) else []
+    narrative = spec.get("narrative") if isinstance(spec.get("narrative"), dict) else {}
+    if any(narrative.get(k) for k in ("executive_summary", "observations", "recommendations")):
+        extra = []      # the conceptual "narrative" block becomes ordinary components (evidence-checked like the rest)
+        if narrative.get("executive_summary"):
+            extra.append({"component_id": "executive_summary", "type": "executive_summary", "title": "Executive summary", "items": narrative["executive_summary"]})
+        if narrative.get("observations"):
+            extra.append({"component_id": "observations", "type": "executive_summary", "title": "Key observations", "items": narrative["observations"]})
+        if narrative.get("recommendations"):
+            extra.append({"component_id": "recommendations", "type": "recommendations", "title": "Recommendations", "items": narrative["recommendations"]})
+        sections_in = sections_in + [{"section_id": "narrative", "title": "Observations and recommendations", "components": extra}]
+
+    seen_ids, sections = set(), []
+    all_ids = set(results)
+    for s in sections_in:       # collect component ids first, so narrative can point at components in any section
+        for c in (s.get("components") or []) if isinstance(s, dict) else []:
+            if isinstance(c, dict) and isinstance(c.get("component_id"), str):
+                all_ids.add(c["component_id"])
+    for si, s in enumerate(sections_in, 1):
+        if not isinstance(s, dict):
+            r.err(f"section {si}", "is not readable.")
+            continue
+        s = _drop_unknown(s, SECTION_KEYS, f"section {si}", r)
+        sid = s.get("section_id") if isinstance(s.get("section_id"), str) and ID.match(s["section_id"]) else f"section_{si}"
+        sec = {"section_id": sid, "title": _text(s.get("title"), 200, sid, r, "title"),
+               "description": _text(s.get("description"), 400, sid, r, "description"), "components": []}
+        for ci, c in enumerate(s.get("components") or [], 1):
+            comp = _component(c, f"{sid} component {ci}", results, r, seen_ids, all_ids)
+            if comp:
+                sec["components"].append(comp)
+        sec["components"].sort(key=lambda c: c["layout"]["order"])
+        if sec["components"] or sec["title"]:
+            sections.append(sec)
+    if not any(sec["components"] for sec in sections):
+        r.err("report", "has no components that could be shown.")
+    out["sections"] = sections
+    return out, r.errors, r.warnings
+
+
+def _component(c, where: str, results: dict, r: Report, seen: set, all_ids: set) -> dict | None:
+    """One checked component, or None. Any text with HTML, a script, a link or SQL removes the whole component."""
+    before = len(r.errors)
+    out = _component_inner(c, where, results, r, seen, all_ids)
+    if out is not None and any("contains HTML, a script, a link or SQL" in e for e in r.errors[before:]):
+        seen.discard(out["component_id"])
+        r.err(f"{out['component_id']} ({out['type']})", "removed because of unsafe text.")
+        return None
+    return out
+
+
+def _component_inner(c, where: str, results: dict, r: Report, seen: set, all_ids: set) -> dict | None:
+    if not isinstance(c, dict):
+        r.err(where, "is not readable.")
+        return None
+    typ = c.get("type")
+    if typ not in COMPONENTS:
+        r.err(where, f"type “{typ}” is not one of the report components ({', '.join(COMPONENTS)}) - removed.")
+        return None
+    cid = c.get("component_id")
+    if not isinstance(cid, str) or not ID.match(cid):
+        r.err(where, "component_id must be lower-case letters, digits and _ (up to 40) - removed.")
+        return None
+    if cid in seen:
+        r.err(where, f"component_id “{cid}” is used twice - removed.")
+        return None
+    where = f"{cid} ({typ})"
+    c = _drop_unknown(c, COMPONENT_KEYS, where, r)
+    keys, needs = COMPONENTS[typ]
+    lay = c.get("layout") if isinstance(c.get("layout"), dict) else {}
+    span = lay.get("column_span", 12 if typ not in ("kpi",) else 3)
+    order = lay.get("order", 0)
+    if span not in SPANS or not isinstance(order, int) or not 0 <= order <= 1000:
+        r.err(where, f"layout must use a column_span of {', '.join(map(str, SPANS))} and an order from 0 to 1000 - removed.")
+        return None
+    out = {"component_id": cid, "type": typ, "title": _text(c.get("title"), 200, where, r, "title"),
+           "subtitle": _text(c.get("subtitle"), 300, where, r, "subtitle"), "layout": {"column_span": span, "order": order}}
+    alt = _text(c.get("alt_text"), 400, where, r, "alt_text")
+    if alt:
+        out["alt_text"] = alt
+    fmt = c.get("format") if isinstance(c.get("format"), dict) else {}
+    out["format"] = {}
+    if fmt:
+        fmt = _drop_unknown(fmt, {"number_style", "decimals", "currency", "date_style"}, where, r)
+        if fmt.get("number_style") is not None:
+            if fmt["number_style"] not in NUMBER_STYLES:
+                r.err(where, f"number_style must be one of {', '.join(NUMBER_STYLES)} - removed.")
+                return None
+            out["format"]["number_style"] = fmt["number_style"]
+        if fmt.get("decimals") is not None:
+            if not isinstance(fmt["decimals"], int) or not 0 <= fmt["decimals"] <= 4:
+                r.err(where, "decimals must be 0 to 4 - removed.")
+                return None
+            out["format"]["decimals"] = fmt["decimals"]
+        if fmt.get("date_style") is not None:
+            if fmt["date_style"] not in DATE_STYLES:
+                r.err(where, f"date_style must be one of {', '.join(DATE_STYLES)} - removed.")
+                return None
+            out["format"]["date_style"] = fmt["date_style"]
+    if typ in ("text_insight", "executive_summary", "recommendations"):
+        if typ == "text_insight":
+            raw = [{"text": c.get("text"), "kind": c.get("kind") or "fact", "evidence": c.get("evidence")}]
+        else:
+            raw = c.get("items")
+        items = _items(raw, where, r, all_ids - {cid}, typ == "recommendations")
+        if not items:
+            r.err(where, "has no statement that points to its evidence - removed.")
+            return None
+        out["items"] = items
+        seen.add(cid)
+        return out
+    if typ == "section_heading":
+        out["text"] = _text(c.get("text"), 600, where, r, "text")
+        seen.add(cid)
+        return out
+    if typ == "filter_bar":
+        seen.add(cid)
+        return out
+    data = c.get("data") if isinstance(c.get("data"), dict) else {}
+    data = _drop_unknown(data, keys, where, r)
+    rid = data.get("result_id")
+    res = results.get(rid)
+    if res is None:
+        r.err(where, f"refers to result “{rid}”, which was not selected or which you may not use - removed.")
+        return None
+    if res["execution_status"] != "success":
+        r.err(where, f"result {rid} did not run successfully - removed.")
+        return None
+    checker = {"kpi": _kpi, "line_chart": _line, "bar_chart": _bar, "stacked_bar_chart": _stacked, "donut_chart": _donut,
+               "table": _table}[typ]
+    clean = checker(data, res, where, r)
+    if clean is None:
+        return None
+    if out["format"].get("number_style") == "currency":
+        meta = [m for m in res["columns"] if m["name"] in _measure_cols(clean)]
+        if any(m["semantic_type"] != "currency" for m in meta) or not res["reporting_context"].get("currency"):
+            r.warn(where, "currency formatting dropped: the figures are not amounts in a known currency.")
+            out["format"]["number_style"] = "compact"
+    out["data"] = {"result_id": rid, **clean}
+    seen.add(cid)
+    return out
+
+
+def _measure_cols(clean: dict) -> list[str]:
+    cols = [clean.get("value_column")] + [s["column"] for s in clean.get("series", [])]
+    return [c for c in cols if c]
+
+
+def _same_unit(metas: list[dict], where: str, r: Report) -> bool:
+    kinds = {m["semantic_type"] for m in metas}
+    if "percentage" in kinds and len(kinds) > 1:
+        r.err(where, "mixes rates/percentages with amounts or counts on one chart - removed (use separate charts).")
+        return False
+    return True
+
+
+def _kpi(data, res, where, r):
+    m = _col(res, data.get("value_column"), where, r, "value_column")
+    if m is None:
+        return None
+    if not _numeric(m):
+        r.err(where, f"“{m['name']}” is not a number, so it cannot be a KPI - removed.")
+        return None
+    agg = data.get("aggregation") or ("none" if res["row_count"] == 1 else "sum" if m["additive"] else "latest")
+    if agg not in AGGREGATIONS:
+        r.err(where, f"aggregation must be one of {', '.join(AGGREGATIONS)} - removed.")
+        return None
+    if agg == "none" and res["row_count"] != 1:
+        r.err(where, f"aggregation “none” needs a one-row result; {res['result_id']} has {res['row_count']} rows - removed.")
+        return None
+    if agg in ("sum", "avg") and not m["additive"]:
+        r.err(where, f"“{m['name']}” is a rate, average or price: it cannot be {'added up' if agg == 'sum' else 'averaged across rows'} - removed.")
+        return None
+    if agg in ("sum", "count", "avg") and res["truncated"]:
+        r.err(where, f"{res['result_id']} was cut off at the row limit, so a {agg} over it would be wrong - removed.")
+        return None
+    time = next((c for c in res["columns"] if c["semantic_type"] == "time"), None)
+    if agg == "latest" and time is None:
+        r.err(where, "“latest” needs a time column in the result - removed.")
+        return None
+    comp = data.get("comparison")
+    if comp not in (None, "previous_period"):
+        r.err(where, "comparison must be “previous_period” or left out - removed.")
+        return None
+    if comp and time is None:
+        r.warn(where, "comparison dropped: the result has no time column to compare periods.")
+        comp = None
+    return {"value_column": m["name"], "aggregation": agg, **({"comparison": comp} if comp else {})}
+
+
+def _series(data, res, where, r):
+    raw = data.get("series") or []
+    if isinstance(raw, str):
+        raw = [raw]
+    out = []
+    for s in raw[:MAX_SERIES + 1]:
+        name = s.get("column") if isinstance(s, dict) else s
+        m = _col(res, name, where, r, "series column")
+        if m is None:
+            return None
+        if not _numeric(m):
+            r.err(where, f"series “{m['name']}” is not a number - removed.")
+            return None
+        out.append({"column": m["name"], "label": _text(s.get("label"), 80, where, r, "label") if isinstance(s, dict) else ""})
+    if not out or len(out) > MAX_SERIES:
+        r.err(where, f"needs 1 to {MAX_SERIES} series - removed.")
+        return None
+    return out if _same_unit([next(c for c in res["columns"] if c["name"] == s["column"]) for s in out], where, r) else None
+
+
+def _line(data, res, where, r):
+    x = _col(res, data.get("x_column"), where, r, "x_column")
+    if x is None:
+        return None
+    if x["semantic_type"] != "time":
+        r.err(where, f"a line chart needs time along the bottom; “{x['name']}” is not a date or period - removed (use a bar chart).")
+        return None
+    series = _series(data, res, where, r)
+    if series is None:
+        return None
+    out = {"x_column": x["name"], "series": series}
+    if data.get("split_column"):
+        sp = _col(res, data["split_column"], where, r, "split_column")
+        if sp is None or sp["semantic_type"] not in ("category", "identifier"):
+            r.err(where, "split_column must be a category - removed.")
+            return None
+        if len(series) > 1:
+            r.err(where, "a split chart takes one series - removed.")
+            return None
+        out["split_column"] = sp["name"]
+    return out
+
+
+def _bar(data, res, where, r):
+    x = _col(res, data.get("x_column"), where, r, "x_column")
+    if x is None:
+        return None
+    if x["semantic_type"] in ("currency", "quantity", "percentage", "number", "masked"):
+        r.err(where, f"“{x['name']}” is a measure, not a category - removed.")
+        return None
+    series = _series(data, res, where, r)
+    if series is None:
+        return None
+    orient = data.get("orientation", "vertical")
+    sort = data.get("sort", "none")
+    limit = data.get("limit")
+    if orient not in ("vertical", "horizontal") or sort not in ("none", "asc", "desc") or \
+            (limit is not None and (not isinstance(limit, int) or not 1 <= limit <= 50)):
+        r.err(where, "orientation, sort or limit is not allowed - removed.")
+        return None
+    if x["semantic_type"] == "time" and sort != "none":
+        r.warn(where, "sort dropped: periods stay in time order.")
+        sort = "none"
+    if limit and res["truncated"]:
+        r.warn(where, "the result was cut off at the row limit; a top-N may miss rows.")
+    return {"x_column": x["name"], "series": series, "orientation": orient, "sort": sort, **({"limit": limit} if limit else {})}
+
+
+def _stacked(data, res, where, r):
+    x = _col(res, data.get("x_column"), where, r, "x_column")
+    sp = _col(res, data.get("split_column"), where, r, "split_column")
+    v = _col(res, data.get("value_column"), where, r, "value_column")
+    if None in (x, sp, v):
+        return None
+    if sp["semantic_type"] not in ("category", "identifier", "time"):
+        r.err(where, "split_column must be a category - removed.")
+        return None
+    if not _numeric(v) or not v["additive"]:
+        r.err(where, f"a stacked chart adds values up; “{v['name']}” cannot be added - removed.")
+        return None
+    orient = data.get("orientation", "vertical")
+    if orient not in ("vertical", "horizontal"):
+        r.err(where, "orientation must be vertical or horizontal - removed.")
+        return None
+    return {"x_column": x["name"], "split_column": sp["name"], "value_column": v["name"], "orientation": orient}
+
+
+def _donut(data, res, where, r):
+    cat = _col(res, data.get("category_column"), where, r, "category_column")
+    v = _col(res, data.get("value_column"), where, r, "value_column")
+    if None in (cat, v):
+        return None
+    if not _numeric(v) or not v["additive"]:
+        r.err(where, f"a donut shows shares of a total; “{v['name']}” cannot be added up - removed.")
+        return None
+    if cat["distinct"] > MAX_DONUT:
+        r.err(where, f"a donut is only clear with up to {MAX_DONUT} slices; “{cat['name']}” has {cat['distinct']} - removed (use a bar chart).")
+        return None
+    if res["truncated"]:
+        r.err(where, "the result was cut off at the row limit, so shares of the total would be wrong - removed.")
+        return None
+    return {"category_column": cat["name"], "value_column": v["name"]}
+
+
+def _table(data, res, where, r):
+    names = data.get("columns") or [c["name"] for c in res["columns"]]
+    cols = []
+    for n in names if isinstance(names, list) else []:
+        m = _col(res, n, where, r, "column")
+        if m is None:
+            return None
+        cols.append(m["name"])
+    if not cols:
+        r.err(where, "has no columns - removed.")
+        return None
+    out = {"columns": cols, "max_rows": data.get("max_rows") if isinstance(data.get("max_rows"), int) and 1 <= data["max_rows"] <= MAX_TABLE_ROWS else 25}
+    if data.get("sort_column"):
+        m = _col(res, data["sort_column"], where, r, "sort_column")
+        if m is None:
+            return None
+        out["sort_column"], out["sort"] = m["name"], data.get("sort") if data.get("sort") in ("asc", "desc") else "desc"
+    if data.get("total_row"):
+        metas = [next(c for c in res["columns"] if c["name"] == n) for n in cols]
+        bad = [m["name"] for m in metas if _numeric(m) and not m["additive"]]
+        if res["truncated"]:
+            r.warn(where, "total row dropped: the result was cut off at the row limit.")
+        elif bad:
+            r.warn(where, f"total row dropped: {', '.join(bad)} cannot be added up.")
+        elif not any(_numeric(m) for m in metas):
+            r.warn(where, "total row dropped: nothing to total.")
+        else:
+            out["total_row"] = True
+    return out
+
+
+# ---- computing what each component shows (server side) ------------------------------------------------------------------
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def resolve(spec: dict, data: dict[str, dict]) -> dict:
+    """{component_id: computed values} for KPIs and table totals, from the live rows
+    ({result_id: {"columns", "rows", "meta"}}). Charts and tables are drawn by the same chart/table code as answers."""
+    out = {}
+    for sec in spec.get("sections", []):
+        for c in sec["components"]:
+            d = c.get("data") or {}
+            res = data.get(d.get("result_id"))
+            if not res:
+                continue
+            names = [m["name"] for m in res["meta"]]
+            if c["type"] == "kpi":
+                out[c["component_id"]] = kpi_value(d, res["meta"], res["rows"])
+            elif c["type"] == "table" and d.get("total_row"):
+                totals = {}
+                for n in d["columns"]:
+                    m = res["meta"][names.index(n)]
+                    if m["additive"]:
+                        vals = [_num(r[names.index(n)]) for r in res["rows"]]
+                        totals[n] = round(sum(v for v in vals if v is not None), 6) if any(v is not None for v in vals) else None
+                out[c["component_id"]] = {"totals": totals}
+    return out
+
+
+def kpi_value(d: dict, meta: list[dict], rows: list[list]) -> dict:
+    """A KPI's value (and, if asked and valid, the previous period's), computed from the rows. Blank values are never
+    counted as zero: they are left out and reported."""
+    names = [m["name"] for m in meta]
+    i = names.index(d["value_column"])
+    m = meta[i]
+    vals = [_num(r[i]) for r in rows]
+    present = [v for v in vals if v is not None]
+    out = {"value": None, "blanks": sum(r[i] is None for r in rows), "rows": len(rows)}
+    agg = d["aggregation"]
+    if agg == "none":
+        out["value"] = vals[0] if rows else None
+    elif agg == "count":
+        out["value"] = len(present)
+    elif agg in ("sum", "avg", "min", "max") and present:
+        out["value"] = {"sum": sum(present), "avg": sum(present) / len(present), "min": min(present), "max": max(present)}[agg]
+    tcol = next((k for k, c in enumerate(meta) if c["semantic_type"] == "time"), None)
+    if tcol is not None and (agg == "latest" or d.get("comparison")):
+        by: dict[str, list] = {}
+        for r in rows:
+            if r[tcol] is not None and _num(r[i]) is not None:
+                by.setdefault(str(r[tcol]), []).append(_num(r[i]))
+
+        def per(p):          # one value per period: the row itself, or the sum of several rows when the measure adds up
+            v = by[p]
+            return v[0] if len(v) == 1 else (sum(v) if m["additive"] else None)
+        periods = sorted(by)
+        if periods:
+            if agg == "latest" or d.get("comparison"):
+                out["value"], out["period"] = per(periods[-1]), periods[-1]
+            if d.get("comparison") and len(periods) >= 2:
+                prev = per(periods[-2])
+                if prev is not None and out["value"] is not None:
+                    out["previous"] = {"value": prev, "period": periods[-2],
+                                       "change_pct": round((out["value"] - prev) / abs(prev) * 100, 1) if prev else None}
+            if out["value"] is not None and len(periods) >= 2 and m["additive"]:
+                before = per(periods[-2])
+                if before and before > 0 and 0 <= out["value"] < before / 2:      # e.g. a month that has only just started
+                    out["caution"] = (f"The latest period ({periods[-1]}) is less than half of the one before; "
+                                      "it may not be complete yet.")
+    if isinstance(out["value"], float):
+        out["value"] = round(out["value"], 6)
+    return out
+
+
+def today() -> str:
+    return date.today().isoformat()
