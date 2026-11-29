@@ -51,10 +51,15 @@ def run_dto(r: QueryRun, rows: bool = True) -> dict:
     summary, columns = r.summary, r.columns or []
     stored = r.result_rows if r.result_rows is not None else getattr(r, "_live_rows", None)
     analysis = getattr(r, "_live_analysis", None) or r.analysis
+    currency = _currency(r)
     if rows and r.result_rows is not None and r.status == "success" and len(r.result_rows) == r.row_count:
         # recomputed on read, so saved answers always get the current summary logic
         columns = summarize.enrich([dict(c) for c in columns])
-        summary = summarize.summarize(columns, r.result_rows, r.truncated)
+        token = summarize.INDIAN_UNITS.set(currency == "INR")          # rupees: lakh and crore, as on the chart axes
+        try:
+            summary = summarize.summarize(columns, r.result_rows, r.truncated)
+        finally:
+            summarize.INDIAN_UNITS.reset(token)
     return {"id": r.id, "conversation_id": r.conversation_id, "question": r.question,
             "generated_sql": r.generated_sql, "final_sql": r.final_sql, "edited": r.edited,
             "explanation": r.explanation, "status": r.status, "error": r.error, "row_count": r.row_count,
@@ -67,7 +72,16 @@ def run_dto(r: QueryRun, rows: bool = True) -> dict:
             "context": r.context, "created_at": r.created_at.isoformat(), "plan": planner.plan_dto(r.plan),
             "warnings": (r.context or {}).get("warnings") or [],
             "issue_type": r.issue_type or "", "issue_label": ISSUE_TYPES.get(r.issue_type or "", ""),
-            "issue_status": r.issue_status or "", "issue_resolution": r.issue_resolution or ""}
+            "issue_status": r.issue_status or "", "issue_resolution": r.issue_resolution or "",
+            "currency": currency}
+
+
+def _currency(r: QueryRun) -> str:
+    """The data model's currency (chart axes in rupees use lakh and crore)."""
+    from sqlalchemy.orm import object_session
+    db = object_session(r)
+    conn = db.get(Connection, r.connection_id) if db is not None and r.connection_id else None
+    return (conn.currency or "") if conn else ""
 
 
 def shaped(dto: dict, user: User) -> dict:

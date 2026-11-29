@@ -106,7 +106,7 @@ export function chartConfig(run, cfg, mode) {
     title: { display: !!title, text: title, color: ink.text, font: { size: 11 } },
     grid: { color: numeric ? ink.grid : 'transparent' }, border: { color: ink.grid },
     ticks: { color: ink.text, maxRotation: 45, autoSkip: true, precision: numeric && ys.every(y => y === COUNT) ? 0 : undefined,
-      callback(v) { return numeric ? (cfg.indian && Math.abs(v) >= 1e5 ? lakhCrore(v) : Math.abs(v) >= 1e4 ? fmtCompact(v) : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })) : String(this.getLabelForValue(v)).slice(0, 22); } },
+      callback(v) { return numeric ? ((cfg.indian || run.currency === 'INR') && Math.abs(v) >= 1e5 ? lakhCrore(v) : Math.abs(v) >= 1e4 ? fmtCompact(v) : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })) : String(this.getLabelForValue(v)).slice(0, 22); } },
     stacked: type === 'stacked', beginAtZero: numeric && !isLine,
   });
   const horizontal = type === 'hbar';

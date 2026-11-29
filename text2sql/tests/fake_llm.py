@@ -233,7 +233,9 @@ def answer(system: str, user: str) -> dict:
                     "followups": ["What drives order value?", "Segment our customers", "Any unusual days?"]}
     if question.strip().rstrip("?") in {k.rstrip("?") for k in SAP}:
         sql = next(v for k, v in SAP.items() if k.rstrip("?") == question.strip().rstrip("?"))
-        return {"sql": sql, "explanation": "Answers the question from the SAP sales and finance tables.",
+        fmcg = any(t in sql for t in ("invoice_lines", "FROM invoices", "payments"))
+        return {"sql": sql, "explanation": "Answers the question from the invoices, invoice lines and payments of the FMCG distributor."
+                if fmcg else "Answers the question from the SAP sales and finance tables.",
                 "followups": ["Show the open sales order backlog by sales organisation", "Which customers have the most overdue receivables?"]}
     for key, sql in RULES:
         if key in question:
