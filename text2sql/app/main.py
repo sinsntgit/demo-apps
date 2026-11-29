@@ -183,7 +183,9 @@ def add_combined_training(company_id: int):
 
 def add_sample_measures(spec_file: str, company_id: int):
     """A sample's business measures (the "measures" block of its training file), approved as shipped, with their open business
-    decisions recorded. Once per company, also for installations that already had the sample."""
+    decisions recorded. Once per company, also for installations that already had the sample. A measure added to the file later
+    carries "added_later": it gets its own once-only marker, so existing installations receive it and a retired or deleted one
+    does not come back."""
     import json
     from . import measures
     from .models import BusinessMeasure, Setting
@@ -192,12 +194,17 @@ def add_sample_measures(spec_file: str, company_id: int):
         return
     flag = _sample_flag("measures:" + spec_file, company_id)
     with SessionLocal() as db:
-        if db.get(Setting, flag):
+        first_time = db.get(Setting, flag) is None
+        todo = [m for m in spec["measures"] if first_time or
+                (m.get("added_later") and db.get(Setting, _sample_flag(f"measures:{spec_file}:{m['key']}", company_id)) is None)]
+        if not todo:
             return
         conn = db.scalar(select(Connection).where(Connection.company_id == company_id, Connection.name == spec["name"]))
         if conn is None:
             return
-        for raw in spec["measures"]:
+        for raw in todo:
+            if raw.get("added_later"):
+                db.add(Setting(key=_sample_flag(f"measures:{spec_file}:{raw['key']}", company_id), value={"v": True}))
             if db.scalar(select(BusinessMeasure.id).where(BusinessMeasure.connection_id == conn.id, BusinessMeasure.key == raw["key"])):
                 continue
             m = BusinessMeasure(company_id=company_id, connection_id=conn.id, version=1, **measures.clean(raw))
@@ -205,9 +212,10 @@ def add_sample_measures(spec_file: str, company_id: int):
             db.flush()
             measures.record(db, m, "saved", None, "bundled with the sample")
             measures.approve(db, m, None, "bundled with the sample")
-        db.add(Setting(key=flag, value={"v": True}))
+        if first_time:
+            db.add(Setting(key=flag, value={"v": True}))
         db.commit()
-        log.info("Added the business measures of %s to company #%s", spec["name"], company_id)
+        log.info("Added %d business measure(s) of %s to company #%s", len(todo), spec["name"], company_id)
 
 
 def add_sample_graph(spec_file: str, company_id: int):

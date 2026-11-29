@@ -61,7 +61,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     const fmcg = (await call('GET', '/api/connections')).find(c => c.name === 'Sample: FMCG distribution');
     await page.goto(B + `#/training/${fmcg.id}`); await page.reload();
     await page.click('.tabs button:has-text("Measures")'); await page.waitForSelector('table.tbl >> text=Gross margin %');
-    if ((await page.locator('table.tbl tbody tr').count()) !== 8) throw new Error('rows');
+    if ((await page.locator('table.tbl tbody tr').count()) !== 9) throw new Error('rows');
     await page.setViewportSize({ width: 1320, height: 1100 }); await page.waitForTimeout(300);
     await page.screenshot({ path: `${OUT}/measures-list.png` });
     await page.setViewportSize({ width: 1320, height: 900 });

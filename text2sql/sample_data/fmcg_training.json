@@ -404,6 +404,36 @@
    "grain": "customer",
    "exclusions": "A limit per customer: totals of limits are not shown.",
    "owner": "Finance"
+  },
+  {
+   "key": "margin_change_points",
+   "name": "Gross margin change (points)",
+   "unit": "number",
+   "aggregation": "non_additive",
+   "added_later": true,
+   "formula": "Gross margin % of the recent period minus gross margin % of the earlier period, in percentage points (negative = margin fell). A product's margin is declining when this is -0.5 or lower, comparing the last three complete months (Aug-Oct 2026) with the three months before (May-Jul 2026).",
+   "sql_expression": "100 * SUM(CASE WHEN recent THEN l.net_amount - l.cogs_amount END) / SUM(CASE WHEN recent THEN l.net_amount END) - 100 * SUM(CASE WHEN prior THEN l.net_amount - l.cogs_amount END) / SUM(CASE WHEN prior THEN l.net_amount END); each margin divides a period's gross profit by the SAME period's net sales. Filter declining products on this same expression: <= -0.5",
+   "columns": [
+    "change_in_points",
+    "margin_change_points",
+    "margin_change_pts",
+    "margin_change_percentage_points"
+   ],
+   "source_fields": [
+    "invoice_lines.net_amount",
+    "invoice_lines.cogs_amount",
+    "invoices.invoice_date"
+   ],
+   "grain": "product (or any grouping)",
+   "date_basis": "invoice date; two periods of three complete months",
+   "exclusions": "Products with no sales in either period.",
+   "assumptions": [
+    {
+     "text": "Is a 0.5 percentage-point fall the right threshold for 'declining', and are three-month periods right?",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
   }
  ]
 }

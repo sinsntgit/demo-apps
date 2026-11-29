@@ -26,7 +26,8 @@ def test_the_fmcg_sample_ships_approved_measures_with_open_decisions(admin):
     c, _, _ = admin
     out = c.get(f"/api/measures/{_fmcg(c)['id']}").json()
     by = {m["key"]: m for m in out["measures"]}
-    assert set(by) == {"net_sales", "gross_profit", "gross_margin_pct", "units", "outstanding", "overdue_over_60_days", "collected", "credit_limit"}
+    assert set(by) == {"net_sales", "gross_profit", "gross_margin_pct", "units", "outstanding", "overdue_over_60_days", "collected", "credit_limit",
+                       "margin_change_points"}
     assert all(m["status"] == "approved" for m in by.values())
     assert by["gross_margin_pct"]["aggregation"] == "ratio" and by["outstanding"]["aggregation"] == "semi_additive"
     assert any("returns" in a["text"] for a in by["net_sales"]["assumptions"])
@@ -146,3 +147,31 @@ def test_sample_measures_are_installed_once(admin, name):
     main.add_sample_measures("fmcg_training.json", c.get("/api/auth/me").json()["company"]["id"])
     with SessionLocal() as db:
         assert db.query(BusinessMeasure).filter(BusinessMeasure.connection_id == _fmcg(c)["id"], BusinessMeasure.key == name).count() == 1
+
+
+def test_a_measure_added_to_the_sample_later_reaches_existing_installations_once(admin):
+    """The margin-change measure came after the first eight: an installation that already had the sample gets it on the next start,
+    exactly once, and one a steward retired does not come back."""
+    from app import main
+    from app.db import SessionLocal
+    from app.models import BusinessMeasure, BusinessMeasureVersion, Setting
+    c, _, _ = admin
+    fm = _fmcg(c)
+    company = c.get("/api/auth/me").json()["company"]["id"]
+    with SessionLocal() as db:                                  # as an installation from before the measure existed
+        m = db.query(BusinessMeasure).filter(BusinessMeasure.connection_id == fm["id"], BusinessMeasure.key == "margin_change_points").one()
+        db.query(BusinessMeasureVersion).filter(BusinessMeasureVersion.measure_id == m.id).delete()
+        db.delete(m)
+        db.delete(db.get(Setting, main._sample_flag("measures:fmcg_training.json:margin_change_points", company)))
+        db.commit()
+    assert "margin_change_points" not in _prompt(fm["id"])
+    main.add_sample_measures("fmcg_training.json", company)
+    main.add_sample_measures("fmcg_training.json", company)
+    rows = [m for m in c.get(f"/api/measures/{fm['id']}").json()["measures"] if m["key"] == "margin_change_points"]
+    assert len(rows) == 1 and rows[0]["status"] == "approved"
+    p = _prompt(fm["id"], "Which products have declining gross margins?")
+    assert "margin_change_points (Gross margin change (points))" in p and "SAME period" in p
+    c.post(f"/api/measures/item/{rows[0]['id']}/retire", headers=H, json={})
+    main.add_sample_measures("fmcg_training.json", company)
+    assert [m["status"] for m in c.get(f"/api/measures/{fm['id']}").json()["measures"] if m["key"] == "margin_change_points"] == ["retired"]
+    c.post(f"/api/measures/item/{rows[0]['id']}/restore", headers=H)
