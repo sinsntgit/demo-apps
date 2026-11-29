@@ -67,9 +67,11 @@ def run(run_id: int, user: User = Depends(steward_up), db: Session = Depends(get
     er = _run(db, user, run_id)
     starter = db.get(User, er.started_by) if er.started_by else None
     results = db.scalars(select(EvalResult).where(EvalResult.run_id == er.id).order_by(EvalResult.id))
+    from ..models import Connection
+    refs = evaluation.references(db, db.get(Connection, er.connection_id), er.question_set)
     return {**evaluation.run_dto(er, (starter.name or starter.email) if starter else ""),
             "summary": er.summary or (evaluation.summarize_run(db, er.id) if er.done else None),
-            "results": [evaluation.result_dto(r, sees_sql(user)) for r in results]}
+            "results": [evaluation.result_dto(r, sees_sql(user), refs.get(r.case_id)) for r in results]}
 
 
 @router.post("/runs/{run_id}/stop")

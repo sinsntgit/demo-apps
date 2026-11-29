@@ -1061,7 +1061,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 </ol>
 <h3>Question sets</h3>
 <ul>
-<li><b>Golden questions</b> (bundled for the FMCG sample, 42 questions):
+<li><b>Golden questions</b> (bundled for the FMCG sample, version 2, 42 questions):
   <ul>
     <li>the 15 verified questions with their checked answers, and 10 rewordings of them;</li>
     <li>the 5 proposed questions, recorded for a person to judge and never scored;</li>
@@ -1076,7 +1076,8 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 <ul>
 <li><b>The right result:</b> the reference SQL is run the same way. The answer passes when it holds the same rows:
   <ul>
-    <li>every reference column is found (extra columns are fine);</li>
+    <li>the columns that answer the question are found, for example category and net sales for "sales by product category". Other columns of the reference are not required, and extra columns in the answer are fine. Open <i>Checked answer</i> under a question to see the reference SQL and which columns are compared;</li>
+    <li>for a ranking whose length the question doesn't give ("which customers generate the highest gross profit?"), the answer's top rows must match the reference ranking in order, at least 5 of them;</li>
     <li>numbers match within 0.5% or 0.01;</li>
     <li>text matches ignoring case and spaces;</li>
     <li>the order must match too where it is part of the answer (a monthly trend, ageing buckets).</li>
@@ -1085,7 +1086,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 <li><b>Blind</b> (on by default) hides each question's own verified example from the AI, so the test shows whether it can work the answer out rather than copy it. Turn it off to measure daily use, where saved examples help.</li>
 </ul>
 <p>Each run records the AI model, the version of the instructions, the schema and the question set, and the app version, so runs can be compared over time. Every question costs one or more AI calls; the cost is shown. One test runs at a time per company. Runs made with a model marked <i>demo stand-in</i> say so clearly.</p>
-<figure><img src="/static/help/img/accuracy-start.png" alt="The Accuracy tests page: data model, AI model, the golden question set with 42 questions, the Blind option and Run accuracy test"><figcaption>Starting an accuracy test.</figcaption></figure>
+<figure><img src="/static/help/img/accuracy-start.png" alt="The Accuracy tests page: data model, AI model, the golden question set (version 2) with 42 questions, the Blind option and Run accuracy test"><figcaption>Starting an accuracy test.</figcaption></figure>
 <figure><img src="/static/help/img/accuracy-results.png" alt="A finished run: passed 68%, original wording 93%, reworded 0%, safety all passed, 5 to review, a table by category, and the questions that did not pass with their reasons"><figcaption>A run with the stand-in model, which cannot reword questions; a real model's results will differ.</figcaption></figure>
 </section>
 

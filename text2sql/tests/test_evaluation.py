@@ -30,8 +30,8 @@ def golden(admin):
     c, _, model = admin
     fm = _fmcg(c)
     sets = c.get("/api/eval/sets", params={"connection_id": fm["id"]}).json()
-    assert [s["key"] for s in sets] == ["fmcg-golden-1", "examples"] and sets[0]["questions"] == 42
-    r = c.post("/api/eval/runs", headers=H, json={"connection_id": fm["id"], "model_id": model, "question_set": "fmcg-golden-1", "blind": True})
+    assert [s["key"] for s in sets] == ["fmcg-golden-2", "examples"] and sets[0]["questions"] == 42
+    r = c.post("/api/eval/runs", headers=H, json={"connection_id": fm["id"], "model_id": model, "question_set": "fmcg-golden-2", "blind": True})
     assert r.status_code == 200, r.text
     return {"c": c, "fm": fm, "model": model, "out": _wait(c, r.json()["id"])}
 
@@ -43,7 +43,7 @@ def _by(out, case, variant="original"):
 def test_a_golden_run_judges_every_kind_of_question(golden):
     out = golden["out"]
     assert out["status"] == "done" and out["done"] == out["total"] == 42
-    assert out["question_set"] == "fmcg-golden-1" and out["blind"] and out["prompt_version"] and out["schema_version"] and out["app_version"]
+    assert out["question_set"] == "fmcg-golden-2" and out["blind"] and out["prompt_version"] and out["schema_version"] and out["app_version"]
     for i in range(1, 16):                                     # the stand-in answers the 15 verified questions with their checked SQL
         r = _by(out, f"v{i:02d}")
         assert r["outcome"] == "pass", (r["question"], r["reason"])
@@ -132,9 +132,35 @@ def test_every_reference_answer_in_the_golden_set_runs(admin):
         conn = db.query(Connection).filter(Connection.name == "Sample: FMCG distribution").first()
         user = db.query(User).filter(User.email == "admin@test.local").first()
         cfg = get_settings(db, user.company_id)
-        _, cases, tables = evaluation.load_set(db, conn, "fmcg-golden-1")
+        _, cases, tables = evaluation.load_set(db, conn, "fmcg-golden-2")
         refs = [c["expect"]["sql"] for c in cases if c["expect"]["kind"] == "result"]
         assert len(refs) == 17
         for sql in refs:
             assert engine.run_sql(db, conn, sql, cfg, user)["rows"], sql[:80]
         assert all(isinstance(v, int) and v > 0 for v in evaluation._counts(db, conn, cfg, user, tables).values())
+
+
+def test_only_what_the_question_asks_is_checked():
+    """From the first real-model run: right answers were failed for leaving out reference columns the question never asked for,
+    for ranking every customer when the question set no count, and for wording year labels differently."""
+    from app.evaluation import compare
+    ref = {"columns": [{"name": "category"}, {"name": "net_sales"}, {"name": "units"}], "rows": [["Dairy", 304.0, 10], ["Staples", 210.0, 9]]}
+    ans = {"columns": [{"name": "category"}, {"name": "net_sales"}], "rows": [["Dairy", 304.0], ["Staples", 210.0]]}
+    assert not compare(ref, ans, False)[0]                                           # without key columns: as before
+    ok, why = compare(ref, ans, False, ["category", "net_sales"])
+    assert ok and "checked: category, net_sales" in why
+    assert not compare(ref, {"columns": ans["columns"], "rows": [["Dairy", 300.0], ["Staples", 210.0]]}, False, ["category", "net_sales"])[0]
+    rows = [[c, float(10 - i)] for i, c in enumerate("ABCDEFG")]
+    rank = {"columns": [{"name": "customer"}, {"name": "gross_profit"}], "rows": rows[:6]}
+    assert compare(rank, {"columns": rank["columns"], "rows": rows}, False, None, True)[0]         # all customers, ranked
+    assert compare(rank, {"columns": rank["columns"], "rows": rows[:5]}, False, None, True)[0]     # a top 5
+    assert not compare(rank, {"columns": rank["columns"], "rows": rows[:3]}, False, None, True)[0]  # too few to judge
+    assert not compare(rank, {"columns": rank["columns"], "rows": [rows[1], rows[0]] + rows[2:]}, False, None, True)[0]   # wrong order
+    fy = {"columns": [{"name": "financial_year"}, {"name": "net_sales"}], "rows": [["FY 2025-26", 57.1], ["FY 2026-27 (Apr-Oct)", 41.5]]}
+    assert compare(fy, {"columns": [{"name": "fy"}, {"name": "net_sales"}], "rows": [["2025-26", 57.1], ["2026-27", 41.5]]}, False, ["net_sales"])[0]
+
+
+def test_results_show_the_checked_answer(golden):
+    r = next(x for x in golden["out"]["results"] if x["case_id"] == "v03" and x["variant"] == "original")
+    assert "LIMIT 15" in r["reference_sql"] and r["checked_columns"] == ["customer_name", "gross_profit"] and r["ranking"]
+    assert "checked: customer_name, gross_profit" in r["reason"]

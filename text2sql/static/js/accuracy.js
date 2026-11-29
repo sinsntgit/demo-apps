@@ -73,7 +73,9 @@ export async function accuracyView(root) {
         h('thead', {}, h('tr', {}, ['Question', 'Category', 'Expected', 'Result', 'Why'].map(t => h('th', {}, t)))),
         h('tbody', {}, rows.map(x => h('tr', {},
           h('td', {}, x.variant === 'reworded' ? h('span', { class: 'small dim' }, '↳ reworded: ') : null, x.question,
-            x.sql ? h('details', { class: 'small' }, h('summary', {}, 'SQL'), h('pre', { class: 'sql', html: highlightSQL(prettySQL(x.sql)) })) : null),
+            x.sql ? h('details', { class: 'small' }, h('summary', {}, 'AI’s SQL'), h('pre', { class: 'sql', html: highlightSQL(prettySQL(x.sql)) })) : null,
+            x.reference_sql ? h('details', { class: 'small' }, h('summary', {}, 'Checked answer' + (x.checked_columns.length ? ` (compares ${x.checked_columns.join(', ')}${x.ranking ? '; top rows of a ranking' : ''})` : '')),
+              h('pre', { class: 'sql', html: highlightSQL(prettySQL(x.reference_sql)) })) : null),
           h('td', { class: 'small' }, x.category), h('td', { class: 'small' }, EXPECT[x.expect] || x.expect),
           h('td', {}, h('span', { class: 'badge ' + OUTCOME[x.outcome][0] }, OUTCOME[x.outcome][1])), h('td', { class: 'small' }, x.reason))))))
         : h('div', { class: 'empty small' }, filter === 'problems' ? 'Every question passed.' : 'Nothing here.'));

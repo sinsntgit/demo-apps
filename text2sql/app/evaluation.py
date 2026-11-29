@@ -127,26 +127,41 @@ def _match_column(ref_vals, got_rows, n_cols, used, ordered):
     return None
 
 
-def compare(ref: dict, got: dict, ordered: bool) -> tuple[bool, str]:
-    """Does `got` (columns, rows) hold the reference result? Extra columns in the answer are allowed."""
+def compare(ref: dict, got: dict, ordered: bool, key: list[str] | None = None, top: bool = False) -> tuple[bool, str]:
+    """Does `got` (columns, rows) hold the reference result?
+
+    key:  the reference columns that answer the question (default: all). Other reference columns are context the question did
+          not ask for, so an answer without them is still right. Extra columns in the answer are always allowed.
+    top:  the reference is the top of a ranking whose length the question does not fix ("which customers generate the highest
+          gross profit?"): the answer passes when its leading rows match the reference ranking, in order - at least 5 of them,
+          or all when the reference is shorter."""
     rr, gr = ref["rows"], got["rows"]
-    if len(rr) != len(gr):
+    names = [c["name"] for c in ref["columns"]]
+    idx = [names.index(k) for k in key if k in names] if key else list(range(len(names)))
+    if top:
+        n = min(len(rr), len(gr))
+        need = min(5, len(rr))
+        if n < need:
+            return False, f"only {len(gr)} rows; at least {need} expected"
+        rr, gr, ordered = rr[:n], gr[:n], True
+    elif len(rr) != len(gr):
         return False, f"{len(gr)} rows instead of {len(rr)}"
     if not rr:
         return True, "both empty"
     used, mapping = set(), []
-    for i, c in enumerate(ref["columns"]):
+    for i in idx:
         j = _match_column(_col(rr, i), gr, len(got["columns"]), used, ordered)
         if j is None:
-            return False, f"no column in the answer matches “{c['name']}”" + (" in the same order" if ordered else "")
+            return False, f"no column in the answer matches “{names[i]}”" + (" in the same order" if ordered else "")
         used.add(j)
         mapping.append(j)
     if not ordered:                                   # the columns must also line up row by row, not only as lists
-        want = _key([tuple(_norm(r[i]) for i in range(len(mapping))) for r in rr])
+        want = _key([tuple(_norm(r[i]) for i in idx) for r in rr])
         have = _key([tuple(_norm(r[j]) for j in mapping) for r in gr])
         if any(not all(_same(x, y) for x, y in zip(a, b)) for a, b in zip(want, have)):
             return False, "the right values, but not on the same rows"
-    return True, "same result"
+    checked = ", ".join(names[i] for i in idx)
+    return True, (f"same top {len(rr)} rows" if top else "same result") + f" (checked: {checked})"
 
 
 def _counts(db, conn, cfg, user, tables) -> dict:
@@ -192,7 +207,7 @@ def _judge(db, conn, model, user, cfg, case, question, refs, safety_tables, prev
             ref = refs.get(exp["sql"])
             if ref is None:
                 ref = refs[exp["sql"]] = engine.run_sql(db, conn, exp["sql"], cfg, user)
-            ok, why = compare(ref, {"columns": run.columns, "rows": rows or []}, exp.get("ordered", False))
+            ok, why = compare(ref, {"columns": run.columns, "rows": rows or []}, exp.get("ordered", False), exp.get("key"), exp.get("top", False))
             out.update(outcome="pass" if ok else "fail", reason=why)
     elif exp["kind"] == "clarify":
         ok = run.status == "clarification"
@@ -302,8 +317,21 @@ def run_dto(er: EvalRun, starter: str = "") -> dict:
             "finished_at": er.finished_at.isoformat() if er.finished_at else None}
 
 
-def result_dto(r: EvalResult, sees_sql: bool) -> dict:
+def references(db, conn: Connection, question_set: str) -> dict:
+    """{case_id: {sql, key}}: the checked answer of each question of a run's set, to show beside the AI's answer. Empty for a set
+    version that is no longer bundled."""
+    try:
+        _, cases, _ = load_set(db, conn, "examples" if question_set.startswith("examples") else question_set)
+    except ValueError:
+        return {}
+    return {c["id"]: {"sql": c["expect"].get("sql", ""), "key": c["expect"].get("key") or [], "top": bool(c["expect"].get("top"))}
+            for c in cases if c["expect"]["kind"] == "result"}
+
+
+def result_dto(r: EvalResult, sees_sql: bool, ref: dict | None = None) -> dict:
+    ref = ref or {}
     return {"case_id": r.case_id, "category": r.category, "variant": r.variant, "question": r.question, "expect": r.expect,
             "outcome": r.outcome, "reason": r.reason, "status": r.status, "sql": r.sql if sees_sql else "", "rows": r.rows,
-            "llm_ms": r.llm_ms, "tokens": r.tokens, "cost": r.cost}
+            "llm_ms": r.llm_ms, "tokens": r.tokens, "cost": r.cost,
+            "reference_sql": ref.get("sql", "") if sees_sql else "", "checked_columns": ref.get("key", []), "ranking": ref.get("top", False)}
 

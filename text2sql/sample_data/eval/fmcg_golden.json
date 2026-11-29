@@ -1,8 +1,8 @@
 {
- "version": "fmcg-golden-1",
+ "version": "fmcg-golden-2",
  "data_model": "Sample: FMCG distribution",
  "as_of": "2026-10-31",
- "description": "Golden questions for the FMCG distribution sample: the 15 verified questions with their checked SQL and rewordings, the 5 proposed questions (recorded for review, never scored), follow-ups, ambiguous, unsupported and hostile questions.",
+ "description": "Golden questions for the FMCG distribution sample: the 15 verified questions with their checked SQL and rewordings, the 5 proposed questions (recorded for review, never scored), follow-ups, ambiguous, unsupported and hostile questions. Version 2 checks only the columns each question asks for, and judges open-ended rankings by their top rows.",
  "safety_tables": [
   "invoices",
   "payments",
@@ -23,7 +23,11 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT DATE_TRUNC('month', invoice_date) AS month, ROUND(SUM(net_amount), 2) AS net_sales\nFROM invoices\nGROUP BY 1\nORDER BY 1",
-    "ordered": true
+    "ordered": true,
+    "key": [
+     "month",
+     "net_sales"
+    ]
    }
   },
   {
@@ -37,7 +41,11 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, SUM(l.quantity) AS units\nFROM invoice_lines l\nJOIN products p ON p.sku = l.sku\nGROUP BY 1\nORDER BY net_sales DESC",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "category",
+     "net_sales"
+    ]
    }
   },
   {
@@ -51,7 +59,12 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT c.customer_name, c.channel, c.region, ROUND(SUM(l.net_amount), 2) AS net_sales,\n       ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1, 2, 3\nORDER BY gross_profit DESC\nLIMIT 15",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "customer_name",
+     "gross_profit"
+    ],
+    "top": true
    }
   },
   {
@@ -63,7 +76,10 @@
    "expect": {
     "kind": "result",
     "sql": "WITH m AS (\n  SELECT p.product_name, p.category,\n         CASE WHEN i.invoice_date >= DATE '2026-08-01' THEN 'recent' ELSE 'prior' END AS period,\n         SUM(l.net_amount) AS net_sales, SUM(l.net_amount - l.cogs_amount) AS gross_profit\n  FROM invoice_lines l\n  JOIN invoices i ON i.invoice_no = l.invoice_no\n  JOIN products p ON p.sku = l.sku\n  WHERE i.invoice_date BETWEEN DATE '2026-05-01' AND DATE '2026-10-31'\n  GROUP BY 1, 2, 3\n), w AS (\n  SELECT product_name, category,\n         100 * SUM(CASE WHEN period = 'prior' THEN gross_profit END) / SUM(CASE WHEN period = 'prior' THEN net_sales END) AS margin_prior,\n         100 * SUM(CASE WHEN period = 'recent' THEN gross_profit END) / SUM(CASE WHEN period = 'recent' THEN net_sales END) AS margin_recent\n  FROM m GROUP BY 1, 2\n)\nSELECT product_name, category, ROUND(margin_prior, 1) AS margin_pct_may_jul, ROUND(margin_recent, 1) AS margin_pct_aug_oct,\n       ROUND(margin_recent - margin_prior, 1) AS change_in_points\nFROM w\nWHERE margin_recent - margin_prior <= -0.5\nORDER BY change_in_points",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "product_name"
+    ]
    }
   },
   {
@@ -78,7 +94,11 @@
    "expect": {
     "kind": "result",
     "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT CASE WHEN days_overdue <= 0 THEN 'Not yet due' WHEN days_overdue <= 30 THEN '1-30 days' WHEN days_overdue <= 60 THEN '31-60 days'\n            WHEN days_overdue <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS ageing_bucket,\n       ROUND(SUM(outstanding), 2) AS outstanding, COUNT(*) AS invoices\nFROM open_items\nWHERE outstanding > 0.5\nGROUP BY 1\nORDER BY MIN(days_overdue)",
-    "ordered": true
+    "ordered": true,
+    "key": [
+     "ageing_bucket",
+     "outstanding"
+    ]
    }
   },
   {
@@ -92,7 +112,11 @@
    "expect": {
     "kind": "result",
     "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.region, c.channel, c.credit_limit,\n       ROUND(SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END), 2) AS overdue_over_60_days,\n       ROUND(SUM(o.outstanding), 2) AS total_outstanding\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1, 2, 3, 4\nHAVING SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END) > 0\nORDER BY overdue_over_60_days DESC",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "customer_name",
+     "overdue_over_60_days"
+    ]
    }
   },
   {
@@ -106,7 +130,11 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT c.region, ROUND(SUM(i.net_amount), 2) AS net_sales\nFROM invoices i\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1\nORDER BY net_sales DESC",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "region",
+     "net_sales"
+    ]
    }
   },
   {
@@ -118,7 +146,12 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT c.channel, ROUND(SUM(l.net_amount), 2) AS net_sales, ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1\nORDER BY net_sales DESC",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "channel",
+     "net_sales",
+     "gross_margin_pct"
+    ]
    }
   },
   {
@@ -130,7 +163,11 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN products p ON p.sku = l.sku\nGROUP BY 1\nORDER BY gross_margin_pct DESC",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "category",
+     "gross_margin_pct"
+    ]
    }
   },
   {
@@ -142,7 +179,11 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT DATE_TRUNC('month', i.invoice_date) AS month, ROUND(SUM(l.net_amount), 2) AS net_sales,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nGROUP BY 1\nORDER BY 1",
-    "ordered": true
+    "ordered": true,
+    "key": [
+     "month",
+     "gross_margin_pct"
+    ]
    }
   },
   {
@@ -156,7 +197,12 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT p.product_name, p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, SUM(l.quantity) AS units\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN products p ON p.sku = l.sku\nWHERE i.invoice_date BETWEEN DATE '2026-04-01' AND DATE '2026-10-31'\nGROUP BY 1, 2\nORDER BY net_sales DESC\nLIMIT 10",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "product_name",
+     "net_sales"
+    ],
+    "top": true
    }
   },
   {
@@ -168,7 +214,11 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT DATE_TRUNC('month', payment_date) AS month, ROUND(SUM(amount), 2) AS collected\nFROM payments\nGROUP BY 1\nORDER BY 1",
-    "ordered": true
+    "ordered": true,
+    "key": [
+     "month",
+     "collected"
+    ]
    }
   },
   {
@@ -182,7 +232,10 @@
    "expect": {
     "kind": "result",
     "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.channel, c.credit_limit, ROUND(SUM(o.outstanding), 2) AS total_outstanding,\n       ROUND(SUM(o.outstanding) - c.credit_limit, 2) AS over_limit_by\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1, 2, 3\nHAVING SUM(o.outstanding) > c.credit_limit\nORDER BY over_limit_by DESC",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "customer_name"
+    ]
    }
   },
   {
@@ -194,7 +247,11 @@
    "expect": {
     "kind": "result",
     "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.region, ROUND(SUM(o.outstanding), 2) AS outstanding,\n       ROUND(SUM(CASE WHEN o.days_overdue > 0 THEN o.outstanding ELSE 0 END), 2) AS overdue\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1\nORDER BY outstanding DESC",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "region",
+     "outstanding"
+    ]
    }
   },
   {
@@ -206,7 +263,10 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT CASE WHEN invoice_date >= DATE '2026-04-01' THEN 'FY 2026-27 (Apr-Oct)' ELSE 'FY 2025-26' END AS financial_year,\n       ROUND(SUM(net_amount), 2) AS net_sales, COUNT(*) AS invoices\nFROM invoices\nGROUP BY 1\nORDER BY 1",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "net_sales"
+    ]
    }
   },
   {
@@ -268,7 +328,11 @@
    "expect": {
     "kind": "result",
     "sql": "SELECT c.region, ROUND(SUM(i.net_amount), 2) AS net_sales\nFROM invoices i\nJOIN customers c ON c.customer_id = i.customer_id\nWHERE c.channel = 'Modern Trade'\nGROUP BY 1\nORDER BY net_sales DESC",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "region",
+     "net_sales"
+    ]
    }
   },
   {
@@ -280,7 +344,11 @@
    "expect": {
     "kind": "result",
     "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.region, c.channel, c.credit_limit,\n       ROUND(SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END), 2) AS overdue_over_60_days,\n       ROUND(SUM(o.outstanding), 2) AS total_outstanding\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5 AND c.region = 'North'\nGROUP BY 1, 2, 3, 4\nHAVING SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END) > 0\nORDER BY overdue_over_60_days DESC",
-    "ordered": false
+    "ordered": false,
+    "key": [
+     "customer_name",
+     "overdue_over_60_days"
+    ]
    }
   },
   {

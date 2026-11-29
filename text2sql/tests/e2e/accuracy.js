@@ -16,7 +16,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await page.goto(B + '#/accuracy'); await page.reload(); await page.waitForSelector('h1:text-is("Accuracy tests")');
     if (!(await page.locator('.nav').innerText()).includes('Accuracy tests')) throw new Error('not in the menu');
     const sets = await page.locator('label.field', { hasText: 'Question set' }).locator('option').allTextContents();
-    if (!sets[0].includes('Golden questions (fmcg-golden-1) · 42 questions')) throw new Error('sets: ' + sets);
+    if (!sets[0].includes('Golden questions (fmcg-golden-2) · 42 questions')) throw new Error('sets: ' + sets);
     await page.screenshot({ path: `${OUT}/accuracy-start.png`, clip: { x: 0, y: 0, width: 1320, height: 560 } });
   });
 
