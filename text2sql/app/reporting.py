@@ -855,15 +855,21 @@ def make_snapshot(db, report: Report, trigger: str, send: bool) -> ReportSnapsho
     try:
         if not owner or not owner.is_active:
             raise RuntimeError("The report's owner account is disabled.")
-        rendered = render(db, report, owner)
-        pdf = build_pdf(rendered)
+        if report.kind == "bi":                    # AI based Business Intelligence Assistant: its own PDF, same rules
+            from .routers import bi as bi_router
+            pdf, notes = bi_router.report_pdf(db, owner, report)
+            if trigger == "schedule":
+                bi_router.record_scheduled_refresh(db, owner, report)
+        else:
+            rendered = render(db, report, owner)
+            pdf = build_pdf(rendered)
+            notes = []
+            failed = [c for c in rendered["components"] if c["type"] == "result" and c.get("status") != "ok"]
+            if failed:
+                notes.append(f"{len(failed)} result(s) could not be refreshed.")
         snapshot_path(report.id, snap.id).write_bytes(pdf)
         stamp = dt.datetime.now().strftime("%Y-%m-%d")
         snap.file_name = re.sub(r"[^\w\- ]", "", report.title).strip()[:60] + f" {stamp}.pdf"
-        notes = []
-        failed = [c for c in rendered["components"] if c["type"] == "result" and c.get("status") != "ok"]
-        if failed:
-            notes.append(f"{len(failed)} result(s) could not be refreshed.")
         users, extra = recipients(db, report)
         if send and (users or extra):
             sched = report.schedule or {}
@@ -877,7 +883,7 @@ def make_snapshot(db, report: Report, trigger: str, send: bool) -> ReportSnapsho
                     values = email_context(db, report, sender, person, to[0])
                     subject = " ".join(fill_template(subject_t, values).split())[:300]
                     body = fill_template(body_t, values)
-                    attachment = pdf if person is None or person.id == owner.id else build_pdf(render(db, report, person))
+                    attachment = pdf if person is None or person.id == owner.id else person_pdf(db, report, person)
                     how = mailer.send(db, sender, to, subject, body, (snap.file_name, attachment), context=f"report: {report.title}",
                                       company_id=report.company_id)
                     simulated = simulated or how == "simulated"
@@ -886,6 +892,8 @@ def make_snapshot(db, report: Report, trigger: str, send: bool) -> ReportSnapsho
                     problems.append(str(e))
                     if sender is None:
                         break
+                except RuntimeError as e:          # this recipient can see nothing of the report: skipped, said in the notes
+                    problems.append(str(e))
             snap.emailed_to = sent
             if simulated:
                 notes.append("Sender is in simulation mode - nothing was actually emailed.")
@@ -902,6 +910,14 @@ def make_snapshot(db, report: Report, trigger: str, send: bool) -> ReportSnapsho
         snapshot_path(report.id, o.id).unlink(missing_ok=True)
         db.delete(o)
     return snap
+
+
+def person_pdf(db, report: Report, person: User) -> bytes:
+    """The PDF one recipient gets: rendered with their own access and data filters."""
+    if report.kind == "bi":
+        from .routers import bi as bi_router
+        return bi_router.report_pdf(db, person, report)[0]
+    return build_pdf(render(db, report, person))
 
 
 def run_due(limit: int = 5) -> int:

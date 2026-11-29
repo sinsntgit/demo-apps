@@ -73,7 +73,7 @@ def _designer_only(r: Report):
     """Reports made by the AI based Business Intelligence Assistant have their own API (/api/bi/reports)."""
     if r.kind == "bi":
         raise HTTPException(400, "This report was made by the AI based Business Intelligence Assistant; open it from Reports. "
-                                 "Its PDF and table exports are under ⬇ Export there; schedules for these reports are not built yet.")
+                                 "Its PDF, PowerPoint and table exports are under ⬇ Export there.")
 
 
 def _summary(db, user, r: Report, owners: dict) -> dict:
@@ -248,7 +248,6 @@ def pptx(report_id: int, request: Request, user: User = Depends(current_user), d
 def set_schedule(report_id: int, body: ScheduleIn, request: Request, user: User = Depends(current_user),
                  db: Session = Depends(get_db)):
     r = _get(db, user, report_id, owner=True)
-    _designer_only(r)
     if body.frequency not in ("daily", "weekdays", "weekly", "monthly"):
         raise HTTPException(400, "Unknown frequency.")
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", body.time):
@@ -283,7 +282,6 @@ def set_schedule(report_id: int, body: ScheduleIn, request: Request, user: User 
 def email_preview(report_id: int, body: PreviewIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """The email as the owner would receive it, with every placeholder filled in."""
     r = _get(db, user, report_id, owner=True)
-    _designer_only(r)
     probe = Report(id=r.id, title=r.title, owner_id=r.owner_id, schedule={**(r.schedule or {}), "frequency": body.frequency, "tz": body.tz})
     probe.company_id = getattr(r, "company_id", None)
     sender = mailer.pick_sender(db, body.sender_id, user.company_id)
@@ -328,7 +326,6 @@ def snapshots(report_id: int, user: User = Depends(current_user), db: Session = 
 def snapshot_now(report_id: int, body: SnapshotIn, request: Request, user: User = Depends(current_user),
                  db: Session = Depends(get_db)):
     r = _get(db, user, report_id, owner=True)
-    _designer_only(r)
     snap = reporting.make_snapshot(db, r, "manual", send=body.send)
     audit(db, request, user, "report.snapshot", r.title, snap.note or snap.status)
     db.commit()

@@ -440,13 +440,22 @@
 </ul>
 <figure><img src="/static/help/img/bi-refreshed.png" alt="A saved report after Refresh: a green note says every answer ran and no columns changed, with a link to the refresh history"><figcaption>After ⟳ Refresh.</figcaption></figure>
 <figure><img src="/static/help/img/bi-refresh-history.png" alt="The refresh history: one refresh, status ok, by Administrator, 2 answers"><figcaption>Refresh history.</figcaption></figure>
-<h3>PDF and table exports</h3>
+<h3>PDF, PowerPoint and table exports</h3>
 <ul>
 <li><b>⬇ Export → PDF</b> is made on the server with <i>your</i> figures. Every page shows the report title and its period at the top, and at the bottom when it was generated, for whom, when the data was refreshed, and the page number. Tables that run over a page repeat their headings; KPI cards, headings and short tables are never split from what follows. It ends with <b>Notes and caveats</b>: how the figures were made, which answers were left out and which columns changed.</li>
+<li><b>PowerPoint (.pptx)</b> is also made on the server with your figures, on your company's PowerPoint template when one is uploaded (otherwise the standard 16:9 design with your logo): a title slide, then for each section a slide with its KPI cards and statements, one slide per chart with the statements based on it beside it, the tables (over several slides when long), and a <b>Notes and caveats</b> slide. Statements keep their labels; reports in rupees use lakh and crore; illustrative data is said on the title slide and in every footer.</li>
 <li><b>Excel — every table</b> gives one sheet per question (with readable column headings) and an <i>About</i> sheet: report, version, period, who it was generated for and when. No SQL is included. <b>CSV</b> gives one question's table.</li>
 <li>Every export is recorded in the audit log. People the report is shared with get their own figures, filtered by their access.</li>
 </ul>
-<figure><img src="/static/help/img/bi-export-menu.png" alt="The Export menu: PDF made on the server, Excel with every table, and a CSV for each question"><figcaption>⬇ Export.</figcaption></figure>
+<figure><img src="/static/help/img/bi-export-menu.png" alt="The Export menu: PDF made on the server, PowerPoint, Excel with every table, and a CSV for each question"><figcaption>⬇ Export.</figcaption></figure>
+<h3>Scheduled emails</h3>
+<p>The report's owner can email it automatically with <b>🕒 Schedule</b>, exactly as for other reports: every day, weekday, week or month at a set time; to user groups, people and other email addresses; from a chosen email sender, with your own subject and message and the same placeholders. <b>▶ Run now</b> tries it straight away.</p>
+<ul>
+<li>Each run refreshes the report and keeps a dated PDF under <b>🗂 Saved copies</b> (the latest 30), and the run appears in the <b>Refresh history</b> marked as a scheduled run.</li>
+<li><b>Everyone who has an account receives the PDF made with their own access</b> — their data filters apply, exactly as when they open the report. Other addresses receive it as the owner sees it, so only add people who may see that.</li>
+<li>A person who can see none of the report's data (no access to its data models) is not sent an empty report: they are skipped, and the saved copy's notes say so.</li>
+</ul>
+<figure><img src="/static/help/img/bi-schedule.png" alt="The Schedule window of an AI report: run automatically every week on Monday at 08:00, one other address, the sender, the email subject and message with placeholders, and Run now"><figcaption>🕒 Schedule: the same window as for other reports.</figcaption></figure>
 <figure><img src="/static/help/img/bi-editor.png" alt="The report editor: report details, sections with their parts and controls on the left, the checked preview on the right"><figcaption>Editing: changes are previewed and checked by the server before they are saved as a new version.</figcaption></figure>
 <figure><img src="/static/help/img/bi-print-preview.png" alt="Print preview of a saved report: key figures, points for attention, KPI card, charts and a table with amounts in pounds"><figcaption>Print preview.</figcaption></figure>
 </section>

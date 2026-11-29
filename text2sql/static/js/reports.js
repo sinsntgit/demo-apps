@@ -217,99 +217,9 @@ async function openReport(root, id) {
   }
 
   // ---------------------------------------------------------------- schedule / share / snapshots
-  /** A searchable tick-list. items: [{key, label, sub}]; picked: Set of keys. */
-  function tickList(items, picked, onChange, empty) {
-    const box = h('div', { class: 'card flush ticklist' });
-    const find = h('input', { type: 'search', placeholder: 'Find…', class: items.length > 8 ? '' : 'hidden' });
-    const paint = () => { const q = find.value.toLowerCase(); const shown = items.filter(i => (i.label + ' ' + (i.sub || '')).toLowerCase().includes(q));
-      fill(box, shown.length ? shown.map(i => h('label', { class: 'item check' }, h('input', { type: 'checkbox', checked: picked.has(i.key), onchange: e => { e.target.checked ? picked.add(i.key) : picked.delete(i.key); onChange?.(); } }),
-        h('span', {}, i.label, i.sub ? h('span', { class: 'small dim' }, '  ' + i.sub) : null))) : h('div', { class: 'empty small' }, empty)); };
-    find.addEventListener('input', paint); paint();
-    return h('div', { class: 'stack', style: 'gap:6px' }, find, box);
-  }
-
-  async function schedule() {
-    const [people, tpl] = await Promise.all([api('GET', '/api/reports/people'), api('GET', '/api/reports/email-placeholders')]).catch(e => { fail(e); return []; });
-    if (!people) return;
-    const s = { ...def.schedule };
-    if (!s.tz || s.tz === 'UTC') s.tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-    const groups = new Set(s.group_ids || []), users = new Set(s.user_ids || []);
-    const enabled = check('Run this report automatically', s.enabled);
-    const when = h('div', { class: 'row wrap' });
-    const time = h('input', { type: 'time', value: s.time || '08:00', class: 'inline', oninput: e => { s.time = e.target.value; } });
-    const drawWhen = () => fill(when, select([['daily', 'Every day'], ['weekdays', 'Every weekday (Mon–Fri)'], ['weekly', 'Every week'], ['monthly', 'Every month']], s.frequency, v => { s.frequency = v; drawWhen(); }, { class: 'inline' }),
-      s.frequency === 'weekly' ? ['on', select(DAYS.map((d, i) => [i, d]), s.weekday, v => { s.weekday = Number(v); }, { class: 'inline' })] : null,
-      s.frequency === 'monthly' ? ['on day', h('input', { type: 'number', min: 1, max: 28, value: s.monthday || 1, class: 'inline', style: 'width:70px', oninput: e => { s.monthday = Number(e.target.value); } })] : null,
-      'at', time, h('span', { class: 'small dim' }, `(${s.tz} time)`));
-    drawWhen();
-    const rcpt = h('textarea', { placeholder: 'one address per line, or separated by commas', style: 'min-height:56px' }, (s.recipients || []).join('\n'));
-    const extra = () => rcpt.value.split(/[\n,;]/).map(x => x.trim()).filter(Boolean);
-    const total = h('b', {});
-    const count = () => { const ids = new Set(users); people.groups.filter(g => groups.has(g.id)).forEach(g => { ids.add('g' + g.id); });
-      const inGroups = people.groups.filter(g => groups.has(g.id)).reduce((n, g) => n + g.members, 0);
-      total.textContent = `${users.size} people + ${groups.size} group(s) (${inGroups} member${inGroups === 1 ? '' : 's'}) + ${extra().length} other address(es)`; };
-    rcpt.addEventListener('input', count);
-    const sender = select([['', 'Default sender'], ...people.senders.map(x => [x.id, x.label + (x.simulated ? ' — simulation' : '')])], s.sender_id || '', v => { s.sender_id = v ? Number(v) : null; });
-    const send = check('Also email it now to everyone selected above', false);
-    // the email itself: subject + message with {{placeholders}}
-    const subj = h('input', { type: 'text', value: s.email_subject || tpl.subject, maxlength: 300 });
-    const msg = h('textarea', { style: 'min-height:150px' }, s.email_body || tpl.body);
-    let target = msg;
-    [subj, msg].forEach(el => el.addEventListener('focus', () => { target = el; }));
-    const insert = name => { const t = `{{${name}}}`, a = target.selectionStart ?? target.value.length, b = target.selectionEnd ?? a;
-      target.value = target.value.slice(0, a) + t + target.value.slice(b); target.focus(); target.setSelectionRange(a + t.length, a + t.length); };
-    const chips = h('div', { class: 'chips' }, Object.entries(tpl.tokens).map(([k, d]) => h('button', { class: 'chip', type: 'button', title: d, onclick: () => insert(k) }, `{{${k}}}`)));
-    const preview = h('div', {});
-    const showPreview = () => busy(null, async () => {
-      const r = await api('POST', `/api/reports/${id}/email-preview`, { email_subject: subj.value, email_body: msg.value, sender_id: s.sender_id, frequency: s.frequency, tz: s.tz });
-      fill(preview, h('div', { class: 'card', style: 'padding:12px 14px;background:var(--surface)' },
-        h('div', { class: 'small dim' }, 'Preview — as you would receive it'), h('div', { style: 'margin:6px 0' }, h('b', {}, 'Subject: '), r.subject),
-        h('div', { style: 'white-space:pre-wrap' }, r.body),
-        r.unknown.length ? h('div', { class: 'banner warn small', style: 'margin-top:8px' }, 'Unknown placeholder(s): ' + r.unknown.map(x => `{{${x}}}`).join(', ')) : null));
-    });
-    const payload = () => ({ ...s, enabled: enabled.input.checked, recipients: extra(), group_ids: [...groups], user_ids: [...users],
-      email_subject: subj.value.trim() === tpl.subject ? '' : subj.value, email_body: msg.value.trim() === tpl.body.trim() ? '' : msg.value });
-    count();
-    modal('Schedule “' + def.title + '”', h('div', { class: 'stack' }, enabled, field('When', when),
-      h('h3', { style: 'margin-bottom:0' }, 'Email the PDF to'),
-      h('div', { class: 'grid2' },
-        h('div', {}, h('div', { class: 'small', style: 'font-weight:600;margin-bottom:4px' }, 'User groups'), tickList(people.groups.map(g => ({ key: g.id, label: g.name, sub: `${g.members} member${g.members === 1 ? '' : 's'}` })), groups, count, 'No groups yet. An administrator creates them under Admin → User groups.')),
-        h('div', {}, h('div', { class: 'small', style: 'font-weight:600;margin-bottom:4px' }, 'People'), tickList(people.users.map(u => ({ key: u.id, label: u.name + (u.me ? ' (you)' : ''), sub: u.email })), users, count, 'No users.'))),
-      field('Other email addresses', rcpt, 'people without an account'),
-      h('div', { class: 'small' }, 'Recipients: ', total),
-      field('Send from', sender),
-      h('h3', { style: 'margin-bottom:0' }, 'Email message'),
-      field('Subject', subj), field('Message', msg, 'the PDF is attached'),
-      h('div', {}, h('div', { class: 'small dim', style: 'margin-bottom:4px' }, 'Click a placeholder to insert it where the cursor is — each recipient gets their own email with the values filled in. Hover for what each one means.'), chips),
-      h('div', { class: 'row' }, h('button', { class: 'btn sm', type: 'button', onclick: showPreview }, '👁 Preview'),
-        h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { subj.value = tpl.subject; msg.value = tpl.body; fill(preview); } }, 'Reset to the standard message')), preview,
-      people.senders.length ? null : h('div', { class: 'banner warn' }, 'No email sender is set up yet, so scheduled runs will be saved in the app but not emailed. An administrator can add one under Admin → Email senders.'),
-      h('p', { class: 'small dim', style: 'margin:0' }, 'Each run refreshes the report and saves a dated PDF under “Saved copies” (the latest 30 are kept). Everyone who has an account receives the report with their own data access and data filters; other addresses receive it as you see it — only add people who are allowed to see that.'),
-      def.next_run_at ? h('p', { class: 'small', style: 'margin:0' }, 'Next run: ', h('b', {}, fmtTime(def.next_run_at))) : null,
-      h('hr', { class: 'rep-hr', style: 'margin:4px 0' }), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: e => busy(e.target, async () => {
-        await api('PUT', `/api/reports/${id}/schedule`, payload());
-        const r = await api('POST', `/api/reports/${id}/snapshots`, { send: send.input.checked });
-        toast(r.status === 'ok' ? ('Saved copy created' + (r.emailed_to.length ? ` and emailed to ${r.emailed_to.length} recipient(s)` : '') + (r.note ? ` — ${r.note}` : '')) : `Failed: ${r.note}`, r.status !== 'ok');
-      }) }, '▶ Run now'), send)), {
-      wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Close'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
-        const r = await api('PUT', `/api/reports/${id}/schedule`, payload());
-        def.schedule = r.schedule; def.next_run_at = r.next_run_at; def.scheduled = r.schedule.enabled;
-        close(); toast(r.schedule.enabled ? `Scheduled for ${r.recipient_count} recipient(s). Next run ${fmtTime(r.next_run_at)}.` : 'Schedule turned off.'); view(false);
-      }) }, 'Save schedule')] });
-  }
-
+  const schedule = () => scheduleReport(id, def, () => view(false));
   const share = () => shareReport(id, def);
-
-  async function snapshots() {
-    const list = await api('GET', `/api/reports/${id}/snapshots`).catch(fail);
-    if (!list) return;
-    modal('Saved copies of “' + def.title + '”', list.length ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl' },
-      h('thead', {}, h('tr', {}, ['Created', 'How', 'Emailed to', 'Notes', ''].map(t => h('th', {}, t)))),
-      h('tbody', {}, list.map(s => h('tr', {}, h('td', { class: 'nowrap' }, fmtTime(s.at)), h('td', {}, s.trigger === 'schedule' ? 'Schedule' : 'Run now'),
-        h('td', { class: 'small' }, s.emailed_to.join(', ') || '–'), h('td', { class: 'small' }, s.status === 'ok' ? s.note : h('span', { class: 'badge bad' }, s.note || 'failed')),
-        h('td', { class: 'right' }, s.status === 'ok' ? h('a', { class: 'btn sm', href: `/api/reports/${id}/snapshots/${s.id}/pdf` }, '⬇ PDF') : null))))))
-      : h('div', { class: 'empty' }, 'No saved copies yet. They are created by the schedule, or with “Run now” in the Schedule window.'), { wide: true });
-  }
+  const snapshots = () => savedCopies(id, def);
 
   if (editFirst && def.can_edit) edit(); else await view();
 }
@@ -336,4 +246,98 @@ export async function shareReport(id, def) {
         return scope === 'role' ? { scope, role: val, can_edit } : scope === 'group' ? { scope, group_id: Number(val), can_edit } : { scope, user_id: Number(val), can_edit }; });
       await api('PUT', `/api/reports/${id}/shares`, { shares }); def.shares = shares; close(); toast('Sharing updated');
     }) }, 'Save')] });
+}
+
+/** A searchable tick-list. items: [{key, label, sub}]; picked: Set of keys. */
+function tickList(items, picked, onChange, empty) {
+  const box = h('div', { class: 'card flush ticklist' });
+  const find = h('input', { type: 'search', placeholder: 'Find…', class: items.length > 8 ? '' : 'hidden' });
+  const paint = () => { const q = find.value.toLowerCase(); const shown = items.filter(i => (i.label + ' ' + (i.sub || '')).toLowerCase().includes(q));
+    fill(box, shown.length ? shown.map(i => h('label', { class: 'item check' }, h('input', { type: 'checkbox', checked: picked.has(i.key), onchange: e => { e.target.checked ? picked.add(i.key) : picked.delete(i.key); onChange?.(); } }),
+      h('span', {}, i.label, i.sub ? h('span', { class: 'small dim' }, '  ' + i.sub) : null))) : h('div', { class: 'empty small' }, empty)); };
+  find.addEventListener('input', paint); paint();
+  return h('div', { class: 'stack', style: 'gap:6px' }, find, box);
+}
+
+/** The Schedule window (owner): when, who, sender, message, Run now. Shared by designer and AI reports. */
+export async function scheduleReport(id, def, onSaved) {
+  const [people, tpl] = await Promise.all([api('GET', '/api/reports/people'), api('GET', '/api/reports/email-placeholders')]).catch(e => { fail(e); return []; });
+  if (!people) return;
+  const s = { ...def.schedule };
+  if (!s.tz || s.tz === 'UTC') s.tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const groups = new Set(s.group_ids || []), users = new Set(s.user_ids || []);
+  const enabled = check('Run this report automatically', s.enabled);
+  const when = h('div', { class: 'row wrap' });
+  const time = h('input', { type: 'time', value: s.time || '08:00', class: 'inline', oninput: e => { s.time = e.target.value; } });
+  const drawWhen = () => fill(when, select([['daily', 'Every day'], ['weekdays', 'Every weekday (Mon–Fri)'], ['weekly', 'Every week'], ['monthly', 'Every month']], s.frequency, v => { s.frequency = v; drawWhen(); }, { class: 'inline' }),
+    s.frequency === 'weekly' ? ['on', select(DAYS.map((d, i) => [i, d]), s.weekday, v => { s.weekday = Number(v); }, { class: 'inline' })] : null,
+    s.frequency === 'monthly' ? ['on day', h('input', { type: 'number', min: 1, max: 28, value: s.monthday || 1, class: 'inline', style: 'width:70px', oninput: e => { s.monthday = Number(e.target.value); } })] : null,
+    'at', time, h('span', { class: 'small dim' }, `(${s.tz} time)`));
+  drawWhen();
+  const rcpt = h('textarea', { placeholder: 'one address per line, or separated by commas', style: 'min-height:56px' }, (s.recipients || []).join('\n'));
+  const extra = () => rcpt.value.split(/[\n,;]/).map(x => x.trim()).filter(Boolean);
+  const total = h('b', {});
+  const count = () => { const ids = new Set(users); people.groups.filter(g => groups.has(g.id)).forEach(g => { ids.add('g' + g.id); });
+    const inGroups = people.groups.filter(g => groups.has(g.id)).reduce((n, g) => n + g.members, 0);
+    total.textContent = `${users.size} people + ${groups.size} group(s) (${inGroups} member${inGroups === 1 ? '' : 's'}) + ${extra().length} other address(es)`; };
+  rcpt.addEventListener('input', count);
+  const sender = select([['', 'Default sender'], ...people.senders.map(x => [x.id, x.label + (x.simulated ? ' — simulation' : '')])], s.sender_id || '', v => { s.sender_id = v ? Number(v) : null; });
+  const send = check('Also email it now to everyone selected above', false);
+  // the email itself: subject + message with {{placeholders}}
+  const subj = h('input', { type: 'text', value: s.email_subject || tpl.subject, maxlength: 300 });
+  const msg = h('textarea', { style: 'min-height:150px' }, s.email_body || tpl.body);
+  let target = msg;
+  [subj, msg].forEach(el => el.addEventListener('focus', () => { target = el; }));
+  const insert = name => { const t = `{{${name}}}`, a = target.selectionStart ?? target.value.length, b = target.selectionEnd ?? a;
+    target.value = target.value.slice(0, a) + t + target.value.slice(b); target.focus(); target.setSelectionRange(a + t.length, a + t.length); };
+  const chips = h('div', { class: 'chips' }, Object.entries(tpl.tokens).map(([k, d]) => h('button', { class: 'chip', type: 'button', title: d, onclick: () => insert(k) }, `{{${k}}}`)));
+  const preview = h('div', {});
+  const showPreview = () => busy(null, async () => {
+    const r = await api('POST', `/api/reports/${id}/email-preview`, { email_subject: subj.value, email_body: msg.value, sender_id: s.sender_id, frequency: s.frequency, tz: s.tz });
+    fill(preview, h('div', { class: 'card', style: 'padding:12px 14px;background:var(--surface)' },
+      h('div', { class: 'small dim' }, 'Preview — as you would receive it'), h('div', { style: 'margin:6px 0' }, h('b', {}, 'Subject: '), r.subject),
+      h('div', { style: 'white-space:pre-wrap' }, r.body),
+      r.unknown.length ? h('div', { class: 'banner warn small', style: 'margin-top:8px' }, 'Unknown placeholder(s): ' + r.unknown.map(x => `{{${x}}}`).join(', ')) : null));
+  });
+  const payload = () => ({ ...s, enabled: enabled.input.checked, recipients: extra(), group_ids: [...groups], user_ids: [...users],
+    email_subject: subj.value.trim() === tpl.subject ? '' : subj.value, email_body: msg.value.trim() === tpl.body.trim() ? '' : msg.value });
+  count();
+  modal('Schedule “' + def.title + '”', h('div', { class: 'stack' }, enabled, field('When', when),
+    h('h3', { style: 'margin-bottom:0' }, 'Email the PDF to'),
+    h('div', { class: 'grid2' },
+      h('div', {}, h('div', { class: 'small', style: 'font-weight:600;margin-bottom:4px' }, 'User groups'), tickList(people.groups.map(g => ({ key: g.id, label: g.name, sub: `${g.members} member${g.members === 1 ? '' : 's'}` })), groups, count, 'No groups yet. An administrator creates them under Admin → User groups.')),
+      h('div', {}, h('div', { class: 'small', style: 'font-weight:600;margin-bottom:4px' }, 'People'), tickList(people.users.map(u => ({ key: u.id, label: u.name + (u.me ? ' (you)' : ''), sub: u.email })), users, count, 'No users.'))),
+    field('Other email addresses', rcpt, 'people without an account'),
+    h('div', { class: 'small' }, 'Recipients: ', total),
+    field('Send from', sender),
+    h('h3', { style: 'margin-bottom:0' }, 'Email message'),
+    field('Subject', subj), field('Message', msg, 'the PDF is attached'),
+    h('div', {}, h('div', { class: 'small dim', style: 'margin-bottom:4px' }, 'Click a placeholder to insert it where the cursor is — each recipient gets their own email with the values filled in. Hover for what each one means.'), chips),
+    h('div', { class: 'row' }, h('button', { class: 'btn sm', type: 'button', onclick: showPreview }, '👁 Preview'),
+      h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { subj.value = tpl.subject; msg.value = tpl.body; fill(preview); } }, 'Reset to the standard message')), preview,
+    people.senders.length ? null : h('div', { class: 'banner warn' }, 'No email sender is set up yet, so scheduled runs will be saved in the app but not emailed. An administrator can add one under Admin → Email senders.'),
+    h('p', { class: 'small dim', style: 'margin:0' }, 'Each run refreshes the report and saves a dated PDF under “Saved copies” (the latest 30 are kept). Everyone who has an account receives the report with their own data access and data filters; other addresses receive it as you see it — only add people who are allowed to see that.'),
+    def.next_run_at ? h('p', { class: 'small', style: 'margin:0' }, 'Next run: ', h('b', {}, fmtTime(def.next_run_at))) : null,
+    h('hr', { class: 'rep-hr', style: 'margin:4px 0' }), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: e => busy(e.target, async () => {
+      await api('PUT', `/api/reports/${id}/schedule`, payload());
+      const r = await api('POST', `/api/reports/${id}/snapshots`, { send: send.input.checked });
+      toast(r.status === 'ok' ? ('Saved copy created' + (r.emailed_to.length ? ` and emailed to ${r.emailed_to.length} recipient(s)` : '') + (r.note ? ` — ${r.note}` : '')) : `Failed: ${r.note}`, r.status !== 'ok');
+    }) }, '▶ Run now'), send)), {
+    wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Close'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
+      const r = await api('PUT', `/api/reports/${id}/schedule`, payload());
+      def.schedule = r.schedule; def.next_run_at = r.next_run_at; def.scheduled = r.schedule.enabled;
+      close(); toast(r.schedule.enabled ? `Scheduled for ${r.recipient_count} recipient(s). Next run ${fmtTime(r.next_run_at)}.` : 'Schedule turned off.'); onSaved?.();
+    }) }, 'Save schedule')] });
+}
+
+/** Saved copies (dated PDFs made by the schedule or Run now): owner and admins. */
+export async function savedCopies(id, def) {
+  const list = await api('GET', `/api/reports/${id}/snapshots`).catch(fail);
+  if (!list) return;
+  modal('Saved copies of “' + def.title + '”', list.length ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl' },
+    h('thead', {}, h('tr', {}, ['Created', 'How', 'Emailed to', 'Notes', ''].map(t => h('th', {}, t)))),
+    h('tbody', {}, list.map(s => h('tr', {}, h('td', { class: 'nowrap' }, fmtTime(s.at)), h('td', {}, s.trigger === 'schedule' ? 'Schedule' : 'Run now'),
+      h('td', { class: 'small' }, s.emailed_to.join(', ') || '–'), h('td', { class: 'small' }, s.status === 'ok' ? s.note : h('span', { class: 'badge bad' }, s.note || 'failed')),
+      h('td', { class: 'right' }, s.status === 'ok' ? h('a', { class: 'btn sm', href: `/api/reports/${id}/snapshots/${s.id}/pdf` }, '⬇ PDF') : null))))))
+    : h('div', { class: 'empty' }, 'No saved copies yet. They are created by the schedule, or with “Run now” in the Schedule window.'), { wide: true });
 }

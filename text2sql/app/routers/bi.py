@@ -1,6 +1,7 @@
 """BI reporting layer API (step 1): describe answered questions (the result contract), and validate + compute a report
 specification against them. Only the person's own successful answers can be used; every answer is re-run with their own
 access (row filters, masking, data-model access) - as a report is - so a report never shows more than they may see."""
+import logging
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,6 +13,7 @@ from ..db import get_db, now
 from ..deps import audit, can_use, current_user, get_settings, sees_sql
 from ..models import Connection, QueryRun, User
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/bi", tags=["bi"])
 MAX_RESULTS = 12
 RID = re.compile(r"^r(\d{1,12})$")
@@ -481,6 +483,60 @@ def pdf(report_id: int, request: Request, user: User = Depends(current_user), db
     audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} v{r.version} pdf · {out['status']}")
     db.commit()
     return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{_file_name(r.title)}.pdf"'})
+
+
+@router.get("/reports/{report_id}/pptx")
+def pptx(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The report as a PowerPoint deck, built on the server from the viewer's own refreshed data (company template if set)."""
+    from fastapi.responses import Response
+    try:
+        from .. import bi_pptx
+    except ImportError:            # python-pptx not installed
+        return Response("PowerPoint export is not available yet: the python-pptx package is not installed on the server.\n\n"
+                        "On the server, run:  py -3.14 -m pip install -r requirements.txt\nthen restart AskData.",
+                        status_code=503, media_type="text/plain; charset=utf-8")
+    from ..models import Company
+    from .companies import logo_path, template_path
+    r = _report(db, user, report_id)
+    out = _payload(db, user, r)
+    if not out["spec"] or not out["spec"].get("sections"):
+        raise HTTPException(400, "There is nothing in this report that you can see, so no deck was made.")
+    company = db.get(Company, r.company_id) if r.company_id else None
+    tpl = template_path(db, r.company_id)
+    try:
+        data = bi_pptx.build(out, user.name or user.email, company.name if company else "", logo_path(db, r.company_id), str(tpl) if tpl else None)
+    except Exception as e:
+        log.exception("PowerPoint of report %s failed", r.id)
+        audit(db, request, user, "bi.report_export_failed", r.title, f"report #{r.id} pptx: {type(e).__name__}")
+        db.commit()
+        raise HTTPException(500, "The PowerPoint could not be made. Try again; if it keeps failing, tell your administrator.")
+    audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} v{r.version} pptx · {out['status']}")
+    db.commit()
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    headers={"Content-Disposition": f'attachment; filename="{_file_name(r.title)}.pptx"'})
+
+
+def report_pdf(db: Session, viewer: User, r: Report) -> tuple[bytes, list[str]]:
+    """The PDF of an AI report for one person, with their own access (scheduled runs and saved copies), and short notes on
+    what failed or changed. Each scheduled run is also kept in the refresh history."""
+    from .. import bi_pdf
+    from .companies import logo_path
+    out = _payload(db, viewer, r)
+    if not out["results"] or not out["spec"] or not out["spec"].get("sections"):
+        raise RuntimeError(f"{viewer.name or viewer.email} cannot see anything in this report (no access to its data models).")
+    notes = ([f"{len(out['problems'])} answer(s) could not be run."] if out["problems"] else []) + \
+            ([f"{len(out['changes'])} answer(s) changed at the source."] if out["changes"] else [])
+    return bi_pdf.build(out, viewer.name or viewer.email, logo_path(db, r.company_id)), notes
+
+
+def record_scheduled_refresh(db: Session, owner: User, r: Report):
+    """The owner's run of a schedule, kept in the refresh history like a manual refresh."""
+    out = _payload(db, owner, r)
+    db.add(ReportRefresh(report_id=r.id, by=owner.id, status=out["status"],
+                         details={"failed": [{"question": (r.sources or {}).get(p["result_id"], {}).get("question", p["result_id"]), "message": p["message"]}
+                                             for p in out["problems"]],
+                                  "changed": [{k: ch[k] for k in ("question", "gone", "new", "changed_type")} for ch in out["changes"]],
+                                  "answers": len(r.sources or {}), "trigger": "schedule"}))
 
 
 def _sheet_name(text: str, used: set) -> str:

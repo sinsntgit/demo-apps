@@ -68,6 +68,60 @@ def fmt_value(v, meta: dict | None = None, fmt: dict | None = None, currency: st
     return f"{prefix}{v:,.{0 if d is None else d}f}"
 
 
+def _meta(res: dict, name: str) -> dict:
+    return next((m for m in (res.get("contract") or {}).get("columns", []) if m["name"] == name), {})
+
+
+def kpi_text(c: dict, res: dict, value: dict) -> dict:
+    """A KPI card's texts (PDF and PowerPoint): label, value, change against the previous period, caution, blanks."""
+    v = value or {}
+    m = _meta(res, c["data"]["value_column"])
+    cur = m.get("currency") or (res.get("contract") or {}).get("reporting_context", {}).get("currency")
+    prev = v.get("previous") or {}
+    return {"label": c.get("title") or m.get("label") or c["data"]["value_column"],
+            "value": fmt_value(v.get("value"), m, c.get("format"), cur),
+            "change": (f"{'▲' if prev['change_pct'] >= 0 else '▼'} {abs(prev['change_pct'])}% vs {str(prev['period'])[:10]}"
+                       if prev.get("change_pct") is not None else ""),
+            "up": (prev.get("change_pct") or 0) >= 0,
+            "caution": ("⚠ " + v["caution"]) if v.get("caution") else "",
+            "blanks": f"{v['blanks']} blank value(s) left out" if v.get("blanks") else ""}
+
+
+def table_cells(c: dict, res: dict, value: dict) -> dict:
+    """A table part as text (PDF and PowerPoint): headings, right-aligned flags, formatted rows, a totals row and notes."""
+    d = c["data"]
+    names = [col["name"] for col in res["columns"]]
+    idx = [names.index(n) for n in d["columns"]]
+    rows = [[r[i] for i in idx] for r in res["rows"]]
+    if d.get("sort_column"):
+        si = d["columns"].index(d["sort_column"])
+        rows.sort(key=lambda r: (r[si] is None, r[si] if r[si] is not None else 0), reverse=d.get("sort") != "asc")
+    shown = rows[:d.get("max_rows") or 25]
+    cols = d["columns"][:9]
+    metas = [_meta(res, n) for n in cols]
+    cur = (res.get("contract") or {}).get("reporting_context", {}).get("currency")
+    numeric = [m.get("semantic_type") in ("currency", "quantity", "percentage", "number") for m in metas]
+    style = lambda m: "currency" if m.get("semantic_type") == "currency" else "percent" if m.get("semantic_type") == "percentage" else "plain"   # noqa: E731
+    out_rows = [["(blank)" if v is None else fmt_value(v, metas[i], {**c.get("format", {}), "number_style": c.get("format", {}).get("number_style") or style(metas[i])},
+                                                       metas[i].get("currency") or cur, full=True) if numeric[i] else str(v).replace(" 00:00:00", "")[:60]
+                 for i, v in enumerate(r[:len(cols)])] for r in shown]
+    totals = (value or {}).get("totals")
+    total = ["Total" if i == 0 else fmt_value(totals[n], metas[i], {"number_style": "currency" if metas[i].get("semantic_type") == "currency" else "plain"},
+                                              metas[i].get("currency") or cur, full=True) if n in totals else "" for i, n in enumerate(cols)] if totals else None
+    notes = ([f"First {len(shown)} of {len(rows)} rows shown."] if len(shown) < len(rows) else []) + \
+            ([f"First {len(cols)} of {len(d['columns'])} columns shown."] if len(d["columns"]) > len(cols) else [])
+    return {"headings": [(m.get("label") or n)[:30] for m, n in zip(metas, cols)], "numeric": numeric, "rows": out_rows, "total": total, "notes": notes}
+
+
+def source_text(res: dict) -> str:
+    k = res.get("contract")
+    if not k:
+        return ""
+    rc = k["reporting_context"]
+    return (f"Source: “{k['question']}” · {k['data_source']['source_name']}" + (f" · {rc['start']} – {rc['end']}" if rc.get("start") else "")
+            + (" · first rows only (row limit)" if k["truncated"] else ""))
+
+
 def chart_cfg(c: dict, res: dict) -> tuple[dict, list]:
     """Component -> (chart settings, rows), exactly as bireport.js maps it."""
     d, rows = c["data"], res["rows"]
@@ -196,11 +250,9 @@ def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
         return next((m for m in k["columns"] if m["name"] == name), {}) if k else {}
 
     def source_line(x, w, c):
-        k = contract(c)
-        if k:
-            rc = k["reporting_context"]
-            para(x, w, f"Source: “{k['question']}” · {k['data_source']['source_name']}" + (f" · {rc['start']} – {rc['end']}" if rc.get("start") else "")
-                 + (" · first rows only (row limit)" if k["truncated"] else ""), 7, "", 140, 1.5)
+        text = source_text(results.get((c.get("data") or {}).get("result_id"), {}))
+        if text:
+            para(x, w, text, 7, "", 140, 1.5)
 
     def kpi_height(c, w):
         """The card's height for its content (a caution can take several lines), so nothing spills out of the box."""
@@ -215,24 +267,20 @@ def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
         return max(26, h + 2)
 
     def kpi_box(c, x, w, h):
-        v = values.get(c["component_id"]) or {}
-        m = meta_of(c, c["data"]["value_column"])
-        cur = m.get("currency") or (contract(c) or {}).get("reporting_context", {}).get("currency")
+        k = kpi_text(c, results[c["data"]["result_id"]], values.get(c["component_id"]))
         pdf.set_draw_color(220)
         pdf.set_fill_color(250, 250, 248)
         pdf.rect(x, pdf.get_y(), w, h, style="DF")
         top = pdf.get_y()
         pdf.set_y(top + 3)
-        para(x + 3, w - 6, c.get("title") or m.get("label") or c["data"]["value_column"], 8.5, "", 90, 0.5)
-        para(x + 3, w - 6, fmt_value(v.get("value"), m, c.get("format"), cur), 15, "B", 20, 0.5)
-        prev = v.get("previous") or {}
-        if prev.get("change_pct") is not None:
-            para(x + 3, w - 6, f"{'▲' if prev['change_pct'] >= 0 else '▼'} {abs(prev['change_pct'])}% vs {str(prev['period'])[:10]}", 7.5, "B",
-                 30 if prev["change_pct"] >= 0 else 160, 0.5)
-        if v.get("caution"):
-            para(x + 3, w - 6, "⚠ " + v["caution"], 6.8, "", 130, 0.5)
-        if v.get("blanks"):
-            para(x + 3, w - 6, f"{v['blanks']} blank value(s) left out", 6.8, "", 130, 0.5)
+        para(x + 3, w - 6, k["label"], 8.5, "", 90, 0.5)
+        para(x + 3, w - 6, k["value"], 15, "B", 20, 0.5)
+        if k["change"]:
+            para(x + 3, w - 6, k["change"], 7.5, "B", 30 if k["up"] else 160, 0.5)
+        if k["caution"]:
+            para(x + 3, w - 6, k["caution"], 6.8, "", 130, 0.5)
+        if k["blanks"]:
+            para(x + 3, w - 6, k["blanks"], 6.8, "", 130, 0.5)
         pdf.set_y(top + h)
 
     def chart(c, x, w, narrow):
@@ -253,19 +301,8 @@ def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
         source_line(x, w, c)
 
     def table(c):
-        res = results[c["data"]["result_id"]]
-        d = c["data"]
-        names = [col["name"] for col in res["columns"]]
-        idx = [names.index(n) for n in d["columns"]]
-        rows = [[r[i] for i in idx] for r in res["rows"]]
-        if d.get("sort_column"):
-            si = d["columns"].index(d["sort_column"])
-            rows.sort(key=lambda r: (r[si] is None, r[si] if r[si] is not None else 0), reverse=d.get("sort") != "asc")
-        shown = rows[:d.get("max_rows") or 25]
-        metas = [meta_of(c, n) for n in d["columns"]]
-        cur = (contract(c) or {}).get("reporting_context", {}).get("currency")
-        numeric = [m.get("semantic_type") in ("currency", "quantity", "percentage", "number") for m in metas]
-        cols = d["columns"][:9]
+        t_ = table_cells(c, results[c["data"]["result_id"]], values.get(c["component_id"]))
+        shown, numeric, cols = t_["rows"], t_["numeric"], t_["headings"]
         room(min(14 + (len(shown) + 2) * 5.2, 110) if len(shown) <= 18 else 30)     # a short table is never split
         if c.get("title"):
             para(pdf.l_margin, W, c["title"], 11, "B", 25, 1)
@@ -275,20 +312,12 @@ def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
         with pdf.table(headings_style=FontFace(emphasis="BOLD", color=255, fill_color=(42, 120, 214)), line_height=5, width=W,
                        cell_fill_color=(246, 246, 244), cell_fill_mode="ROWS", align="LEFT", borders_layout="HORIZONTAL_LINES",
                        text_align=["RIGHT" if numeric[i] else "LEFT" for i in range(len(cols))], repeat_headings=1) as t:
-            t.row([(metas[i].get("label") or n)[:30] for i, n in enumerate(cols)])
+            t.row(cols)
             for r in shown:
-                t.row(["(blank)" if v is None else fmt_value(v, metas[i], {**c.get("format", {}), "number_style": c.get("format", {}).get("number_style") or
-                       ("currency" if metas[i].get("semantic_type") == "currency" else "percent" if metas[i].get("semantic_type") == "percentage" else "plain")},
-                       metas[i].get("currency") or cur, full=True) if numeric[i] else str(v).replace(" 00:00:00", "")[:60] for i, v in enumerate(r[:len(cols)])])
-            totals = (values.get(c["component_id"]) or {}).get("totals")
-            if totals:
-                t.row(["Total" if i == 0 else fmt_value(totals[n], metas[i], {"number_style": "currency" if metas[i].get("semantic_type") == "currency" else "plain"},
-                       metas[i].get("currency") or cur, full=True) if n in totals else "" for i, n in enumerate(cols)])
-        notes = []
-        if len(shown) < len(rows):
-            notes.append(f"First {len(shown)} of {len(rows)} rows shown.")
-        if len(d["columns"]) > len(cols):
-            notes.append(f"First {len(cols)} of {len(d['columns'])} columns shown.")
+                t.row(r)
+            if t_["total"]:
+                t.row(t_["total"])
+        notes = t_["notes"]
         pdf.ln(1)
         if notes:
             para(pdf.l_margin, W, " ".join(notes), 7, "", 130, 1)

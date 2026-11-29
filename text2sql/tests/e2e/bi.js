@@ -224,6 +224,34 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     if (!c.name.endsWith('.csv') || !c.bytes.toString('utf8').replace(/^\uFEFF/, '').match(/^[A-Z]/)) throw new Error('csv ' + c.name);
   });
 
+  await step('schedule an AI report, run now, saved copies, PowerPoint', async () => {
+    await call('POST', '/api/admin/senders', { label: 'Demo (simulation)', from_email: 'reports@example.com', mode: 'simulate' });
+    await page.goto(B + `#/reports/${reportId}`); await page.reload(); await page.waitForSelector('.bi-report .bi-kpi-value');
+    await page.click('.page-head button:has-text("Schedule")'); await page.waitForSelector('.modal h2:has-text("Schedule")');
+    const m = page.locator('.modal');
+    await m.locator('label.check', { hasText: 'Run this report automatically' }).locator('input').check();
+    await m.locator('textarea').first().fill('cfo@example.com');
+    await page.setViewportSize({ width: 1320, height: 1500 }); await page.waitForTimeout(300);
+    await m.screenshot({ path: `${OUT}/bi-schedule.png` });
+    await m.locator('button:has-text("Run now")').click();
+    await page.waitForSelector('.toast:has-text("Saved copy created")');
+    await page.click('.modal footer .primary'); await page.waitForSelector('.toast:has-text("Scheduled for 1 recipient")');
+    await page.setViewportSize({ width: 1320, height: 900 });
+    if (!(await page.locator('.page-head').innerText()).includes('Scheduled')) throw new Error('button not updated');
+    await page.click('.page-head button:has-text("Saved copies")'); await page.waitForSelector('.modal table.tbl');
+    const copies = await page.locator('.modal table.tbl tbody tr').count();
+    if (copies !== 1) throw new Error('saved copies ' + copies);
+    const [pdf] = await Promise.all([page.waitForEvent('download'), page.click('.modal a:has-text("PDF")')]);
+    if (fs.readFileSync(await pdf.path()).slice(0, 4).toString() !== '%PDF') throw new Error('saved copy not a PDF');
+    await page.click('.modal button[aria-label="Close"]');
+    await page.click('.page-head .menu > button'); await page.waitForTimeout(150);
+    await page.locator('.page-head .menu .pop').screenshot({ path: `${OUT}/bi-export-menu.png` });
+    const [deck] = await Promise.all([page.waitForEvent('download'), page.locator('.page-head .menu .pop button', { hasText: 'PowerPoint' }).click()]);
+    const bytes = fs.readFileSync(await deck.path());
+    if (!deck.suggestedFilename().endsWith('.pptx') || bytes.slice(0, 2).toString() !== 'PK') throw new Error('pptx ' + deck.suggestedFilename());
+    fs.writeFileSync(`${OUT}/bi-report.pptx`, bytes);
+  });
+
   await step('FMCG pilot: the six questions, the review template, rupees, illustrative', async () => {
     const fmcg = (await call('GET', '/api/connections')).find(c => c.name === 'Sample: FMCG distribution');
     if (!fmcg || fmcg.currency !== 'INR') throw new Error('FMCG sample missing or not INR');

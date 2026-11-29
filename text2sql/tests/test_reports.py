@@ -249,7 +249,7 @@ def test_senders_groups_schedule_and_email(people):
     snaps = north.get(f"/api/reports/{rid}/snapshots").json()
     assert len(snaps) == 1 and snaps[0]["status"] == "ok" and len(snaps[0]["emailed_to"]) == 4
     assert north.get(f"/api/reports/{rid}/snapshots/{snaps[0]['id']}/pdf").content[:5] == b"%PDF-"
-    log = a.get("/api/admin/email-log").json()
+    log = [x for x in a.get("/api/admin/email-log").json() if x["context"] != "report: Weekly AI review"]   # not other tests' emails
     assert [x["status"] for x in log].count("sent") == 6 and [x["status"] for x in log].count("simulated") == 1
     assert log[0]["context"] == "report: Regional pack"
 

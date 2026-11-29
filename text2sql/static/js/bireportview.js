@@ -3,7 +3,7 @@
 // again on Preview and on Save (every save is a new version), so the browser can never save something the checks would refuse.
 import { h, fill, api, busy, fail, toast, modal, field, select, fmtTime, confirmDialog } from './core.js';
 import { renderReport } from './bireport.js';
-import { shareReport } from './reports.js';
+import { shareReport, scheduleReport, savedCopies } from './reports.js';
 import { BI_TITLE } from './biassistant.js';
 
 const TYPE = { kpi: 'KPI card', line_chart: 'Line chart', bar_chart: 'Bar chart', stacked_bar_chart: 'Stacked bar chart', donut_chart: 'Donut chart',
@@ -47,6 +47,7 @@ export async function biReportView(root, id, def) {
     const exportMenu = h('div', { class: 'menu' });
     const pop = h('div', { class: 'pop hidden', style: 'min-width:290px' },
       h('button', { onclick: () => { toast('Preparing PDF…'); location.href = `/api/bi/reports/${id}/pdf`; } }, 'PDF (made on the server)'),
+      h('button', { onclick: () => { toast('Preparing PowerPoint…'); location.href = `/api/bi/reports/${id}/pptx`; } }, 'PowerPoint (.pptx)'),
       h('button', { onclick: () => { location.href = `/api/bi/reports/${id}/export.xlsx`; } }, 'Excel — every table (.xlsx)'),
       ...Object.entries(data.results).map(([rid, x]) => h('button', { onclick: () => { location.href = `/api/bi/reports/${id}/export.csv?result=${encodeURIComponent(rid)}`; } },
         `CSV — ${(x.contract?.question || rid).slice(0, 48)}`)));
@@ -64,6 +65,8 @@ export async function biReportView(root, id, def) {
       refresh, h('button', { class: 'btn', onclick: history_ }, '📜 Refresh history'), exportMenu, printBtn, printMode ? h('button', { class: 'btn', onclick: () => window.print() }, 'Print / save as PDF') : null,
       h('button', { class: 'btn', onclick: versions }, '🕘 Versions'),
       h('button', { class: 'btn', onclick: e => busy(e.target, async () => { const c = await api('POST', `/api/bi/reports/${id}/duplicate`); toast('Copy created'); location.hash = `#/reports/${c.id}`; }) }, '⧉ Duplicate'),
+      r.is_owner ? h('button', { class: 'btn', onclick: () => scheduleReport(id, def, view) }, def.scheduled ? '🕒 Scheduled' : '🕒 Schedule') : null,
+      r.is_owner ? h('button', { class: 'btn', onclick: () => savedCopies(id, def) }, '🗂 Saved copies') : null,
       r.is_owner ? h('button', { class: 'btn', onclick: () => shareReport(id, def) }, '👥 Share') : null,
       r.can_edit ? h('button', { class: 'btn primary', onclick: edit }, '✎ Edit') : null),
     h('div', { class: 'small dim', style: 'margin:-6px 0 10px' }, `✨ ${BI_TITLE} · version ${r.version} · saved ${fmtTime(r.updated_at)}${r.owner ? ' · owner ' + r.owner : ''}`),
