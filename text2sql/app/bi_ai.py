@@ -26,6 +26,7 @@ TEMPLATES = {
     "finance": "Profitability and finance: net sales, cost, gross profit and margin; margin by product/category/customer; receivables and collections; receivables ageing; credit exposure.",
     "inventory": "Inventory and supply chain: stock value and availability; warehouse stock; slow- and non-moving stock; inventory turnover; reorder and stock-out indicators; supplier performance.",
     "customer": "Customer performance: revenue and profitability per customer; purchase frequency and recency; growth or decline; outstanding balances; concentration.",
+    "sales_profit_receivables": "Sales, Profitability and Receivables Review: executive summary; sales KPI cards (net sales, gross profit, outstanding receivables); monthly sales trend; product-category sales; customer profitability; receivables ageing (buckets in their natural order); key observations and recommendations.",
     "executive": "Executive business review: headline KPIs; performance trends; key exceptions; business observations; areas for management attention.",
 }
 
@@ -268,6 +269,16 @@ def computed_narrative(spec: dict, contracts: dict, data: dict, values: dict) ->
             if rid:
                 uses.setdefault(rid, []).append(c["component_id"])
     facts = []
+    rupees = bool(uses) and all((contracts.get(rid) or {}).get("reporting_context", {}).get("currency") == "INR" for rid in uses)
+    token = summarize.INDIAN_UNITS.set(rupees)
+    try:
+        _facts(uses, contracts, data, facts)
+    finally:
+        summarize.INDIAN_UNITS.reset(token)
+    return _with_flags(spec, values, facts)
+
+
+def _facts(uses: dict, contracts: dict, data: dict, facts: list):
     for rid, comps in uses.items():
         d = data.get(rid)
         if not d:
@@ -277,6 +288,9 @@ def computed_narrative(spec: dict, contracts: dict, data: dict, values: dict) ->
             text = re.sub(r"\s+", " ", str(line)).strip()
             if text and not bi.UNSAFE.search(text):
                 facts.append({"text": text[:600], "kind": "fact", "evidence": comps, "source": "computed"})
+
+
+def _with_flags(spec: dict, values: dict, facts: list) -> dict:
     flags = []
     for s in spec.get("sections", []):
         for c in s["components"]:

@@ -33,6 +33,9 @@ export function chartPanels(run, cfg) {
 const label = v => v == null ? '(blank)' : String(v).replace(/ 00:00:00$/, '');
 
 /** Build a Chart.js config from rows + the user's chart settings. */
+/** Axis labels of a report in rupees (cfg.indian): 3.2 Cr, 45 L - the same as the server's PDF charts. */
+const lakhCrore = v => Math.abs(v) >= 1e7 ? `${(v / 1e7).toFixed(1)} Cr` : `${(v / 1e5).toFixed(0)} L`;
+
 export function chartConfig(run, cfg, mode) {
   const colors = PALETTE[mode], ink = INK[mode];
   const idx = Object.fromEntries(run.columns.map((c, i) => [c.name, i]));
@@ -54,7 +57,7 @@ export function chartConfig(run, cfg, mode) {
     rows.forEach(r => { const k = label(r[idx[x]]); sums.set(k, (sums.get(k) || 0) + (Number(val(r, ys[0])) || 0)); seen.set(k, (seen.get(k) || 0) + 1); });
     if (averaged(ys[0])) sums.forEach((v, k) => sums.set(k, v / seen.get(k)));
     grouped = sums.size < rows.length;
-    let pts = [...sums].sort((a, b) => b[1] - a[1]);
+    let pts = cfg.keepOrder ? [...sums] : [...sums].sort((a, b) => b[1] - a[1]);     // keepOrder: ranges such as ageing buckets
     if (pts.length > MAX_SERIES) {    // never invent a 9th colour: fold the tail into "Other"
       const rest = pts.slice(MAX_SERIES - 1).reduce((s, p) => s + p[1], 0);
       pts = [...pts.slice(0, MAX_SERIES - 1), ['Other', rest]];
@@ -103,7 +106,7 @@ export function chartConfig(run, cfg, mode) {
     title: { display: !!title, text: title, color: ink.text, font: { size: 11 } },
     grid: { color: numeric ? ink.grid : 'transparent' }, border: { color: ink.grid },
     ticks: { color: ink.text, maxRotation: 45, autoSkip: true, precision: numeric && ys.every(y => y === COUNT) ? 0 : undefined,
-      callback(v) { return numeric ? (Math.abs(v) >= 1e4 ? fmtCompact(v) : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })) : String(this.getLabelForValue(v)).slice(0, 22); } },
+      callback(v) { return numeric ? (cfg.indian && Math.abs(v) >= 1e5 ? lakhCrore(v) : Math.abs(v) >= 1e4 ? fmtCompact(v) : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })) : String(this.getLabelForValue(v)).slice(0, 22); } },
     stacked: type === 'stacked', beginAtZero: numeric && !isLine,
   });
   const horizontal = type === 'hbar';

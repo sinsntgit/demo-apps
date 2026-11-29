@@ -12,6 +12,7 @@ export function formatValue(v, meta = {}, fmt = {}, currency) {
   const style = fmt.number_style || (meta.semantic_type === 'currency' ? 'currency' : meta.semantic_type === 'percentage' ? 'percent' : 'compact');
   const d = fmt.decimals;
   if (style === 'percent') return `${v.toLocaleString(undefined, { maximumFractionDigits: d ?? 1 })}%`;
+  if (style === 'currency' && currency === 'INR') return inr(v, d, !fmt.full);
   if (style === 'currency' && currency) {
     try {
       const compact = !fmt.full && Math.abs(v) >= 1e5;
@@ -21,6 +22,14 @@ export function formatValue(v, meta = {}, fmt = {}, currency) {
   }
   if (style === 'plain' || fmt.full) return fmtNum(v, d);
   return Math.abs(v) >= 1e4 ? fmtCompact(v) : fmtNum(v, d);
+}
+
+/** Rupees the Indian way: ₹12,34,567.89 in full; ₹3.2 Cr / ₹45.6 L when compact (1 lakh = 1,00,000; 1 crore = 100 lakh). */
+export function inr(v, d, compact) {
+  const a = Math.abs(v);
+  if (compact && a >= 1e7) return `₹${(v / 1e7).toLocaleString('en-IN', { maximumFractionDigits: d ?? 2 })} Cr`;
+  if (compact && a >= 1e5) return `₹${(v / 1e5).toLocaleString('en-IN', { maximumFractionDigits: d ?? 1 })} L`;
+  return '₹' + v.toLocaleString('en-IN', { minimumFractionDigits: d ?? 2, maximumFractionDigits: d ?? 2 });
 }
 
 const periodText = p => p && p.start ? (p.start === p.end ? p.start : `${p.start} – ${p.end}`) : '';
@@ -73,7 +82,8 @@ export function renderReport(payload, opts = {}) {
       if (unique && d.sort !== 'none') rows = [...rows].sort((a, b) => (d.sort === 'desc' ? -1 : 1) * ((a[yi] ?? -Infinity) - (b[yi] ?? -Infinity)));
       if (unique && d.limit) rows = rows.slice(0, d.limit);
     } else if (c.type === 'stacked_bar_chart') cfg = { type: 'stacked', x: d.x_column, y: [d.value_column], series: d.split_column };
-    else cfg = { type: 'doughnut', x: d.category_column, y: [d.value_column], series: null };
+    else cfg = { type: 'doughnut', x: d.category_column, y: [d.value_column], series: null, keepOrder: !!metaOf(c, d.category_column).ranges };   // as bi_pdf.chart_cfg
+    if (r.contract?.reporting_context?.currency === 'INR') cfg.indian = true;
     const block = chartBlock({ ...r, rows }, cfg, { controls: false });
     blocks.push(block);
     const alt = c.alt_text || `${c.title || 'Chart'}: ${cfg.y.join(', ')} by ${cfg.x}${cfg.series ? ' and ' + cfg.series : ''}.`;
@@ -139,10 +149,15 @@ export function renderReport(payload, opts = {}) {
   }
 
   const k = Object.values(results)[0]?.contract;
+  const ctx = Object.values(results).map(r => r.contract?.reporting_context || {});
+  const starts = ctx.map(c => c.start).filter(Boolean).sort(), ends = ctx.map(c => c.end).filter(Boolean).sort();
+  const overall = periodText(spec.reporting_period) || (starts.length && ends.length ? periodText({ start: starts[0], end: ends[ends.length - 1] }) : '');   // as the PDF
   const el = h('div', { class: 'bi-report' },
     h('header', { class: 'bi-head' }, h('h1', {}, spec.title), spec.description ? h('p', { class: 'muted' }, spec.description) : null,
-      h('div', { class: 'small dim' }, [spec.audience ? `For ${spec.audience}` : null, periodText(spec.reporting_period) ? `Period ${periodText(spec.reporting_period)}` : null,
-        `Live data, refreshed ${fmtTime(payload.refreshed_at)}`].filter(Boolean).join(' · '))),
+      h('div', { class: 'small dim' }, [spec.audience ? `For ${spec.audience}` : null, overall ? `Period ${overall}` : null,
+        `Live data, refreshed ${fmtTime(payload.refreshed_at)}`].filter(Boolean).join(' · ')),
+      Object.values(results).some(r => r.contract?.data_source?.illustrative)
+        ? h('div', { class: 'banner warn small bi-illustrative' }, '🧪 Illustrative figures: they come from a bundled sample data model whose data is invented for demonstration.') : null),
     payload.warnings?.length && opts.showWarnings !== false ? h('details', { class: 'banner warn' }, h('summary', {}, `${payload.warnings.length} note${payload.warnings.length === 1 ? '' : 's'} on this report`),
       h('ul', {}, payload.warnings.map(w => h('li', {}, w)))) : null,
     (spec.sections || []).map(s => h('section', { class: 'bi-section' }, s.title ? h('h2', {}, s.title) : null,

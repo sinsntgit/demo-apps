@@ -11,6 +11,7 @@ The summary is written for the *shape* of the result:
   listing  no measures                  -> what is listed and how values are spread
   values   measures only                -> spread and relationship
 """
+import contextvars
 import re
 import statistics
 from collections import Counter, defaultdict
@@ -43,9 +44,16 @@ def enrich(columns: list[dict]) -> list[dict]:
 
 
 # ---- formatting ---------------------------------------------------------------------
+# "indian": large figures in lakh (L) and crore (Cr), as in reports in rupees. Set for one block of work with
+# INDIAN_UNITS.set(True) / .reset(token); the default keeps K / M / B.
+INDIAN_UNITS = contextvars.ContextVar("indian_units", default=False)
+
+
 def _fmt(v) -> str:
     if isinstance(v, bool) or v is None:
         return str(v)
+    if isinstance(v, (int, float)) and INDIAN_UNITS.get() and abs(v) >= 1e5:
+        return f"{v / 1e7:,.2f} Cr" if abs(v) >= 1e7 else f"{v / 1e5:,.1f} L"
     if isinstance(v, (int, float)):
         a = abs(v)
         if a >= 1e9:

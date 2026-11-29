@@ -7,6 +7,7 @@ records every request body so tests can prove no result data is ever sent to the
 """
 import asyncio
 import json
+import re
 import os
 import random
 
@@ -73,12 +74,15 @@ RULES = [
 
 
 def _sap_examples() -> dict:
-    """The SAP sample's verified questions, answered with their verified SQL (used by the demo video)."""
-    path = os.path.join(os.path.dirname(__file__), "..", "sample_data", "sap_training.json")
-    try:
-        return {e["question"].strip().lower(): e["sql"] for e in json.load(open(path))["examples"]}
-    except Exception:
-        return {}
+    """The SAP and FMCG samples' verified questions, answered with their verified SQL (demo video, BI pilot)."""
+    out = {}
+    for name in ("sap_training.json", "fmcg_training.json"):
+        path = os.path.join(os.path.dirname(__file__), "..", "sample_data", name)
+        try:
+            out.update({e["question"].strip().lower(): e["sql"] for e in json.load(open(path, encoding="utf-8"))["examples"]})
+        except Exception:
+            pass
+    return out
 
 
 SAP = _sap_examples()
@@ -167,7 +171,9 @@ def _bi(system: str, user: str) -> dict:
         cols = v["columns"]
         time = next((c["name"] for c in cols if c["semantic_type"] == "time"), None)
         cat = next((c for c in cols if c["semantic_type"] == "category"), None)
-        amt = next((c["name"] for c in cols if c["additive"] and c["semantic_type"] in ("currency", "quantity", "number")), None)
+        amts = [c["name"] for c in cols if c["additive"] and c["semantic_type"] in ("currency", "quantity", "number")]
+        words = set(re.findall(r"[a-z]+", v["question"].lower()))
+        amt = max(amts, key=lambda n: (len(words & set(n.lower().split("_"))), -amts.index(n)), default=None)   # the measure the question is about
         comps = []
         if amt and time:
             comps.append({"component_id": f"kpi_{n}", "type": "kpi", "title": f"{amt.replace('_', ' ').capitalize()} (latest)",

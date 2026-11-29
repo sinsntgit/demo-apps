@@ -1,0 +1,67 @@
+customer_id,customer_name,channel,region,city,payment_terms_days,credit_limit
+C2001,"City Fresh Mart, Lucknow",Modern Trade,North,Lucknow,45,19000000
+C2002,"Annapurna Fresh Mart, Jaipur",Modern Trade,North,Jaipur,45,10000000
+C2003,"Durga Daily Needs Stores, Pune",Modern Trade,West,Pune,45,9000000
+C2004,"Bharat Value Mart, Hyderabad",Modern Trade,South,Hyderabad,45,6000000
+C2005,"Ganga Hypermarket, Chandigarh",Modern Trade,North,Chandigarh,45,8000000
+C2006,"City Hypermarket, Patna",Modern Trade,East,Patna,45,8000000
+C2007,"Mahalaxmi Fresh Mart, Kolkata",Modern Trade,East,Kolkata,45,9500000
+C2008,"Krishna Fresh Mart, Delhi",Modern Trade,North,Delhi,45,13000000
+C2009,"Jai Hypermarket, Kolkata",Modern Trade,East,Kolkata,45,7000000
+C2010,"Annapurna SuperMart, Lucknow",Modern Trade,North,Lucknow,45,12500000
+C2011,"Om Traders, Indore",General Trade,West,Indore,21,2000000
+C2012,"Krishna General Stores, Kochi",General Trade,South,Kochi,21,2500000
+C2013,"Metro Kirana Store, Bengaluru",General Trade,South,Bengaluru,21,1000000
+C2014,"Green Leaf Departmental Store, Patna",General Trade,East,Patna,21,1000000
+C2015,"Sri Venkatesa Kirana Store, Chandigarh",General Trade,North,Chandigarh,21,2000000
+C2016,"Shree Kirana Store, Lucknow",General Trade,North,Lucknow,21,1000000
+C2017,"Bharat Departmental Store, Kochi",General Trade,South,Kochi,21,1000000
+C2018,"Ambika Departmental Store, Bengaluru",General Trade,South,Bengaluru,21,1500000
+C2019,"Sai Provision Store, Lucknow",General Trade,North,Lucknow,21,1000000
+C2020,"Krishna Kirana Store, Jaipur",General Trade,North,Jaipur,21,2000000
+C2021,"Annapurna Provision Store, Bengaluru",General Trade,South,Bengaluru,21,1000000
+C2022,"Jai Kirana Store, Chennai",General Trade,South,Chennai,21,1000000
+C2023,"City Traders, Indore",General Trade,West,Indore,21,1500000
+C2024,"Annapurna General Stores, Chandigarh",General Trade,North,Chandigarh,21,1500000
+C2025,"Lakshmi Departmental Store, Indore",General Trade,West,Indore,21,2000000
+C2026,"Lakshmi Kirana Store, Hyderabad",General Trade,South,Hyderabad,21,1000000
+C2027,"Om Departmental Store, Patna",General Trade,East,Patna,21,1000000
+C2028,"Navkar Kirana Store, Patna",General Trade,East,Patna,21,1500000
+C2029,"Kaveri Provision Store, Bhubaneswar",General Trade,East,Bhubaneswar,21,1000000
+C2030,"City Kirana Store, Ahmedabad",General Trade,West,Ahmedabad,21,1500000
+C2031,"Durga General Stores, Mumbai",General Trade,West,Mumbai,21,1500000
+C2032,"Annapurna Traders, Guwahati",General Trade,East,Guwahati,21,1000000
+C2033,"City Departmental Store, Ahmedabad",General Trade,West,Ahmedabad,21,1000000
+C2034,"Green Leaf General Stores, Pune",General Trade,West,Pune,21,1500000
+C2035,"Shree Provision Store, Hyderabad",General Trade,South,Hyderabad,21,1500000
+C2036,"Raj Provision Store, Kolkata",General Trade,East,Kolkata,21,1000000
+C2037,"Navkar Traders, Jaipur",General Trade,North,Jaipur,21,1500000
+C2038,"Lakshmi Traders, Indore",General Trade,West,Indore,21,1500000
+C2039,"Ganesh Traders, Delhi",General Trade,North,Delhi,21,1000000
+C2040,"Navkar Departmental Store, Guwahati",General Trade,East,Guwahati,21,1500000
+C2041,"Lakshmi Provision Store, Kolkata",General Trade,East,Kolkata,21,1000000
+C2042,"Royal Traders, Kochi",General Trade,South,Kochi,21,1500000
+C2043,"Royal Provision Store, Patna",General Trade,East,Patna,21,1500000
+C2044,"Vinayak Kirana Store, Pune",General Trade,West,Pune,21,2000000
+C2045,"Raj Traders, Chennai",General Trade,South,Chennai,21,2000000
+C2046,"Ambika General Stores, Jaipur",General Trade,North,Jaipur,21,1000000
+C2047,"Kaveri Distributors, Lucknow",Wholesale,North,Lucknow,30,2000000
+C2048,"Narmada Trading Co., Bengaluru",Wholesale,South,Bengaluru,30,3500000
+C2049,"Ambika Agencies, Jaipur",Wholesale,North,Jaipur,30,3000000
+C2050,"Raj Agencies, Indore",Wholesale,West,Indore,30,3500000
+C2051,"Raj Trading Co., Mumbai",Wholesale,West,Mumbai,30,2500000
+C2052,"Mahalaxmi Wholesale Traders, Bhubaneswar",Wholesale,East,Bhubaneswar,30,3500000
+C2053,"Mahalaxmi Distributors, Hyderabad",Wholesale,South,Hyderabad,30,2500000
+C2054,"Annapurna Trading Co., Bengaluru",Wholesale,South,Bengaluru,30,3000000
+C2055,"Vinayak Agencies, Lucknow",Wholesale,North,Lucknow,30,3500000
+C2056,"City Trading Co., Bhubaneswar",Wholesale,East,Bhubaneswar,30,2000000
+C2057,"Annapurna Wholesale Traders, Guwahati",Wholesale,East,Guwahati,30,3000000
+C2058,"Balaji Trading Co., Kochi",Wholesale,South,Kochi,30,2500000
+C2059,"Sri Venkatesa Distributors, Mumbai",Wholesale,West,Mumbai,30,4500000
+C2060,"Navkar Wholesale Traders, Indore",Wholesale,West,Indore,30,3000000
+C2061,"Metro BuyFresh Online, Patna",E-commerce,East,Patna,30,4000000
+C2062,"Bharat DoorCart, Delhi",E-commerce,North,Delhi,30,3500000
+C2063,"Annapurna BuyFresh Online, Kochi",E-commerce,South,Kochi,30,3500000
+C2064,"Navkar Quick Basket Online, Kolkata",E-commerce,East,Kolkata,30,4500000
+C2065,"Bharat Quick Basket Online, Guwahati",E-commerce,East,Guwahati,30,3500000
+C2066,"Narmada Quick Basket Online, Hyderabad",E-commerce,South,Hyderabad,30,2500000

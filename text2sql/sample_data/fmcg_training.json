@@ -1,0 +1,124 @@
+{
+ "name": "Sample: FMCG distribution",
+ "currency": "INR",
+ "description": "Illustrative, invented data: an FMCG distributor in India (customers, products, invoices, invoice lines, payments), April 2025 to October 2026, amounts in Indian rupees. Every figure is made up for demonstration.",
+ "folder": "fmcg",
+ "dictionary": [
+  {
+   "title": "Tables and fields",
+   "content": "customers: one row per trade customer. customer_id (key), customer_name, channel (Modern Trade, General Trade, Wholesale, E-commerce), region (North, South, East, West), city, payment_terms_days (days after the invoice date the invoice falls due), credit_limit (INR).\nproducts: one row per product (SKU). sku (key), product_name, category (Beverages, Snacks, Personal Care, Home Care, Dairy, Staples), brand, mrp (maximum retail price per unit, INR), selling_price (list price to the trade per unit before GST, INR), gst_rate (%), case_size (units per case).\ninvoices: one row per sales invoice. invoice_no (key), invoice_date, customer_id (-> customers), due_date, net_amount (net sales of the invoice before GST, INR), gst_amount (GST charged, INR), invoice_total (net_amount + gst_amount, what the customer owes, INR).\ninvoice_lines: one row per product on an invoice. invoice_no (-> invoices), line_no, sku (-> products), quantity (units), unit_price (INR before GST), gross_amount (quantity x unit_price), discount_amount (trade discount), net_amount (gross_amount - discount_amount = net sales), gst_amount, cogs_amount (cost of goods sold, INR).\npayments: one row per payment received. payment_id (key), invoice_no (-> invoices), payment_date, amount (INR, includes GST), method (NEFT, RTGS, Cheque, UPI). An invoice can be paid in parts."
+  }
+ ],
+ "documentation": [
+  {
+   "title": "Illustrative data",
+   "content": "This is a demonstration data model. Customers, products and every figure are invented and illustrative; they describe no real business."
+  },
+  {
+   "title": "Net sales",
+   "content": "Net sales = gross amount (quantity x unit price) minus trade discounts, before GST. Use invoice_lines.net_amount, or invoices.net_amount for totals by date or customer (they agree). GST is never part of sales."
+  },
+  {
+   "title": "Gross profit and gross margin",
+   "content": "Gross profit = net sales - cost of goods sold (invoice_lines.net_amount - invoice_lines.cogs_amount). Gross margin % = 100 x gross profit / net sales, always computed from the sums (never an average of line margins)."
+  },
+  {
+   "title": "As-of date",
+   "content": "The data runs to 31 October 2026. For receivables, ageing and overdue balances use DATE '2026-10-31' as today (the as-of date), not CURRENT_DATE."
+  },
+  {
+   "title": "Outstanding receivables",
+   "content": "Outstanding on an invoice = invoice_total (including GST) minus payments received for it up to the as-of date. Only invoices with more than 0.50 outstanding are open. Days overdue = days from due_date to the as-of date; zero or less means not yet due."
+  },
+  {
+   "title": "Ageing buckets",
+   "content": "Receivables ageing buckets by days overdue: Not yet due (0 or less), 1-30 days, 31-60 days, 61-90 days, Over 90 days. Show them in that order, not alphabetically."
+  },
+  {
+   "title": "Financial year",
+   "content": "The financial year runs from 1 April to 31 March (FY 2025-26 = April 2025 to March 2026). 'This financial year' means FY 2026-27, April to October 2026 in this data."
+  },
+  {
+   "title": "Declining margins",
+   "content": "A product's gross margin is declining when its margin in the last three months (August-October 2026) is at least 0.5 percentage points below the three months before (May-July 2026). Prices were raised about 3% on 1 April 2026, so compare periods after that date."
+  },
+  {
+   "title": "Channels",
+   "content": "Modern Trade = supermarket chains (45-day terms); General Trade = neighbourhood kirana and provision stores (21 days); Wholesale = wholesalers and sub-distributors (30 days); E-commerce = online grocers (30 days)."
+  },
+  {
+   "title": "Indian number units",
+   "content": "1 lakh = 100,000 and 1 crore = 10,000,000 rupees. People may ask in lakhs or crores; the data is in rupees."
+  }
+ ],
+ "examples": [
+  {
+   "question": "What is monthly net sales?",
+   "sql": "SELECT DATE_TRUNC('month', invoice_date) AS month, ROUND(SUM(net_amount), 2) AS net_sales\nFROM invoices\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is sales by product category?",
+   "sql": "SELECT p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, SUM(l.quantity) AS units\nFROM invoice_lines l\nJOIN products p ON p.sku = l.sku\nGROUP BY 1\nORDER BY net_sales DESC"
+  },
+  {
+   "question": "Which customers generate the highest gross profit?",
+   "sql": "SELECT c.customer_name, c.channel, c.region, ROUND(SUM(l.net_amount), 2) AS net_sales,\n       ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1, 2, 3\nORDER BY gross_profit DESC\nLIMIT 15"
+  },
+  {
+   "question": "Which products have declining gross margins?",
+   "sql": "WITH m AS (\n  SELECT p.product_name, p.category,\n         CASE WHEN i.invoice_date >= DATE '2026-08-01' THEN 'recent' ELSE 'prior' END AS period,\n         SUM(l.net_amount) AS net_sales, SUM(l.net_amount - l.cogs_amount) AS gross_profit\n  FROM invoice_lines l\n  JOIN invoices i ON i.invoice_no = l.invoice_no\n  JOIN products p ON p.sku = l.sku\n  WHERE i.invoice_date BETWEEN DATE '2026-05-01' AND DATE '2026-10-31'\n  GROUP BY 1, 2, 3\n), w AS (\n  SELECT product_name, category,\n         100 * SUM(CASE WHEN period = 'prior' THEN gross_profit END) / SUM(CASE WHEN period = 'prior' THEN net_sales END) AS margin_prior,\n         100 * SUM(CASE WHEN period = 'recent' THEN gross_profit END) / SUM(CASE WHEN period = 'recent' THEN net_sales END) AS margin_recent\n  FROM m GROUP BY 1, 2\n)\nSELECT product_name, category, ROUND(margin_prior, 1) AS margin_pct_may_jul, ROUND(margin_recent, 1) AS margin_pct_aug_oct,\n       ROUND(margin_recent - margin_prior, 1) AS change_in_points\nFROM w\nWHERE margin_recent - margin_prior <= -0.5\nORDER BY change_in_points"
+  },
+  {
+   "question": "What is outstanding receivables by ageing bucket?",
+   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT CASE WHEN days_overdue <= 0 THEN 'Not yet due' WHEN days_overdue <= 30 THEN '1-30 days' WHEN days_overdue <= 60 THEN '31-60 days'\n            WHEN days_overdue <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS ageing_bucket,\n       ROUND(SUM(outstanding), 2) AS outstanding, COUNT(*) AS invoices\nFROM open_items\nWHERE outstanding > 0.5\nGROUP BY 1\nORDER BY MIN(days_overdue)"
+  },
+  {
+   "question": "Which customers have overdue balances above 60 days?",
+   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.region, c.channel, c.credit_limit,\n       ROUND(SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END), 2) AS overdue_over_60_days,\n       ROUND(SUM(o.outstanding), 2) AS total_outstanding\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1, 2, 3, 4\nHAVING SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END) > 0\nORDER BY overdue_over_60_days DESC"
+  },
+  {
+   "question": "What is net sales by region?",
+   "sql": "SELECT c.region, ROUND(SUM(i.net_amount), 2) AS net_sales\nFROM invoices i\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1\nORDER BY net_sales DESC"
+  },
+  {
+   "question": "What is net sales and gross margin by channel?",
+   "sql": "SELECT c.channel, ROUND(SUM(l.net_amount), 2) AS net_sales, ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1\nORDER BY net_sales DESC"
+  },
+  {
+   "question": "What is gross margin by product category?",
+   "sql": "SELECT p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN products p ON p.sku = l.sku\nGROUP BY 1\nORDER BY gross_margin_pct DESC"
+  },
+  {
+   "question": "What is the monthly gross margin percentage?",
+   "sql": "SELECT DATE_TRUNC('month', i.invoice_date) AS month, ROUND(SUM(l.net_amount), 2) AS net_sales,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What are the top 10 products by net sales this financial year?",
+   "sql": "SELECT p.product_name, p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, SUM(l.quantity) AS units\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN products p ON p.sku = l.sku\nWHERE i.invoice_date BETWEEN DATE '2026-04-01' AND DATE '2026-10-31'\nGROUP BY 1, 2\nORDER BY net_sales DESC\nLIMIT 10"
+  },
+  {
+   "question": "How much was collected each month?",
+   "sql": "SELECT DATE_TRUNC('month', payment_date) AS month, ROUND(SUM(amount), 2) AS collected\nFROM payments\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "Which customers are over their credit limit?",
+   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.channel, c.credit_limit, ROUND(SUM(o.outstanding), 2) AS total_outstanding,\n       ROUND(SUM(o.outstanding) - c.credit_limit, 2) AS over_limit_by\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1, 2, 3\nHAVING SUM(o.outstanding) > c.credit_limit\nORDER BY over_limit_by DESC"
+  },
+  {
+   "question": "What is total outstanding receivables by region?",
+   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.region, ROUND(SUM(o.outstanding), 2) AS outstanding,\n       ROUND(SUM(CASE WHEN o.days_overdue > 0 THEN o.outstanding ELSE 0 END), 2) AS overdue\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1\nORDER BY outstanding DESC"
+  },
+  {
+   "question": "What is net sales by financial year?",
+   "sql": "SELECT CASE WHEN invoice_date >= DATE '2026-04-01' THEN 'FY 2026-27 (Apr-Oct)' ELSE 'FY 2025-26' END AS financial_year,\n       ROUND(SUM(net_amount), 2) AS net_sales, COUNT(*) AS invoices\nFROM invoices\nGROUP BY 1\nORDER BY 1"
+  }
+ ],
+ "pilot_questions": [
+  "What is monthly net sales?",
+  "What is sales by product category?",
+  "Which customers generate the highest gross profit?",
+  "Which products have declining gross margins?",
+  "What is outstanding receivables by ageing bucket?",
+  "Which customers have overdue balances above 60 days?"
+ ]
+}

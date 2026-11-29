@@ -224,6 +224,36 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     if (!c.name.endsWith('.csv') || !c.bytes.toString('utf8').replace(/^\uFEFF/, '').match(/^[A-Z]/)) throw new Error('csv ' + c.name);
   });
 
+  await step('FMCG pilot: the six questions, the review template, rupees, illustrative', async () => {
+    const fmcg = (await call('GET', '/api/connections')).find(c => c.name === 'Sample: FMCG distribution');
+    if (!fmcg || fmcg.currency !== 'INR') throw new Error('FMCG sample missing or not INR');
+    const qs = ['What is monthly net sales?', 'What is sales by product category?', 'Which customers generate the highest gross profit?',
+      'Which products have declining gross margins?', 'What is outstanding receivables by ageing bucket?', 'Which customers have overdue balances above 60 days?'];
+    for (const q of qs) { const r = await call('POST', '/api/chat/ask', { connection_id: fmcg.id, model_id: model.id, question: q }); if (r.run?.status !== 'success') throw new Error('ask ' + q); }
+    await page.goto(B + '#/history'); await page.reload(); await page.waitForSelector('table.tbl');
+    for (const q of qs) await page.locator('tr', { has: page.locator(`td.clip:text-is("${q}")`) }).first().locator('input[type=checkbox]').check();
+    await page.click('button:has-text("Generate report")'); await page.waitForSelector('.modal .bi-pick-row');
+    await page.locator('.modal label.field', { hasText: 'Template' }).locator('select').selectOption('sales_profit_receivables');
+    await page.locator('.modal label.field', { hasText: 'Audience' }).locator('select').selectOption('CFO');
+    await page.setViewportSize({ width: 1320, height: 1000 });
+    await page.locator('.modal').screenshot({ path: `${OUT}/bi-pilot-assistant.png` });
+    await page.click('.modal footer .primary'); await page.waitForSelector('.modal .bi-report', { timeout: 30000 });
+    const text = await page.locator('.modal .bi-report').innerText();
+    for (const want of ['Sales, Profitability and Receivables Review', 'Illustrative figures', ' Cr']) if (!text.includes(want)) throw new Error('missing ' + want);
+    await page.click('.modal footer button:has-text("Save report")'); await page.waitForSelector('.page-head button:has-text("Versions")');
+    await page.waitForTimeout(1500);
+    const ageing = page.locator('.bi-section', { has: page.locator('h2', { hasText: 'ageing bucket' }) }).first();
+    const rows = await ageing.locator('table.tbl tbody tr td:first-child').allTextContents();
+    if (rows.join('|') !== 'Not yet due|1-30 days|31-60 days|61-90 days|Over 90 days') throw new Error('bucket order ' + rows.join('|'));
+    if (!/₹[\d,]+\.\d{2}/.test(await ageing.locator('table.tbl').innerText()) || !(await ageing.innerText()).includes('₹16.08 Cr')) throw new Error('rupees');
+    await page.setViewportSize({ width: 1320, height: 2400 }); await page.waitForTimeout(800);
+    await page.screenshot({ path: `${OUT}/bi-pilot-report.png`, clip: { x: 0, y: 0, width: 1320, height: 1500 } });
+    await ageing.scrollIntoViewIfNeeded(); await ageing.screenshot({ path: `${OUT}/bi-pilot-ageing.png` });
+    await page.setViewportSize({ width: 1320, height: 900 });
+    const [dl] = await Promise.all([page.waitForEvent('download'), (async () => { await page.click('.page-head .menu > button'); await page.locator('.page-head .menu .pop button', { hasText: 'PDF' }).click(); })()]);
+    fs.writeFileSync(`${OUT}/bi-pilot.pdf`, fs.readFileSync(await dl.path()));
+  });
+
   await step('admin settings: the totals switch, off by default', async () => {
     await page.goto(B + '#/admin/settings'); await page.reload();
     const card = page.locator('.card', { has: page.locator('h2:text-is("AI based Business Intelligence Assistant")') });

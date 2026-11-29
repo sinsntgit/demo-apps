@@ -16,6 +16,30 @@ KIND = {"fact": "Fact", "interpretation": "Interpretation", "recommendation": "R
 SOURCE = {"computed": "from the data", "ai": "AI", "user": "edited"}
 
 
+def indian(n: float, decimals: int = 2) -> str:
+    """12345678.9 -> '1,23,45,678.90' (Indian grouping: thousands, then pairs of digits)."""
+    text = f"{abs(n):.{decimals}f}"
+    whole, _, frac = text.partition(".")
+    if len(whole) > 3:
+        head, tail = whole[:-3], whole[-3:]
+        pairs = []
+        while len(head) > 2:
+            pairs.insert(0, head[-2:])
+            head = head[:-2]
+        whole = ",".join(([head] if head else []) + pairs + [tail])
+    return ("-" if n < 0 and float(text) != 0 else "") + whole + ("." + frac if frac else "")
+
+
+def inr(v: float, d: int | None = None, compact: bool = True) -> str:
+    """Rupees the Indian way, as the browser's inr(): ₹12,34,567.89 in full; ₹3.21 Cr / ₹45.6 L when compact."""
+    a = abs(v)
+    if compact and a >= 1e7:
+        return "₹" + indian(v / 1e7, 2 if d is None else d).rstrip("0").rstrip(".") + " Cr"
+    if compact and a >= 1e5:
+        return "₹" + indian(v / 1e5, 1 if d is None else d).rstrip("0").rstrip(".") + " L"
+    return "₹" + indian(v, 2 if d is None else d)
+
+
 def fmt_value(v, meta: dict | None = None, fmt: dict | None = None, currency: str | None = None, full: bool = False) -> str:
     """The same rules as the browser's formatValue: currency, percent, compact or plain."""
     meta, fmt = meta or {}, fmt or {}
@@ -31,6 +55,8 @@ def fmt_value(v, meta: dict | None = None, fmt: dict | None = None, currency: st
         if d is None and "." in text:            # automatic: at most one decimal, no trailing zero (22.0 -> 22%)
             text = text.rstrip("0").rstrip(".")
         return text + "%"
+    if style == "currency" and currency == "INR":
+        return inr(v, d, compact=not full)
     prefix = SYMBOL.get(currency or "", (currency + " ") if currency else "") if style == "currency" and currency else ""
     a = abs(v)
     if not full and style in ("compact", "currency") and a >= 1e4:
@@ -58,10 +84,22 @@ def chart_cfg(c: dict, res: dict) -> tuple[dict, list]:
         return {"type": "hbar" if d.get("orientation") == "horizontal" else "bar", "x": d["x_column"], "y": [s["column"] for s in d["series"]]}, rows
     if c["type"] == "stacked_bar_chart":
         return {"type": "stacked", "x": d["x_column"], "y": [d["value_column"]], "series": d["split_column"]}, rows
-    return {"type": "doughnut", "x": d["category_column"], "y": [d["value_column"]]}, rows
+    cat = next((m for m in res.get("contract", {}).get("columns", []) if m["name"] == d["category_column"]), {})
+    return {"type": "doughnut", "x": d["category_column"], "y": [d["value_column"]], "keepOrder": bool(cat.get("ranges"))}, rows
 
 
 def build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
+    """The report as PDF bytes. Rupee reports use lakh and crore on chart axes too."""
+    from .summarize import INDIAN_UNITS
+    curs = {r["contract"]["reporting_context"].get("currency") for r in payload["results"].values()}
+    token = INDIAN_UNITS.set(curs == {"INR"})
+    try:
+        return _build(payload, viewer, logo)
+    finally:
+        INDIAN_UNITS.reset(token)
+
+
+def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
     import matplotlib
     from fpdf import FPDF
     from fpdf.enums import XPos, YPos
@@ -72,10 +110,12 @@ def build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
     generated = dt.datetime.now().strftime("%d %b %Y %H:%M")
     refreshed = payload.get("refreshed_at", "")[:16].replace("T", " ") + " UTC" if payload.get("refreshed_at") else generated
     rp = spec.get("reporting_period") or {}
-    periods = sorted({f"{r['contract']['reporting_context'].get('start')} – {r['contract']['reporting_context'].get('end')}"
-                      for r in results.values() if r["contract"]["reporting_context"].get("start")})
-    period = f"{rp['start']} – {rp['end']}" if rp.get("start") else ("; ".join(periods[:3]) if periods else "")
+    starts = [r["contract"]["reporting_context"].get("start") for r in results.values() if r["contract"]["reporting_context"].get("start")]
+    ends = [r["contract"]["reporting_context"].get("end") for r in results.values() if r["contract"]["reporting_context"].get("end")]
+    period = f"{rp['start']} – {rp['end']}" if rp.get("start") else (f"{min(starts)} – {max(ends)}" if starts and ends else "")
     title = spec.get("title") or "Report"
+    from .bi import ILLUSTRATIVE, illustrative
+    sample = illustrative(results)
 
     class PDF(FPDF):
         def header(self):
@@ -88,9 +128,14 @@ def build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
                 return
             self.set_font("dv", "", 7.5)
             self.set_text_color(120)
-            self.cell(0, 5, title[:90], new_x=XPos.LMARGIN, new_y=YPos.TOP)
-            if period:
-                self.cell(0, 5, "Period " + period, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            right = " · ".join(b for b in ("Illustrative data" if sample else "", "Period " + period if period else "") if b)
+            room_for_title = self.w - self.l_margin - self.r_margin - self.get_string_width(right) - 6
+            t = title
+            while t and self.get_string_width(t) > room_for_title:
+                t = t[:-2]
+            self.cell(room_for_title, 5, t if t == title else t.rstrip() + "…", new_x=XPos.LMARGIN, new_y=YPos.TOP)
+            if right:
+                self.cell(0, 5, right, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             else:
                 self.ln(5)
             self.set_draw_color(220)
@@ -136,7 +181,13 @@ def build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
     bits = [f"For {spec['audience']}" if spec.get("audience") else "", f"Period {period}" if period else "",
             f"Currency {spec['currency']}" if spec.get("currency") else "",
             f"Live data, refreshed {refreshed} with the access of {viewer}"]
-    para(pdf.l_margin, W, " · ".join(b for b in bits if b), 8.5, "", 120, 5)
+    para(pdf.l_margin, W, " · ".join(b for b in bits if b), 8.5, "", 120, 5 if not sample else 2)
+    if sample:
+        pdf.set_fill_color(253, 243, 220)
+        pdf.set_text_color(130, 80, 0)
+        pdf.set_font("dv", "B", 8.5)
+        pdf.multi_cell(W, 5.5, "  " + ILLUSTRATIVE, fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.ln(4)
 
     contract = lambda c: results.get((c.get("data") or {}).get("result_id"), {}).get("contract")      # noqa: E731
 
@@ -267,12 +318,6 @@ def build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
         comps = [c for c in s["components"] if c["type"] != "filter_bar"]
         if not comps:
             continue
-        first_h = est(comps[0], W * comps[0]["layout"]["column_span"] / 12)
-        room(12 + min(first_h, 90))                     # a section heading never ends a page on its own
-        if s.get("title"):
-            para(pdf.l_margin, W, s["title"], 14, "B", 20, 1.5)
-        if s.get("description"):
-            para(pdf.l_margin, W, s["description"], 9, "", 100, 2)
         row, used = [], 0
         rows = []
         for c in comps:
@@ -287,13 +332,23 @@ def build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
                 row, used = [], 0
         if row:
             rows.append(row)
+
+        def widths_of(row):
+            if len(row) == 1 and row[0]["layout"]["column_span"] >= 8:
+                return [W]                         # wide parts use the whole width; half-width ones keep theirs
+            return [(W + gap) * c["layout"]["column_span"] / 12 - gap for c in row]
+        first = rows[0]
+        first_h = 40 if first[0]["type"] == "table" else max(est(c, w) for c, w in zip(first, widths_of(first)))
+        room(14 + min(first_h, 150))                    # a section heading stays with its first row of parts
+        if s.get("title"):
+            para(pdf.l_margin, W, s["title"], 14, "B", 20, 1.5)
+        if s.get("description"):
+            para(pdf.l_margin, W, s["description"], 9, "", 100, 2)
         for row in rows:
             if row[0]["type"] == "table":
                 table(row[0])
                 continue
-            widths = [(W + gap) * c["layout"]["column_span"] / 12 - gap for c in row]
-            if len(row) == 1 and row[0]["layout"]["column_span"] >= 8:
-                widths = [W]                       # wide parts use the whole width; half-width ones keep theirs
+            widths = widths_of(row)
             h = max(est(c, w) for c, w in zip(row, widths))
             room(h)                                    # a row of KPI cards (or charts) stays on one page
             top, x, bottom = pdf.get_y(), pdf.l_margin, pdf.get_y()
@@ -322,6 +377,8 @@ def build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
     para(pdf.l_margin, W, "Notes and caveats", 12, "B", 25, 1.5)
     para(pdf.l_margin, W, f"Made with the AI based Business Intelligence Assistant. Every figure was computed by AskData from the data, re-run on {refreshed} with the access of {viewer}; the AI "
          "wrote no numbers. Statements are marked as computed from the data, written by the AI, or edited by a person.", 8.5, "", 70, 1.5)
+    if sample:
+        para(pdf.l_margin, W, "•  " + ILLUSTRATIVE, 8.5, "", 70, 1)
     for n in notes:
         para(pdf.l_margin, W, "•  " + n, 8.5, "", 70, 1)
     if not notes:

@@ -34,11 +34,13 @@ UNSAFE = re.compile(r"<\s*[a-z/!?]|javascript:|vbscript:|data:\w+/|https?://|www
 
 _CURRENCY_WORDS = re.compile(r"(amount|amt|sales|revenue|turnover|value|cost|cogs|price|profit|margin_amount|balance|spend|"
                              r"receivable|payable|outstanding|overdue|netwr|dmbtr|wrbtr|income|expense|budget|target_value|"
-                             r"invoice_total|gross|net\b|_net|net_)", re.I)
+                             r"invoice_total|gross|net\b|_net|net_|credit_limit|over_limit|collected|exposure)", re.I)
 _PERCENT_WORDS = re.compile(r"(pct|percent|percentage|share|margin(?!_amount)|rate|ratio|growth|yoy|mom|conversion)", re.I)
 _QUANTITY_WORDS = re.compile(r"(count|qty|quantity|units|orders|invoices|tickets|customers|items|lines|number_of|num_|n_)", re.I)
 _ID_WORDS = re.compile(r"(?:^|_)(id|code|no|nr|number|key|sku|kunnr|vbeln|matnr|belnr)$", re.I)
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+_CHANGE_WORDS = re.compile(r"(change|delta|diff|difference|variance|points|_pts\b|_vs_)", re.I)     # differences are never added up
+_RANGE = re.compile(r"(\d+\s*(-|–|to)\s*\d+|\b(over|above|under|below|more than|less than)\s+\d+|\d+\s*\+|not (yet )?due)", re.I)
 
 
 # ---- the result contract ------------------------------------------------------------------------------------------------
@@ -75,8 +77,13 @@ def column_meta(columns: list[dict], rows: list[list], currency: str = "") -> li
         data_type = {"number": "integer" if all(isinstance(v, int) for v in vals if v is not None) else "decimal",
                      "date": "date", "boolean": "boolean"}.get(typ, "string")
         meta = {"name": name, "label": _label(name), "data_type": data_type, "semantic_type": sem,
-                "additive": bool(c.get("additive")) if summarize.is_measure(c) and sem != "masked" else False,
+                "additive": bool(c.get("additive")) and not _CHANGE_WORDS.search(name) if summarize.is_measure(c) and sem != "masked" else False,
                 "nulls": nulls, "distinct": len({str(v) for v in vals if v is not None})}
+        if sem in ("currency", "quantity", "percentage", "number") and any(isinstance(v, (int, float)) and v < 0 for v in vals):
+            meta["negative"] = True
+        texts = [str(v) for v in vals if v is not None]
+        if sem == "category" and texts and sum(bool(_RANGE.search(t)) for t in texts) * 2 >= len(texts):
+            meta["ranges"] = True            # buckets such as 1-30 days / Over 90 days: they keep the answer's order
         if sem == "currency":
             meta["currency"] = currency
         out.append(meta)
@@ -130,14 +137,29 @@ def definitions(db, conn_ids: list[int], meta: list[dict], limit: int = 4) -> li
     return out
 
 
+ILLUSTRATIVE = "Illustrative figures: they come from a bundled sample data model whose data is invented for demonstration."
+
+
+def is_sample(conn) -> bool:
+    """A bundled sample data model (named "Sample: ..."): its figures are invented and must be labelled illustrative."""
+    return (conn.name or "").startswith("Sample:")
+
+
+def illustrative(results: dict) -> bool:
+    """Does any answer of a report come from a sample data model?"""
+    return any((r.get("contract") or r).get("data_source", {}).get("illustrative") for r in results.values())
+
+
 def contract(db, run, conn, columns: list[dict], rows: list[list], truncated: bool, with_sql: bool,
              filters_applied: int = 0) -> dict:
     """The standard description of one answered question (see the module docstring)."""
     from . import matching
     currency = conn.currency or ""
     member_ids = [conn.id]
+    sample = is_sample(conn)
     if conn.db_type == "combined":
         ms = [c for _, c in matching.members(db, conn)]
+        sample = sample or any(is_sample(c) for c in ms)
         member_ids = [c.id for c in ms] + [conn.id]
         codes = {c.currency or "" for c in ms}
         currency = currency or (codes.pop() if len(codes) == 1 else "")
@@ -145,7 +167,8 @@ def contract(db, run, conn, columns: list[dict], rows: list[list], truncated: bo
     sql = run.final_sql or ""
     out = {"query_id": f"q{run.id}", "result_id": f"r{run.id}", "run_id": run.id, "question": run.question,
            "execution_status": run.status, "executed_at": run.created_at.isoformat(timespec="seconds") + "Z",
-           "data_source": {"source_id": conn.id, "source_name": conn.name, "combined": conn.db_type == "combined"},
+           "data_source": {"source_id": conn.id, "source_name": conn.name, "combined": conn.db_type == "combined",
+                           "illustrative": sample},
            "reporting_context": {**{k: v for k, v in reporting_period(meta, columns, rows, sql if not run.plan else "", conn.db_type).items()},
                                  "currency": currency or None, "row_filters_applied": filters_applied},
            "columns": meta, "row_count": len(rows), "truncated": bool(truncated),
@@ -540,6 +563,9 @@ def _bar(data, res, where, r):
     if x["semantic_type"] == "time" and sort != "none":
         r.warn(where, "sort dropped: periods stay in time order.")
         sort = "none"
+    if x.get("ranges") and sort != "none":
+        r.warn(where, f"sort dropped: “{x['label']}” are ranges, kept in their natural order.")
+        sort = "none"
     if limit and res["truncated"]:
         r.warn(where, "the result was cut off at the row limit; a top-N may miss rows.")
     return {"x_column": x["name"], "series": series, "orientation": orient, "sort": sort, **({"limit": limit} if limit else {})}
@@ -571,6 +597,9 @@ def _donut(data, res, where, r):
         return None
     if not _numeric(v) or not v["additive"]:
         r.err(where, f"a donut shows shares of a total; “{v['name']}” cannot be added up - removed.")
+        return None
+    if v.get("negative"):
+        r.err(where, f"a donut shows shares of a total; “{v['name']}” has negative values - removed (use a bar chart).")
         return None
     if cat["distinct"] > MAX_DONUT:
         r.err(where, f"a donut is only clear with up to {MAX_DONUT} slices; “{cat['name']}” has {cat['distinct']} - removed (use a bar chart).")

@@ -139,9 +139,11 @@ def bootstrap():
 
 
 def add_samples(company_id: int):
-    """The bundled samples a company gets (each once - a deleted sample does not come back): SAP, CRM, and the
-    combined SAP + CRM model with its customer-number match confirmed."""
+    """The bundled samples a company gets (each once - a deleted sample does not come back): SAP, CRM, the
+    combined SAP + CRM model with its customer-number match confirmed, and the FMCG distribution sample (illustrative, INR)
+    for the AI based Business Intelligence Assistant's pilot report."""
     add_sample_model("sap_training.json", company_id)
+    add_sample_model("fmcg_training.json", company_id)
     add_sample_model("crm_training.json", company_id)
     add_combined_sample(company_id)
     add_combined_training(company_id)
@@ -244,7 +246,7 @@ def add_sample_model(spec_file: str, company_id: int):
             db.commit()
             return
         conn = Connection(name=spec["name"], db_type="files", description=spec["description"], config_enc=security.encrypt_json({}),
-                          company_id=company_id)
+                          company_id=company_id, currency=spec.get("currency"))
         db.add(conn)
         db.flush()
         dest = config.FILES_DIR / str(conn.id)

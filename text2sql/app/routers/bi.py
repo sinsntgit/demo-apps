@@ -124,7 +124,8 @@ def generate(body: GenerateIn, request: Request, user: User = Depends(current_us
         raise HTTPException(400, "None of the selected answers can be used: " + "; ".join(p["message"] for p in problems))
     totals = bool(cfg["bi_ai_sees_totals"])
     period = {k: v for k, v in (("start", body.period_start), ("end", body.period_end)) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v or "")}
-    opts = {"title": body.title.strip()[:200], "audience": body.audience.strip()[:80], "template": body.template, "period": period or None}
+    title = body.title.strip()[:200] or (bi_ai.TEMPLATES[body.template].split(":")[0] if body.template else "")
+    opts = {"title": title, "audience": body.audience.strip()[:80], "template": body.template, "period": period or None}
     try:
         out = bi_ai.generate(model, contracts, data, opts, totals)
     except llm.LLMError as e:
@@ -504,7 +505,8 @@ def export_xlsx(report_id: int, request: Request, user: User = Depends(current_u
     about = wb.active
     about.title = "About"
     for row in (("Report", r.title), ("Version", r.version), ("Refreshed (UTC)", out["refreshed_at"]), ("For", user.name or user.email),
-                ("Made with", "AI based Business Intelligence Assistant - figures computed from the data, re-run with your access")):
+                ("Made with", "AI based Business Intelligence Assistant - figures computed from the data, re-run with your access"),
+                *((("Note", bi.ILLUSTRATIVE),) if bi.illustrative(out["results"]) else ())):
         about.append(row)
     about.append([])
     about.append(["Sheet", "Question", "Data model", "Period", "Rows", "Row limit reached", "Data filters applied"])

@@ -1,0 +1,36 @@
+sku,product_name,category,brand,mrp,selling_price,gst_rate,case_size
+SKU1001,Sunvale Mango Drink 200 ml,Beverages,Sunvale,51.0,39.6,12,36
+SKU1002,Sunvale Mango Drink 600 ml,Beverages,Sunvale,24.0,17.39,12,24
+SKU1003,Sunvale Lemon Fizz 500 ml,Beverages,Sunvale,31.0,24.11,12,48
+SKU1004,Sunvale Orange Fizz 1.25 l,Beverages,Sunvale,43.0,31.08,12,36
+SKU1005,Sunvale Packaged Water 1 l,Beverages,Sunvale,116.0,91.33,12,24
+SKU1006,Sunvale Cold Coffee 180 ml,Beverages,Sunvale,44.0,30.98,12,24
+SKU1007,Crunchmate Salted Chips 52 g,Snacks,Crunchmate,69.0,52.0,12,36
+SKU1008,Crunchmate Masala Chips 90 g,Snacks,Crunchmate,57.0,42.15,12,12
+SKU1009,Crunchmate Bhujia 200 g,Snacks,Crunchmate,45.0,31.7,12,12
+SKU1010,Crunchmate Cream Biscuits 120 g,Snacks,Crunchmate,99.0,75.35,12,24
+SKU1011,Crunchmate Digestive Biscuits 250 g,Snacks,Crunchmate,75.0,54.0,12,12
+SKU1012,Crunchmate Peanut Mix 150 g,Snacks,Crunchmate,71.0,51.45,12,12
+SKU1013,Glowwell Neem Soap 4x100 g,Personal Care,Glowwell,195.0,148.95,18,36
+SKU1014,Glowwell Herbal Shampoo 340 ml,Personal Care,Glowwell,180.0,131.93,18,48
+SKU1015,Glowwell Toothpaste 150 g,Personal Care,Glowwell,177.0,131.68,18,48
+SKU1016,Glowwell Coconut Hair Oil 300 ml,Personal Care,Glowwell,535.0,405.82,18,36
+SKU1017,Glowwell Talc 200 g,Personal Care,Glowwell,82.0,57.69,18,12
+SKU1018,Glowwell Hand Wash 200 ml,Personal Care,Glowwell,525.0,367.6,18,12
+SKU1019,Sparkleen Detergent Powder 1 kg,Home Care,Sparkleen,165.0,119.44,18,48
+SKU1020,Sparkleen Detergent Liquid 1 l,Home Care,Sparkleen,516.0,376.15,18,24
+SKU1021,Sparkleen Dishwash Bar 3x150 g,Home Care,Sparkleen,384.0,292.15,18,24
+SKU1022,Sparkleen Floor Cleaner 975 ml,Home Care,Sparkleen,324.0,228.55,18,12
+SKU1023,Sparkleen Toilet Cleaner 500 ml,Home Care,Sparkleen,376.0,281.75,18,48
+SKU1024,Sparkleen Glass Cleaner 500 ml,Home Care,Sparkleen,85.0,66.81,18,24
+SKU1025,Dairyday Ghee 1 l,Dairy,Dairyday,604.0,440.74,5,48
+SKU1026,Dairyday Milk Powder 500 g,Dairy,Dairyday,215.0,155.09,5,48
+SKU1027,Dairyday Paneer 200 g,Dairy,Dairyday,472.0,359.12,5,36
+SKU1028,Dairyday Butter 100 g,Dairy,Dairyday,144.0,101.84,5,48
+SKU1029,Dairyday Curd 400 g,Dairy,Dairyday,442.0,323.72,5,48
+SKU1030,Annapoorna Fields Basmati Rice 5 kg,Staples,Annapoorna Fields,555.0,404.91,5,36
+SKU1031,Annapoorna Fields Atta 10 kg,Staples,Annapoorna Fields,550.0,403.94,5,36
+SKU1032,Annapoorna Fields Toor Dal 1 kg,Staples,Annapoorna Fields,68.0,52.91,5,12
+SKU1033,Annapoorna Fields Sunflower Oil 1 l,Staples,Annapoorna Fields,245.0,174.05,5,48
+SKU1034,Annapoorna Fields Iodised Salt 1 kg,Staples,Annapoorna Fields,52.0,39.06,5,24
+SKU1035,Annapoorna Fields Sugar 1 kg,Staples,Annapoorna Fields,190.0,147.04,5,24

@@ -283,7 +283,7 @@ def chart_panels(columns, rows, cfg) -> list[dict]:
         pts = [(r[idx[xm]], r[idx[ym]]) for r in rows if r[idx[xm]] is not None and r[idx[ym]] is not None]
         return [{"type": "scatter", "points": pts, "x_title": xm, "y_title": ym}]
     if kind in ("pie", "doughnut"):
-        pts = sorted(grouped(ys[0]).items(), key=lambda kv: -kv[1])
+        pts = list(grouped(ys[0]).items()) if cfg.get("keepOrder") else sorted(grouped(ys[0]).items(), key=lambda kv: -kv[1])   # as results.js
         if len(pts) > 8:
             pts = pts[:7] + [("Other", sum(v for _, v in pts[7:]))]
         return [{"type": kind, "labels": [p[0] for p in pts], "values": [max(p[1], 0) for p in pts], "title": name(ys[0])}]
@@ -314,6 +314,9 @@ def chart_panels(columns, rows, cfg) -> list[dict]:
 
 def _compact(v, _pos=None) -> str:
     a = abs(v)
+    from .summarize import INDIAN_UNITS
+    if INDIAN_UNITS.get() and a >= 1e5:                 # a report in rupees: lakh and crore, as bireport.js does
+        return f"{v / 1e7:.1f} Cr" if a >= 1e7 else f"{v / 1e5:.0f} L"
     if a >= 1e9:
         return f"{v / 1e9:.1f}B"
     if a >= 1e6:
