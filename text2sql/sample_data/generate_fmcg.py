@@ -143,6 +143,8 @@ def main():
                         payments.append({"payment_id": f"PAY{pay_no}", "invoice_no": inv, "payment_date": on.isoformat(),
                                          "amount": amount, "method": rnd.choice(["NEFT", "NEFT", "RTGS", "Cheque", "UPI"])})
 
+    cn, cnl, dn, receipts, wo = accounting_events(customers, invoices, lines, payments)
+
     # credit limits fit each customer's business: its recent monthly invoicing over its payment terms plus six weeks, rounded to 5 lakh
     billed = {}
     for inv in invoices:
@@ -156,7 +158,150 @@ def main():
     write("invoices.csv", invoices)
     write("invoice_lines.csv", lines)
     write("payments.csv", payments)
-    print(f"{len(customers)} customers, {len(products)} products, {len(invoices)} invoices, {len(lines)} lines, {len(payments)} payments")
+    write("receipts.csv", receipts)
+    write("credit_notes.csv", cn)
+    write("credit_note_lines.csv", cnl)
+    write("debit_notes.csv", dn)
+    write("write_offs.csv", wo)
+    print(f"{len(customers)} customers, {len(products)} products, {len(invoices)} invoices ({sum(i['status'] == 'Cancelled' for i in invoices)} cancelled), "
+          f"{len(lines)} lines, {len(receipts)} receipts ({sum(r['status'] == 'Bounced' for r in receipts)} bounced, "
+          f"{sum(1 for r in receipts if r['_unallocated'])} unallocated), {len(payments)} payment allocations, {len(cn)} credit notes, "
+          f"{len(dn)} debit notes, {len(wo)} write-offs")
+
+
+def accounting_events(customers, invoices, lines, payments):
+    """What a real distributor's books also hold, added on top of the invoices and payments with a random source of their own
+    (so the invoices and lines stay as they were):
+    - cancelled invoices (status Cancelled, never paid; their lines stay, as in an ERP);
+    - credit notes for returns (part quantities, cost reversed) and price adjustments, before the invoice is paid, and the
+      customer pays the invoice less the credit note;
+    - debit notes (freight recovery, late-payment interest), usually paid with the invoice;
+    - short payments written off later, and old disputed invoices written off as bad debt;
+    - receipts: one receipt can pay several invoices (Modern Trade and Wholesale pay weekly); payments.csv holds how each
+      receipt is allocated to invoices; some cheques bounce (most are replaced by a new receipt); some money arrives without
+      being allocated to an invoice yet (on account)."""
+    r2 = random.Random(77)
+    inv = {i["invoice_no"]: i for i in invoices}
+    cust = {c["customer_id"]: c for c in customers}
+    by_inv = {}
+    for p in payments:
+        by_inv.setdefault(p["invoice_no"], []).append(p)
+    lines_of = {}
+    for ln in lines:
+        lines_of.setdefault(ln["invoice_no"], []).append(ln)
+    for i in invoices:
+        i["status"] = "Issued"
+    issued = [i for i in invoices if date.fromisoformat(i["invoice_date"]) <= AS_OF - timedelta(days=10)]
+
+    # cancelled invoices: never paid
+    for i in r2.sample(issued, round(len(issued) * 0.006)):
+        i["status"] = "Cancelled"
+        for p in by_inv.pop(i["invoice_no"], []):
+            payments.remove(p)
+
+    def paid_after(no, d):
+        ps = sorted(by_inv.get(no, []), key=lambda p: p["payment_date"])
+        return ps and ps[0]["payment_date"] > d.isoformat() and ps[-1]
+
+    cn, cnl, dn, wo = [], [], [], []
+    cn_no, dn_no, wo_no = 700000, 800000, 600000
+    for i in [x for x in issued if x["status"] == "Issued"]:
+        d0 = date.fromisoformat(i["invoice_date"])
+        roll = r2.random()
+        if roll < 0.04:                                                  # a credit note, before the invoice is paid
+            d = d0 + timedelta(days=r2.randint(4, 20))
+            last = paid_after(i["invoice_no"], d)
+            if d > AS_OF or (by_inv.get(i["invoice_no"]) and not last):
+                continue
+            cn_no += 1
+            no, reason = f"CN{cn_no}", "Return" if r2.random() < 0.6 else "Price adjustment"
+            net = gst = 0.0
+            for k, ln in enumerate(r2.sample(lines_of[i["invoice_no"]], min(2, len(lines_of[i["invoice_no"]]))), 1):
+                if reason == "Return":
+                    share = r2.choice([0.1, 0.2, 0.25, 0.4])
+                    qty = max(1, round(ln["quantity"] * share))
+                    share = qty / ln["quantity"]
+                    row = {"quantity": qty, "net_amount": round(ln["net_amount"] * share, 2), "gst_amount": round(ln["gst_amount"] * share, 2),
+                           "cogs_amount": round(ln["cogs_amount"] * share, 2)}
+                else:
+                    share = r2.choice([0.02, 0.03, 0.05])
+                    row = {"quantity": 0, "net_amount": round(ln["net_amount"] * share, 2), "gst_amount": round(ln["gst_amount"] * share, 2), "cogs_amount": 0.0}
+                cnl.append({"credit_note_no": no, "line_no": k, "sku": ln["sku"], **row})
+                net += row["net_amount"]
+                gst += row["gst_amount"]
+            total = round(net + gst, 2)
+            cn.append({"credit_note_no": no, "credit_note_date": d.isoformat(), "customer_id": i["customer_id"], "invoice_no": i["invoice_no"],
+                       "reason": reason, "net_amount": round(net, 2), "gst_amount": round(gst, 2), "total_amount": total})
+            if last:                                                     # the customer pays the invoice less the credit note
+                last["amount"] = round(last["amount"] - total, 2)
+        elif roll < 0.048:                                               # a debit note
+            d = d0 + timedelta(days=r2.randint(10, 60))
+            if d > AS_OF:
+                continue
+            dn_no += 1
+            amount = round(r2.uniform(500, 15000), 2)
+            dn.append({"debit_note_no": f"DN{dn_no}", "debit_note_date": d.isoformat(), "customer_id": i["customer_id"], "invoice_no": i["invoice_no"],
+                       "reason": r2.choice(["Freight recovery", "Late payment interest"]), "amount": amount})
+            last = paid_after(i["invoice_no"], d)
+            if last and r2.random() < 0.7:
+                last["amount"] = round(last["amount"] + amount, 2)
+        elif roll < 0.078 and by_inv.get(i["invoice_no"]):              # a short payment, written off later
+            last = sorted(by_inv[i["invoice_no"]], key=lambda p: p["payment_date"])[-1]
+            short = round(r2.uniform(50, 1500), 2)
+            if last["amount"] > short:
+                last["amount"] = round(last["amount"] - short, 2)
+                d = date.fromisoformat(last["payment_date"]) + timedelta(days=r2.randint(30, 90))
+                if d <= AS_OF:
+                    wo_no += 1
+                    wo.append({"write_off_no": f"WO{wo_no}", "invoice_no": i["invoice_no"], "write_off_date": d.isoformat(), "amount": short,
+                               "reason": "Short payment"})
+        if not by_inv.get(i["invoice_no"]) and d0 + timedelta(days=365) <= AS_OF:   # disputed for a year: bad debt
+            wo_no += 1
+            wo.append({"write_off_no": f"WO{wo_no}", "invoice_no": i["invoice_no"], "write_off_date": (d0 + timedelta(days=365)).isoformat(),
+                       "amount": i["invoice_total"], "reason": "Bad debt"})
+
+    # receipts: weekly receipts for Modern Trade and Wholesale, one per payment otherwise; payments.csv = allocations
+    groups = {}
+    for p in payments:
+        c = cust[inv[p["invoice_no"]]["customer_id"]]
+        d = date.fromisoformat(p["payment_date"])
+        key = (c["customer_id"], d.isocalendar()[:2]) if c["channel"] in ("Modern Trade", "Wholesale") else (c["customer_id"], p["payment_id"])
+        groups.setdefault(key, []).append(p)
+    receipts, rc_no = [], 400000
+    for (cid, _), ps in sorted(groups.items(), key=lambda kv: min(p["payment_date"] for p in kv[1])):
+        rc_no += 1
+        d = max(p["payment_date"] for p in ps)
+        method = ps[0]["method"]
+        for p in ps:
+            p["payment_date"], p["method"], p["receipt_id"] = d, method, f"RC{rc_no}"
+        receipts.append({"receipt_id": f"RC{rc_no}", "customer_id": cid, "receipt_date": d, "amount": round(sum(p["amount"] for p in ps), 2),
+                         "method": method, "status": "Cleared", "bounced_date": "", "_unallocated": False})
+    # bounced cheques: the allocation stays in the books, but the money never arrived; most are replaced by a new receipt
+    pay_no = max(int(p["payment_id"][3:]) for p in payments)
+    for r in [x for x in receipts if x["method"] == "Cheque" and date.fromisoformat(x["receipt_date"]) <= AS_OF - timedelta(days=10)]:
+        if r2.random() >= 0.04:
+            continue
+        r["status"], r["bounced_date"] = "Bounced", (date.fromisoformat(r["receipt_date"]) + timedelta(days=5)).isoformat()
+        again = date.fromisoformat(r["bounced_date"]) + timedelta(days=r2.randint(10, 30))
+        if r2.random() < 0.7 and again <= AS_OF:
+            rc_no += 1
+            for p in [x for x in payments if x["receipt_id"] == r["receipt_id"]]:
+                pay_no += 1
+                payments.append({"payment_id": f"PAY{pay_no}", "invoice_no": p["invoice_no"], "payment_date": again.isoformat(), "amount": p["amount"],
+                                 "method": "NEFT", "receipt_id": f"RC{rc_no}"})
+            receipts.append({"receipt_id": f"RC{rc_no}", "customer_id": r["customer_id"], "receipt_date": again.isoformat(), "amount": r["amount"],
+                             "method": "NEFT", "status": "Cleared", "bounced_date": "", "_unallocated": False})
+    # money received on account, not yet allocated to an invoice
+    for _ in range(25):
+        rc_no += 1
+        c = r2.choice(customers)
+        receipts.append({"receipt_id": f"RC{rc_no}", "customer_id": c["customer_id"],
+                         "receipt_date": (date(2026, 7, 1) + timedelta(days=r2.randint(0, 120))).isoformat(),
+                         "amount": float(r2.randint(5, 50) * 10000), "method": r2.choice(["NEFT", "RTGS", "UPI"]), "status": "Cleared",
+                         "bounced_date": "", "_unallocated": True})
+    receipts.sort(key=lambda r: (r["receipt_date"], r["receipt_id"]))
+    payments.sort(key=lambda p: (p["payment_date"], p["payment_id"]))
+    return cn, cnl, dn, receipts, wo
 
 
 def write(name, rows):

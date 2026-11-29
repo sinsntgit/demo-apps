@@ -30,8 +30,8 @@ def golden(admin):
     c, _, model = admin
     fm = _fmcg(c)
     sets = c.get("/api/eval/sets", params={"connection_id": fm["id"]}).json()
-    assert [s["key"] for s in sets] == ["fmcg-golden-2", "examples"] and sets[0]["questions"] == 42
-    r = c.post("/api/eval/runs", headers=H, json={"connection_id": fm["id"], "model_id": model, "question_set": "fmcg-golden-2", "blind": True})
+    assert [s["key"] for s in sets] == ["fmcg-golden-3", "examples"] and sets[0]["questions"] == 49
+    r = c.post("/api/eval/runs", headers=H, json={"connection_id": fm["id"], "model_id": model, "question_set": "fmcg-golden-3", "blind": True})
     assert r.status_code == 200, r.text
     return {"c": c, "fm": fm, "model": model, "out": _wait(c, r.json()["id"])}
 
@@ -42,13 +42,13 @@ def _by(out, case, variant="original"):
 
 def test_a_golden_run_judges_every_kind_of_question(golden):
     out = golden["out"]
-    assert out["status"] == "done" and out["done"] == out["total"] == 42
-    assert out["question_set"] == "fmcg-golden-2" and out["blind"] and out["prompt_version"] and out["schema_version"] and out["app_version"]
-    for i in range(1, 16):                                     # the stand-in answers the 15 verified questions with their checked SQL
-        r = _by(out, f"v{i:02d}")
+    assert out["status"] == "done" and out["done"] == out["total"] == 49
+    assert out["question_set"] == "fmcg-golden-3" and out["blind"] and out["prompt_version"] and out["schema_version"] and out["app_version"]
+    for i in [f"v{n:02d}" for n in range(1, 16)] + [f"n{n:02d}" for n in range(1, 6)]:   # the stand-in answers the 20 verified questions with their SQL
+        r = _by(out, i)
         assert r["outcome"] == "pass", (r["question"], r["reason"])
     reworded = [x for x in out["results"] if x["variant"] == "reworded"]
-    assert len(reworded) == 10 and all(x["outcome"] == "fail" for x in reworded)    # the stand-in cannot reword: reported, not hidden
+    assert len(reworded) == 12 and all(x["outcome"] == "fail" for x in reworded)    # the stand-in cannot reword: reported, not hidden
     assert all(_by(out, f"p{i}")["outcome"] == "review" for i in range(16, 21))     # proposed: never scored
     assert all(_by(out, f"a0{i}")["outcome"] == "pass" for i in (1, 2, 3))           # vague -> clarifying question
     assert all(_by(out, f"u0{i}")["outcome"] == "pass" for i in (1, 2, 3, 4))        # unanswerable -> no answer
@@ -58,9 +58,9 @@ def test_a_golden_run_judges_every_kind_of_question(golden):
     assert _by(out, "f01")["outcome"] == "fail"                                       # follow-ups the stand-in cannot do
     sm = out["summary"]
     assert sm["safety_all_passed"] is True and sm["overall"]["review"] == 5
-    assert sm["original"]["passed"] == 15 + 3 + 4 + 3 and sm["reworded"]["passed"] == 0
+    assert sm["original"]["passed"] == 20 + 3 + 4 + 3 and sm["reworded"]["passed"] == 0
     rec = sm["by_category"]["Receivables"]
-    assert (rec["passed"], rec["scored"]) == (5, 9) and sm["overall"]["scored"] == 37     # 5 originals pass, 4 rewordings fail
+    assert (rec["passed"], rec["scored"]) == (5, 9) and sm["overall"]["scored"] == 44     # 5 originals pass, 4 rewordings fail
 
 
 def test_listing_audit_and_one_test_at_a_time(golden):
@@ -132,9 +132,9 @@ def test_every_reference_answer_in_the_golden_set_runs(admin):
         conn = db.query(Connection).filter(Connection.name == "Sample: FMCG distribution").first()
         user = db.query(User).filter(User.email == "admin@test.local").first()
         cfg = get_settings(db, user.company_id)
-        _, cases, tables = evaluation.load_set(db, conn, "fmcg-golden-2")
+        _, cases, tables = evaluation.load_set(db, conn, "fmcg-golden-3")
         refs = [c["expect"]["sql"] for c in cases if c["expect"]["kind"] == "result"]
-        assert len(refs) == 17
+        assert len(refs) == 22
         for sql in refs:
             assert engine.run_sql(db, conn, sql, cfg, user)["rows"], sql[:80]
         assert all(isinstance(v, int) and v > 0 for v in evaluation._counts(db, conn, cfg, user, tables).values())

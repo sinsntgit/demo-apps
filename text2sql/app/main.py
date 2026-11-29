@@ -144,6 +144,7 @@ def add_samples(company_id: int):
     for the AI based Business Intelligence Assistant's pilot report."""
     add_sample_model("sap_training.json", company_id)
     add_sample_model("fmcg_training.json", company_id)
+    upgrade_sample_data("fmcg_training.json", company_id)
     add_sample_graph("fmcg_training.json", company_id)
     add_sample_measures("fmcg_training.json", company_id)
     add_sample_model("crm_training.json", company_id)
@@ -179,6 +180,92 @@ def add_combined_training(company_id: int):
         db.add(Setting(key=flag, value={"v": True}))
         db.commit()
         log.info("Added training to the combined sample of company #%s", company_id)
+
+
+V1_FILES = {"fmcg_training.json": {"customers.csv", "products.csv", "invoices.csv", "invoice_lines.csv", "payments.csv"}}
+
+
+def upgrade_sample_data(spec_file: str, company_id: int):
+    """Once per company: bring an installed sample up to the file's `data_version` (FMCG version 2: credit and debit notes,
+    receipts and allocations, bounced cheques, money on account, write-offs, cancelled invoices).
+
+    Copies the new data files - only into a sample folder that still holds exactly the first version's files - and re-reads the
+    tables; then replaces training and measures only where they are unchanged: an example, note or dictionary whose text is
+    still the one the file says it `replaces`, and an approved measure whose fields are still the ones it replaces (it becomes a
+    new approved version). New examples and notes (`added_later`) are added unless one with the same question or title exists.
+    Anything a steward changed is left as it is and logged. Later starts do nothing."""
+    import json
+    from . import connectors, measures
+    from .db import now
+    from .models import BusinessMeasure, Setting
+    from .routers.training import norm_question
+    spec = json.loads((config.BASE_DIR / "sample_data" / spec_file).read_text(encoding="utf-8"))
+    version = spec.get("data_version", 1)
+    if version < 2:
+        return
+    flag = _sample_flag(f"data_v{version}:{spec_file}", company_id)
+    with SessionLocal() as db:
+        if db.get(Setting, flag):
+            return
+        conn = db.scalar(select(Connection).where(Connection.company_id == company_id, Connection.name == spec["name"], Connection.db_type == "files"))
+        if conn is None:
+            return                                         # not installed (yet), or deleted: add_sample_model handles a new install
+        folder = config.FILES_DIR / str(conn.id)
+        have = {p.name for p in folder.iterdir() if p.is_file()} if folder.is_dir() else set()
+        kept = []
+        if have == V1_FILES.get(spec_file):
+            for f in (config.BASE_DIR / "sample_data" / spec["folder"]).glob("*.csv"):
+                shutil.copy(f, folder / f.name)
+            conn.schema_json = connectors.introspect(conn, {})
+            conn.schema_synced_at = now()
+            conn.description = spec["description"]
+            pairs = {norm_question(t.question): t for t in db.scalars(select(TrainingItem).where(
+                TrainingItem.connection_id == conn.id, TrainingItem.kind == "sql_pair"))}
+            for e in spec["examples"]:
+                t = pairs.get(norm_question(e["question"]))
+                if e.get("replaces") and t is not None:
+                    if t.sql == e["replaces"]:
+                        t.sql, t.updated_at = e["sql"], now()
+                    else:
+                        kept.append(f"example “{e['question']}”")
+                elif e.get("added_later") and t is None:
+                    db.add(TrainingItem(connection_id=conn.id, kind="sql_pair", question=e["question"], sql=e["sql"]))
+            for kind, items, key in (("documentation", spec["documentation"], "title"), ("ddl", spec.get("dictionary", []), "title")):
+                rows = {t.title: t for t in db.scalars(select(TrainingItem).where(TrainingItem.connection_id == conn.id, TrainingItem.kind == kind))}
+                for d in items:
+                    t = rows.get(d[key])
+                    if d.get("replaces") and t is not None:
+                        if t.content == d["replaces"]:
+                            t.content, t.updated_at = d["content"], now()
+                        else:
+                            kept.append(f"note “{d['title']}”")
+                    elif d.get("added_later") and t is None:
+                        db.add(TrainingItem(connection_id=conn.id, kind=kind, title=d["title"], content=d["content"]))
+            for raw in spec.get("measures", []):
+                old = raw.get("replaces")
+                m = db.scalar(select(BusinessMeasure).where(BusinessMeasure.connection_id == conn.id, BusinessMeasure.key == raw["key"]))
+                if not old or m is None:
+                    continue
+                if m.status == "approved" and all(getattr(m, k) == v for k, v in old.items()):
+                    for k, v in measures.clean(raw).items():
+                        setattr(m, k, v)
+                    m.version += 1
+                    m.updated_at = now()
+                    measures.record(db, m, "saved", None, f"sample data version {version}")
+                    measures.approve(db, m, None, f"sample data version {version}")
+                else:
+                    kept.append(f"measure “{raw['key']}”")
+            log.info("Upgraded %s of company #%s to data version %s%s", spec["name"], company_id, version,
+                     ("; left as changed by a steward: " + ", ".join(kept)) if kept else "")
+        db.add(Setting(key=flag, value={"v": True}))
+        db.commit()
+    if have == V1_FILES.get(spec_file):
+        try:
+            from . import graph
+            with SessionLocal() as db:
+                graph.refresh(db, db.get(Connection, conn.id))
+        except Exception:
+            log.exception("graph rebuild after the sample upgrade failed")
 
 
 def add_sample_measures(spec_file: str, company_id: int):

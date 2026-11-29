@@ -38,16 +38,46 @@ def fmcg(admin):
     return {"c": client, "conn": conn, "model": model, "runs": runs}
 
 
+def _f(x):
+    return float(x) if x not in ("", None) else 0.0
+
+
+def _sales():
+    """Sales movements, worked out separately from the SQL: issued invoice lines, less credit-note lines on their own date."""
+    inv = {i["invoice_no"]: i for i in _csv("invoices")}
+    cn = {n["credit_note_no"]: n for n in _csv("credit_notes")}
+    out = [(inv[ln["invoice_no"]]["invoice_date"], inv[ln["invoice_no"]]["customer_id"], ln["sku"], _f(ln["net_amount"]), _f(ln["cogs_amount"]))
+           for ln in _csv("invoice_lines") if inv[ln["invoice_no"]]["status"] == "Issued"]
+    out += [(cn[c["credit_note_no"]]["credit_note_date"], cn[c["credit_note_no"]]["customer_id"], c["sku"], -_f(c["net_amount"]), -_f(c["cogs_amount"]))
+            for c in _csv("credit_note_lines")]
+    return out
+
+
 def _open_items():
-    paid = defaultdict(float)
+    """(customer, days overdue, outstanding) per issued invoice: total + debit notes - credit notes - payments from receipts that
+    did not bounce - write-offs, all up to the as-of date."""
+    upto = lambda d: d and date.fromisoformat(d) <= AS_OF        # noqa: E731
+    bounced = {r["receipt_id"] for r in _csv("receipts") if r["status"] == "Bounced" and upto(r["bounced_date"])}
+    less = defaultdict(float)
     for p in _csv("payments"):
-        if date.fromisoformat(p["payment_date"]) <= AS_OF:
-            paid[p["invoice_no"]] += float(p["amount"])
+        if upto(p["payment_date"]) and p["receipt_id"] not in bounced:
+            less[p["invoice_no"]] += _f(p["amount"])
+    for n in _csv("credit_notes"):
+        if upto(n["credit_note_date"]):
+            less[n["invoice_no"]] += _f(n["total_amount"])
+    for w in _csv("write_offs"):
+        if upto(w["write_off_date"]):
+            less[w["invoice_no"]] += _f(w["amount"])
+    for d in _csv("debit_notes"):
+        if upto(d["debit_note_date"]):
+            less[d["invoice_no"]] -= _f(d["amount"])
     out = []
     for i in _csv("invoices"):
-        left = float(i["invoice_total"]) - paid[i["invoice_no"]]
+        if i["status"] != "Issued":
+            continue
+        left = _f(i["invoice_total"]) - less[i["invoice_no"]]
         if left > 0.5:
-            out.append((i["customer_id"], (AS_OF - date.fromisoformat(i["due_date"])).days, left))
+            out.append((i["customer_id"], (AS_OF - date.fromisoformat(i["due_date"])).days, left, i["invoice_no"]))
     return out
 
 
@@ -58,7 +88,7 @@ def test_the_sample_is_installed_in_rupees_with_its_training(fmcg):
     kinds = defaultdict(int)
     for it in items:
         kinds[it["kind"]] += 1
-    assert kinds["sql_pair"] == len(SPEC["examples"]) == 15 and kinds["documentation"] == len(SPEC["documentation"]) and kinds["ddl"] == 1
+    assert kinds["sql_pair"] == len(SPEC["examples"]) == 20 and kinds["documentation"] == len(SPEC["documentation"]) and kinds["ddl"] == 1
 
 
 def test_every_verified_example_runs(fmcg):
@@ -71,23 +101,22 @@ def test_every_verified_example_runs(fmcg):
 def test_the_six_answers_match_a_separate_calculation(fmcg):
     runs = fmcg["runs"]
     q = SPEC["pilot_questions"]
-    invoices = _csv("invoices")
+    sales = _sales()
     monthly = runs[q[0]]
-    assert monthly["row_count"] == 19 and sum(r[1] for r in monthly["rows"]) == pytest.approx(sum(float(i["net_amount"]) for i in invoices), rel=1e-9)
+    assert monthly["row_count"] == 19 and sum(r[1] for r in monthly["rows"]) == pytest.approx(sum(x[3] for x in sales), rel=1e-9)
     cats = {r[0]: r[1] for r in runs[q[1]]["rows"]}
     sku_cat = {p["sku"]: p["category"] for p in _csv("products")}
-    lines = _csv("invoice_lines")
     by_cat = defaultdict(float)
-    for ln in lines:
-        by_cat[sku_cat[ln["sku"]]] += float(ln["net_amount"])
+    for _, _, sku, net, _ in sales:
+        by_cat[sku_cat[sku]] += net
     assert cats == pytest.approx(dict(by_cat), rel=1e-9)
-    assert sum(cats.values()) == pytest.approx(sum(float(i["net_amount"]) for i in invoices), rel=1e-6)   # lines agree with invoices
+    issued = sum(_f(i["net_amount"]) for i in _csv("invoices") if i["status"] == "Issued")
+    assert sum(cats.values()) == pytest.approx(issued - sum(_f(n["net_amount"]) for n in _csv("credit_notes")), rel=1e-6)   # lines agree with headers
     top = runs[q[2]]["rows"][0]
     cust = {x["customer_id"]: x["customer_name"] for x in _csv("customers")}
-    inv_cust = {i["invoice_no"]: i["customer_id"] for i in invoices}
     gp = defaultdict(float)
-    for ln in lines:
-        gp[cust[inv_cust[ln["invoice_no"]]]] += float(ln["net_amount"]) - float(ln["cogs_amount"])
+    for _, cid, _, net, cogs in sales:
+        gp[cust[cid]] += net - cogs
     best = max(gp, key=gp.get)
     assert top[0] == best and top[4] == pytest.approx(gp[best], abs=0.01)
     declining = [r[0] for r in runs[q[3]]["rows"]]
@@ -98,7 +127,7 @@ def test_the_six_answers_match_a_separate_calculation(fmcg):
     assert [r[0] for r in ageing] == ["Not yet due", "1-30 days", "31-60 days", "61-90 days", "Over 90 days"]   # natural order
     assert sum(r[1] for r in ageing) == pytest.approx(sum(x[2] for x in items), abs=1)
     over60 = defaultdict(float)
-    for cid, days, left in items:
+    for cid, days, left, _ in items:
         if days > 60:
             over60[cust[cid]] += left
     got = {r[0]: r[4] for r in runs[q[5]]["rows"]}

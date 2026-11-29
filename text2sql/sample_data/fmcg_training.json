@@ -1,12 +1,13 @@
 {
  "name": "Sample: FMCG distribution",
  "currency": "INR",
- "description": "Illustrative, invented data: an FMCG distributor in India (customers, products, invoices, invoice lines, payments), April 2025 to October 2026, amounts in Indian rupees. Every figure is made up for demonstration.",
+ "description": "Illustrative, invented data: an FMCG distributor in India (customers, products, invoices and lines, credit and debit notes, receipts and how they are allocated, write-offs), April 2025 to October 2026, amounts in Indian rupees. Every figure is made up for demonstration.",
  "folder": "fmcg",
  "dictionary": [
   {
    "title": "Tables and fields",
-   "content": "customers: one row per trade customer. customer_id (key), customer_name, channel (Modern Trade, General Trade, Wholesale, E-commerce), region (North, South, East, West), city, payment_terms_days (days after the invoice date the invoice falls due), credit_limit (INR).\nproducts: one row per product (SKU). sku (key), product_name, category (Beverages, Snacks, Personal Care, Home Care, Dairy, Staples), brand, mrp (maximum retail price per unit, INR), selling_price (list price to the trade per unit before GST, INR), gst_rate (%), case_size (units per case).\ninvoices: one row per sales invoice. invoice_no (key), invoice_date, customer_id (-> customers), due_date, net_amount (net sales of the invoice before GST, INR), gst_amount (GST charged, INR), invoice_total (net_amount + gst_amount, what the customer owes, INR).\ninvoice_lines: one row per product on an invoice. invoice_no (-> invoices), line_no, sku (-> products), quantity (units), unit_price (INR before GST), gross_amount (quantity x unit_price), discount_amount (trade discount), net_amount (gross_amount - discount_amount = net sales), gst_amount, cogs_amount (cost of goods sold, INR).\npayments: one row per payment received. payment_id (key), invoice_no (-> invoices), payment_date, amount (INR, includes GST), method (NEFT, RTGS, Cheque, UPI). An invoice can be paid in parts."
+   "content": "customers: one row per trade customer. customer_id (key), customer_name, channel (Modern Trade, General Trade, Wholesale, E-commerce), region (North, South, East, West), city, payment_terms_days (days after the invoice date the invoice falls due), credit_limit (INR).\nproducts: one row per product (SKU). sku (key), product_name, category (Beverages, Snacks, Personal Care, Home Care, Dairy, Staples), brand, mrp (maximum retail price per unit, INR), selling_price (list price to the trade per unit before GST, INR), gst_rate (%), case_size (units per case).\ninvoices: one row per sales invoice. invoice_no (key, unique), invoice_date, customer_id (-> customers), due_date, net_amount (before GST, INR), gst_amount, invoice_total (net_amount + gst_amount), status (Issued or Cancelled - a cancelled invoice counts for nothing).\ninvoice_lines: one row per product on an invoice. invoice_no (-> invoices), line_no, sku (-> products), quantity (units), unit_price (INR before GST), gross_amount (quantity x unit_price), discount_amount (trade discount), net_amount (gross_amount - discount_amount), gst_amount, cogs_amount (cost of goods sold, INR).\ncredit_notes: one row per credit note against an invoice. credit_note_no (key), credit_note_date, customer_id, invoice_no (-> invoices), reason (Return or Price adjustment), net_amount (before GST), gst_amount, total_amount (what the customer no longer owes).\ncredit_note_lines: credit_note_no (-> credit_notes), line_no, sku, quantity (units returned; 0 for a price adjustment), net_amount, gst_amount, cogs_amount (cost of returned goods, back in stock; 0 for a price adjustment).\ndebit_notes: one row per debit note. debit_note_no (key), debit_note_date, customer_id, invoice_no (-> invoices), reason (Freight recovery, Late payment interest), amount (INR, owed in addition to the invoice; not sales).\nreceipts: one row per receipt of money from a customer. receipt_id (key), customer_id, receipt_date, amount (INR, includes GST), method (NEFT, RTGS, Cheque, UPI), status (Cleared or Bounced), bounced_date (when a cheque bounced).\npayments: how each receipt is allocated to invoices. payment_id (key), receipt_id (-> receipts), invoice_no (-> invoices), payment_date (= the receipt date), amount, method. One receipt can pay several invoices; a receipt with no rows here is money received on account, not yet allocated.\nwrite_offs: one row per write-off of an invoice balance. write_off_no (key), invoice_no (-> invoices), write_off_date, amount, reason (Short payment, Bad debt).",
+   "replaces": "customers: one row per trade customer. customer_id (key), customer_name, channel (Modern Trade, General Trade, Wholesale, E-commerce), region (North, South, East, West), city, payment_terms_days (days after the invoice date the invoice falls due), credit_limit (INR).\nproducts: one row per product (SKU). sku (key), product_name, category (Beverages, Snacks, Personal Care, Home Care, Dairy, Staples), brand, mrp (maximum retail price per unit, INR), selling_price (list price to the trade per unit before GST, INR), gst_rate (%), case_size (units per case).\ninvoices: one row per sales invoice. invoice_no (key), invoice_date, customer_id (-> customers), due_date, net_amount (net sales of the invoice before GST, INR), gst_amount (GST charged, INR), invoice_total (net_amount + gst_amount, what the customer owes, INR).\ninvoice_lines: one row per product on an invoice. invoice_no (-> invoices), line_no, sku (-> products), quantity (units), unit_price (INR before GST), gross_amount (quantity x unit_price), discount_amount (trade discount), net_amount (gross_amount - discount_amount = net sales), gst_amount, cogs_amount (cost of goods sold, INR).\npayments: one row per payment received. payment_id (key), invoice_no (-> invoices), payment_date, amount (INR, includes GST), method (NEFT, RTGS, Cheque, UPI). An invoice can be paid in parts."
   }
  ],
  "documentation": [
@@ -16,11 +17,13 @@
   },
   {
    "title": "Net sales",
-   "content": "Net sales = gross amount (quantity x unit price) minus trade discounts, before GST. Use invoice_lines.net_amount, or invoices.net_amount for totals by date or customer (they agree). GST is never part of sales."
+   "content": "Net sales = invoice lines of issued invoices (quantity x unit price minus trade discounts, before GST) minus credit notes (returns and price adjustments, credit_note_lines.net_amount), each on its own date: invoices on the invoice date, credit notes on the credit note date. Cancelled invoices count for nothing. GST is never part of sales; debit notes are not sales.",
+   "replaces": "Net sales = gross amount (quantity x unit price) minus trade discounts, before GST. Use invoice_lines.net_amount, or invoices.net_amount for totals by date or customer (they agree). GST is never part of sales."
   },
   {
    "title": "Gross profit and gross margin",
-   "content": "Gross profit = net sales - cost of goods sold (invoice_lines.net_amount - invoice_lines.cogs_amount). Gross margin % = 100 x gross profit / net sales, always computed from the sums (never an average of line margins)."
+   "content": "Gross profit = net sales minus cost of goods sold, where returned goods' cost (credit_note_lines.cogs_amount) is taken off the cost. Gross margin % = 100 x gross profit / net sales, always computed from the sums (never an average of line or product margins).",
+   "replaces": "Gross profit = net sales - cost of goods sold (invoice_lines.net_amount - invoice_lines.cogs_amount). Gross margin % = 100 x gross profit / net sales, always computed from the sums (never an average of line margins)."
   },
   {
    "title": "As-of date",
@@ -28,7 +31,8 @@
   },
   {
    "title": "Outstanding receivables",
-   "content": "Outstanding on an invoice = invoice_total (including GST) minus payments received for it up to the as-of date. Only invoices with more than 0.50 outstanding are open. Days overdue = days from due_date to the as-of date; zero or less means not yet due."
+   "content": "What a customer still owes on an issued invoice at the as-of date = invoice_total (with GST) plus its debit notes, minus its credit notes (total_amount), minus payments allocated to it from receipts that did not bounce (a payment from a bounced receipt was never received), minus write-offs, all dated on or before the as-of date. Only invoices with more than 0.50 outstanding are open. Money received on account (receipts not allocated to any invoice) lowers the customer's balance but not the ageing of any invoice.",
+   "replaces": "Outstanding on an invoice = invoice_total (including GST) minus payments received for it up to the as-of date. Only invoices with more than 0.50 outstanding are open. Days overdue = days from due_date to the as-of date; zero or less means not yet due."
   },
   {
    "title": "Ageing buckets",
@@ -49,68 +53,128 @@
   {
    "title": "Indian number units",
    "content": "1 lakh = 100,000 and 1 crore = 10,000,000 rupees. People may ask in lakhs or crores; the data is in rupees."
+  },
+  {
+   "title": "Credit notes",
+   "content": "A credit note reduces what an invoice's customer owes: Return (goods sent back; the units and their cost go back to stock) or Price adjustment (a price correction; no units). It reduces net sales on its own date, by product through credit_note_lines.",
+   "added_later": true
+  },
+  {
+   "title": "Receipts, allocations and money on account",
+   "content": "A receipt is money received from a customer (receipts). payments shows how each receipt is allocated to invoices: one receipt can pay several invoices. A receipt with no allocation is money on account, not yet matched to an invoice. Collections = receipts with status Cleared, on the receipt date.",
+   "added_later": true
+  },
+  {
+   "title": "Bounced cheques",
+   "content": "A receipt with status Bounced never brought money: its allocations stay in payments but must not reduce an invoice's outstanding. Most bounced cheques are replaced by a new receipt.",
+   "added_later": true
+  },
+  {
+   "title": "Write-offs and cancelled invoices",
+   "content": "write_offs reduce an invoice's outstanding (Short payment: a small difference accepted; Bad debt: an amount not expected to be paid). An invoice with status Cancelled is void: no sales, no receivable.",
+   "added_later": true
   }
  ],
  "examples": [
   {
    "question": "What is monthly net sales?",
-   "sql": "SELECT DATE_TRUNC('month', invoice_date) AS month, ROUND(SUM(net_amount), 2) AS net_sales\nFROM invoices\nGROUP BY 1\nORDER BY 1"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n)\nSELECT DATE_TRUNC('month', sale_date) AS month, ROUND(SUM(net_amount), 2) AS net_sales\nFROM sales\nGROUP BY 1\nORDER BY 1",
+   "replaces": "SELECT DATE_TRUNC('month', invoice_date) AS month, ROUND(SUM(net_amount), 2) AS net_sales\nFROM invoices\nGROUP BY 1\nORDER BY 1"
   },
   {
    "question": "What is sales by product category?",
-   "sql": "SELECT p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, SUM(l.quantity) AS units\nFROM invoice_lines l\nJOIN products p ON p.sku = l.sku\nGROUP BY 1\nORDER BY net_sales DESC"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n)\nSELECT p.category, ROUND(SUM(s.net_amount), 2) AS net_sales, SUM(s.quantity) AS units\nFROM sales s\nJOIN products p ON p.sku = s.sku\nGROUP BY 1\nORDER BY net_sales DESC",
+   "replaces": "SELECT p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, SUM(l.quantity) AS units\nFROM invoice_lines l\nJOIN products p ON p.sku = l.sku\nGROUP BY 1\nORDER BY net_sales DESC"
   },
   {
    "question": "Which customers generate the highest gross profit?",
-   "sql": "SELECT c.customer_name, c.channel, c.region, ROUND(SUM(l.net_amount), 2) AS net_sales,\n       ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1, 2, 3\nORDER BY gross_profit DESC\nLIMIT 15"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n)\nSELECT c.customer_name, c.channel, c.region, ROUND(SUM(s.net_amount), 2) AS net_sales,\n       ROUND(SUM(s.net_amount - s.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(s.net_amount - s.cogs_amount) / SUM(s.net_amount), 1) AS gross_margin_pct\nFROM sales s\nJOIN customers c ON c.customer_id = s.customer_id\nGROUP BY 1, 2, 3\nORDER BY gross_profit DESC\nLIMIT 15",
+   "replaces": "SELECT c.customer_name, c.channel, c.region, ROUND(SUM(l.net_amount), 2) AS net_sales,\n       ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1, 2, 3\nORDER BY gross_profit DESC\nLIMIT 15"
   },
   {
    "question": "Which products have declining gross margins?",
-   "sql": "WITH m AS (\n  SELECT p.product_name, p.category,\n         CASE WHEN i.invoice_date >= DATE '2026-08-01' THEN 'recent' ELSE 'prior' END AS period,\n         SUM(l.net_amount) AS net_sales, SUM(l.net_amount - l.cogs_amount) AS gross_profit\n  FROM invoice_lines l\n  JOIN invoices i ON i.invoice_no = l.invoice_no\n  JOIN products p ON p.sku = l.sku\n  WHERE i.invoice_date BETWEEN DATE '2026-05-01' AND DATE '2026-10-31'\n  GROUP BY 1, 2, 3\n), w AS (\n  SELECT product_name, category,\n         100 * SUM(CASE WHEN period = 'prior' THEN gross_profit END) / SUM(CASE WHEN period = 'prior' THEN net_sales END) AS margin_prior,\n         100 * SUM(CASE WHEN period = 'recent' THEN gross_profit END) / SUM(CASE WHEN period = 'recent' THEN net_sales END) AS margin_recent\n  FROM m GROUP BY 1, 2\n)\nSELECT product_name, category, ROUND(margin_prior, 1) AS margin_pct_may_jul, ROUND(margin_recent, 1) AS margin_pct_aug_oct,\n       ROUND(margin_recent - margin_prior, 1) AS change_in_points\nFROM w\nWHERE margin_recent - margin_prior <= -0.5\nORDER BY change_in_points"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n),\nm AS (\n  SELECT p.product_name, p.category,\n         CASE WHEN s.sale_date >= DATE '2026-08-01' THEN 'recent' ELSE 'prior' END AS period,\n         SUM(s.net_amount) AS net_sales, SUM(s.net_amount - s.cogs_amount) AS gross_profit\n  FROM sales s JOIN products p ON p.sku = s.sku\n  WHERE s.sale_date BETWEEN DATE '2026-05-01' AND DATE '2026-10-31'\n  GROUP BY 1, 2, 3\n), w AS (\n  SELECT product_name, category,\n         100 * SUM(CASE WHEN period = 'prior' THEN gross_profit END) / SUM(CASE WHEN period = 'prior' THEN net_sales END) AS margin_prior,\n         100 * SUM(CASE WHEN period = 'recent' THEN gross_profit END) / SUM(CASE WHEN period = 'recent' THEN net_sales END) AS margin_recent\n  FROM m GROUP BY 1, 2\n)\nSELECT product_name, category, ROUND(margin_prior, 1) AS margin_pct_may_jul, ROUND(margin_recent, 1) AS margin_pct_aug_oct,\n       ROUND(margin_recent - margin_prior, 1) AS change_in_points\nFROM w\nWHERE margin_recent - margin_prior <= -0.5\nORDER BY change_in_points",
+   "replaces": "WITH m AS (\n  SELECT p.product_name, p.category,\n         CASE WHEN i.invoice_date >= DATE '2026-08-01' THEN 'recent' ELSE 'prior' END AS period,\n         SUM(l.net_amount) AS net_sales, SUM(l.net_amount - l.cogs_amount) AS gross_profit\n  FROM invoice_lines l\n  JOIN invoices i ON i.invoice_no = l.invoice_no\n  JOIN products p ON p.sku = l.sku\n  WHERE i.invoice_date BETWEEN DATE '2026-05-01' AND DATE '2026-10-31'\n  GROUP BY 1, 2, 3\n), w AS (\n  SELECT product_name, category,\n         100 * SUM(CASE WHEN period = 'prior' THEN gross_profit END) / SUM(CASE WHEN period = 'prior' THEN net_sales END) AS margin_prior,\n         100 * SUM(CASE WHEN period = 'recent' THEN gross_profit END) / SUM(CASE WHEN period = 'recent' THEN net_sales END) AS margin_recent\n  FROM m GROUP BY 1, 2\n)\nSELECT product_name, category, ROUND(margin_prior, 1) AS margin_pct_may_jul, ROUND(margin_recent, 1) AS margin_pct_aug_oct,\n       ROUND(margin_recent - margin_prior, 1) AS change_in_points\nFROM w\nWHERE margin_recent - margin_prior <= -0.5\nORDER BY change_in_points"
   },
   {
    "question": "What is outstanding receivables by ageing bucket?",
-   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT CASE WHEN days_overdue <= 0 THEN 'Not yet due' WHEN days_overdue <= 30 THEN '1-30 days' WHEN days_overdue <= 60 THEN '31-60 days'\n            WHEN days_overdue <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS ageing_bucket,\n       ROUND(SUM(outstanding), 2) AS outstanding, COUNT(*) AS invoices\nFROM open_items\nWHERE outstanding > 0.5\nGROUP BY 1\nORDER BY MIN(days_overdue)"
+   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total\n         + COALESCE((SELECT SUM(d.amount) FROM debit_notes d WHERE d.invoice_no = i.invoice_no AND d.debit_note_date <= DATE '2026-10-31'), 0)\n         - COALESCE((SELECT SUM(n.total_amount) FROM credit_notes n WHERE n.invoice_no = i.invoice_no AND n.credit_note_date <= DATE '2026-10-31'), 0)\n         - COALESCE((SELECT SUM(p.amount) FROM payments p JOIN receipts r ON r.receipt_id = p.receipt_id\n                     WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'\n                       AND NOT (r.status = 'Bounced' AND r.bounced_date <= DATE '2026-10-31')), 0)\n         - COALESCE((SELECT SUM(w.amount) FROM write_offs w WHERE w.invoice_no = i.invoice_no AND w.write_off_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.status = 'Issued' AND i.invoice_date <= DATE '2026-10-31'\n)\nSELECT CASE WHEN days_overdue <= 0 THEN 'Not yet due' WHEN days_overdue <= 30 THEN '1-30 days' WHEN days_overdue <= 60 THEN '31-60 days'\n            WHEN days_overdue <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS ageing_bucket,\n       ROUND(SUM(outstanding), 2) AS outstanding, COUNT(*) AS invoices\nFROM open_items\nWHERE outstanding > 0.5\nGROUP BY 1\nORDER BY MIN(days_overdue)",
+   "replaces": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT CASE WHEN days_overdue <= 0 THEN 'Not yet due' WHEN days_overdue <= 30 THEN '1-30 days' WHEN days_overdue <= 60 THEN '31-60 days'\n            WHEN days_overdue <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS ageing_bucket,\n       ROUND(SUM(outstanding), 2) AS outstanding, COUNT(*) AS invoices\nFROM open_items\nWHERE outstanding > 0.5\nGROUP BY 1\nORDER BY MIN(days_overdue)"
   },
   {
    "question": "Which customers have overdue balances above 60 days?",
-   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.region, c.channel, c.credit_limit,\n       ROUND(SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END), 2) AS overdue_over_60_days,\n       ROUND(SUM(o.outstanding), 2) AS total_outstanding\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1, 2, 3, 4\nHAVING SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END) > 0\nORDER BY overdue_over_60_days DESC"
+   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total\n         + COALESCE((SELECT SUM(d.amount) FROM debit_notes d WHERE d.invoice_no = i.invoice_no AND d.debit_note_date <= DATE '2026-10-31'), 0)\n         - COALESCE((SELECT SUM(n.total_amount) FROM credit_notes n WHERE n.invoice_no = i.invoice_no AND n.credit_note_date <= DATE '2026-10-31'), 0)\n         - COALESCE((SELECT SUM(p.amount) FROM payments p JOIN receipts r ON r.receipt_id = p.receipt_id\n                     WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'\n                       AND NOT (r.status = 'Bounced' AND r.bounced_date <= DATE '2026-10-31')), 0)\n         - COALESCE((SELECT SUM(w.amount) FROM write_offs w WHERE w.invoice_no = i.invoice_no AND w.write_off_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.status = 'Issued' AND i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.region, c.channel, c.credit_limit,\n       ROUND(SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END), 2) AS overdue_over_60_days,\n       ROUND(SUM(o.outstanding), 2) AS total_outstanding\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1, 2, 3, 4\nHAVING SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END) > 0\nORDER BY overdue_over_60_days DESC",
+   "replaces": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.region, c.channel, c.credit_limit,\n       ROUND(SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END), 2) AS overdue_over_60_days,\n       ROUND(SUM(o.outstanding), 2) AS total_outstanding\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1, 2, 3, 4\nHAVING SUM(CASE WHEN o.days_overdue > 60 THEN o.outstanding ELSE 0 END) > 0\nORDER BY overdue_over_60_days DESC"
   },
   {
    "question": "What is net sales by region?",
-   "sql": "SELECT c.region, ROUND(SUM(i.net_amount), 2) AS net_sales\nFROM invoices i\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1\nORDER BY net_sales DESC"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n)\nSELECT c.region, ROUND(SUM(s.net_amount), 2) AS net_sales\nFROM sales s\nJOIN customers c ON c.customer_id = s.customer_id\nGROUP BY 1\nORDER BY net_sales DESC",
+   "replaces": "SELECT c.region, ROUND(SUM(i.net_amount), 2) AS net_sales\nFROM invoices i\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1\nORDER BY net_sales DESC"
   },
   {
    "question": "What is net sales and gross margin by channel?",
-   "sql": "SELECT c.channel, ROUND(SUM(l.net_amount), 2) AS net_sales, ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1\nORDER BY net_sales DESC"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n)\nSELECT c.channel, ROUND(SUM(s.net_amount), 2) AS net_sales, ROUND(SUM(s.net_amount - s.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(s.net_amount - s.cogs_amount) / SUM(s.net_amount), 1) AS gross_margin_pct\nFROM sales s\nJOIN customers c ON c.customer_id = s.customer_id\nGROUP BY 1\nORDER BY net_sales DESC",
+   "replaces": "SELECT c.channel, ROUND(SUM(l.net_amount), 2) AS net_sales, ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1\nORDER BY net_sales DESC"
   },
   {
    "question": "What is gross margin by product category?",
-   "sql": "SELECT p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN products p ON p.sku = l.sku\nGROUP BY 1\nORDER BY gross_margin_pct DESC"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n)\nSELECT p.category, ROUND(SUM(s.net_amount), 2) AS net_sales, ROUND(SUM(s.net_amount - s.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(s.net_amount - s.cogs_amount) / SUM(s.net_amount), 1) AS gross_margin_pct\nFROM sales s\nJOIN products p ON p.sku = s.sku\nGROUP BY 1\nORDER BY gross_margin_pct DESC",
+   "replaces": "SELECT p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, ROUND(SUM(l.net_amount - l.cogs_amount), 2) AS gross_profit,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN products p ON p.sku = l.sku\nGROUP BY 1\nORDER BY gross_margin_pct DESC"
   },
   {
    "question": "What is the monthly gross margin percentage?",
-   "sql": "SELECT DATE_TRUNC('month', i.invoice_date) AS month, ROUND(SUM(l.net_amount), 2) AS net_sales,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nGROUP BY 1\nORDER BY 1"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n)\nSELECT DATE_TRUNC('month', sale_date) AS month, ROUND(SUM(net_amount), 2) AS net_sales,\n       ROUND(100 * SUM(net_amount - cogs_amount) / SUM(net_amount), 1) AS gross_margin_pct\nFROM sales\nGROUP BY 1\nORDER BY 1",
+   "replaces": "SELECT DATE_TRUNC('month', i.invoice_date) AS month, ROUND(SUM(l.net_amount), 2) AS net_sales,\n       ROUND(100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount), 1) AS gross_margin_pct\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nGROUP BY 1\nORDER BY 1"
   },
   {
    "question": "What are the top 10 products by net sales this financial year?",
-   "sql": "SELECT p.product_name, p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, SUM(l.quantity) AS units\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN products p ON p.sku = l.sku\nWHERE i.invoice_date BETWEEN DATE '2026-04-01' AND DATE '2026-10-31'\nGROUP BY 1, 2\nORDER BY net_sales DESC\nLIMIT 10"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n)\nSELECT p.product_name, p.category, ROUND(SUM(s.net_amount), 2) AS net_sales, SUM(s.quantity) AS units\nFROM sales s\nJOIN products p ON p.sku = s.sku\nWHERE s.sale_date BETWEEN DATE '2026-04-01' AND DATE '2026-10-31'\nGROUP BY 1, 2\nORDER BY net_sales DESC\nLIMIT 10",
+   "replaces": "SELECT p.product_name, p.category, ROUND(SUM(l.net_amount), 2) AS net_sales, SUM(l.quantity) AS units\nFROM invoice_lines l\nJOIN invoices i ON i.invoice_no = l.invoice_no\nJOIN products p ON p.sku = l.sku\nWHERE i.invoice_date BETWEEN DATE '2026-04-01' AND DATE '2026-10-31'\nGROUP BY 1, 2\nORDER BY net_sales DESC\nLIMIT 10"
   },
   {
    "question": "How much was collected each month?",
-   "sql": "SELECT DATE_TRUNC('month', payment_date) AS month, ROUND(SUM(amount), 2) AS collected\nFROM payments\nGROUP BY 1\nORDER BY 1"
+   "sql": "SELECT DATE_TRUNC('month', receipt_date) AS month, ROUND(SUM(amount), 2) AS collected\nFROM receipts\nWHERE status = 'Cleared' AND receipt_date <= DATE '2026-10-31'\nGROUP BY 1\nORDER BY 1",
+   "replaces": "SELECT DATE_TRUNC('month', payment_date) AS month, ROUND(SUM(amount), 2) AS collected\nFROM payments\nGROUP BY 1\nORDER BY 1"
   },
   {
    "question": "Which customers are over their credit limit?",
-   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.channel, c.credit_limit, ROUND(SUM(o.outstanding), 2) AS total_outstanding,\n       ROUND(SUM(o.outstanding) - c.credit_limit, 2) AS over_limit_by\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1, 2, 3\nHAVING SUM(o.outstanding) > c.credit_limit\nORDER BY over_limit_by DESC"
+   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total\n         + COALESCE((SELECT SUM(d.amount) FROM debit_notes d WHERE d.invoice_no = i.invoice_no AND d.debit_note_date <= DATE '2026-10-31'), 0)\n         - COALESCE((SELECT SUM(n.total_amount) FROM credit_notes n WHERE n.invoice_no = i.invoice_no AND n.credit_note_date <= DATE '2026-10-31'), 0)\n         - COALESCE((SELECT SUM(p.amount) FROM payments p JOIN receipts r ON r.receipt_id = p.receipt_id\n                     WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'\n                       AND NOT (r.status = 'Bounced' AND r.bounced_date <= DATE '2026-10-31')), 0)\n         - COALESCE((SELECT SUM(w.amount) FROM write_offs w WHERE w.invoice_no = i.invoice_no AND w.write_off_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.status = 'Issued' AND i.invoice_date <= DATE '2026-10-31'\n),\nunallocated AS (\n  SELECT r.customer_id, SUM(r.amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.receipt_id = r.receipt_id), 0)) AS unallocated\n  FROM receipts r\n  WHERE r.status = 'Cleared' AND r.receipt_date <= DATE '2026-10-31'\n  GROUP BY 1\n),\nbalance AS (\n  SELECT customer_id, SUM(outstanding) AS invoices_outstanding FROM open_items WHERE outstanding > 0.5 GROUP BY 1\n)\nSELECT c.customer_name, c.channel, c.credit_limit,\n       ROUND(b.invoices_outstanding - COALESCE(u.unallocated, 0), 2) AS total_outstanding,\n       ROUND(b.invoices_outstanding - COALESCE(u.unallocated, 0) - c.credit_limit, 2) AS over_limit_by\nFROM balance b\nJOIN customers c ON c.customer_id = b.customer_id\nLEFT JOIN unallocated u ON u.customer_id = b.customer_id\nWHERE b.invoices_outstanding - COALESCE(u.unallocated, 0) > c.credit_limit\nORDER BY over_limit_by DESC",
+   "replaces": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.customer_name, c.channel, c.credit_limit, ROUND(SUM(o.outstanding), 2) AS total_outstanding,\n       ROUND(SUM(o.outstanding) - c.credit_limit, 2) AS over_limit_by\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1, 2, 3\nHAVING SUM(o.outstanding) > c.credit_limit\nORDER BY over_limit_by DESC"
   },
   {
    "question": "What is total outstanding receivables by region?",
-   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.region, ROUND(SUM(o.outstanding), 2) AS outstanding,\n       ROUND(SUM(CASE WHEN o.days_overdue > 0 THEN o.outstanding ELSE 0 END), 2) AS overdue\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1\nORDER BY outstanding DESC"
+   "sql": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total\n         + COALESCE((SELECT SUM(d.amount) FROM debit_notes d WHERE d.invoice_no = i.invoice_no AND d.debit_note_date <= DATE '2026-10-31'), 0)\n         - COALESCE((SELECT SUM(n.total_amount) FROM credit_notes n WHERE n.invoice_no = i.invoice_no AND n.credit_note_date <= DATE '2026-10-31'), 0)\n         - COALESCE((SELECT SUM(p.amount) FROM payments p JOIN receipts r ON r.receipt_id = p.receipt_id\n                     WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'\n                       AND NOT (r.status = 'Bounced' AND r.bounced_date <= DATE '2026-10-31')), 0)\n         - COALESCE((SELECT SUM(w.amount) FROM write_offs w WHERE w.invoice_no = i.invoice_no AND w.write_off_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.status = 'Issued' AND i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.region, ROUND(SUM(o.outstanding), 2) AS outstanding,\n       ROUND(SUM(CASE WHEN o.days_overdue > 0 THEN o.outstanding ELSE 0 END), 2) AS overdue\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1\nORDER BY outstanding DESC",
+   "replaces": "WITH open_items AS (\n  SELECT i.invoice_no, i.customer_id, i.due_date,\n         i.invoice_total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_no = i.invoice_no AND p.payment_date <= DATE '2026-10-31'), 0) AS outstanding,\n         DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i\n  WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT c.region, ROUND(SUM(o.outstanding), 2) AS outstanding,\n       ROUND(SUM(CASE WHEN o.days_overdue > 0 THEN o.outstanding ELSE 0 END), 2) AS overdue\nFROM open_items o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.outstanding > 0.5\nGROUP BY 1\nORDER BY outstanding DESC"
   },
   {
    "question": "What is net sales by financial year?",
-   "sql": "SELECT CASE WHEN invoice_date >= DATE '2026-04-01' THEN 'FY 2026-27 (Apr-Oct)' ELSE 'FY 2025-26' END AS financial_year,\n       ROUND(SUM(net_amount), 2) AS net_sales, COUNT(*) AS invoices\nFROM invoices\nGROUP BY 1\nORDER BY 1"
+   "sql": "WITH sales AS (\n  SELECT i.invoice_date AS sale_date, i.customer_id, l.sku, l.quantity, l.net_amount, l.cogs_amount\n  FROM invoice_lines l JOIN invoices i ON i.invoice_no = l.invoice_no\n  WHERE i.status = 'Issued'\n  UNION ALL\n  SELECT n.credit_note_date, n.customer_id, c.sku, -c.quantity, -c.net_amount, -c.cogs_amount\n  FROM credit_note_lines c JOIN credit_notes n ON n.credit_note_no = c.credit_note_no\n)\nSELECT CASE WHEN sale_date >= DATE '2026-04-01' THEN 'FY 2026-27 (Apr-Oct)' ELSE 'FY 2025-26' END AS financial_year,\n       ROUND(SUM(net_amount), 2) AS net_sales\nFROM sales\nGROUP BY 1\nORDER BY 1",
+   "replaces": "SELECT CASE WHEN invoice_date >= DATE '2026-04-01' THEN 'FY 2026-27 (Apr-Oct)' ELSE 'FY 2025-26' END AS financial_year,\n       ROUND(SUM(net_amount), 2) AS net_sales, COUNT(*) AS invoices\nFROM invoices\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "How much money have we received that is not yet allocated to an invoice?",
+   "sql": "WITH unallocated AS (\n  SELECT r.customer_id, SUM(r.amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.receipt_id = r.receipt_id), 0)) AS unallocated\n  FROM receipts r\n  WHERE r.status = 'Cleared' AND r.receipt_date <= DATE '2026-10-31'\n  GROUP BY 1\n)\nSELECT c.customer_name, c.channel, ROUND(u.unallocated, 2) AS unallocated\nFROM unallocated u\nJOIN customers c ON c.customer_id = u.customer_id\nWHERE u.unallocated > 0.5\nORDER BY unallocated DESC",
+   "added_later": true
+  },
+  {
+   "question": "Which cheques bounced and for how much?",
+   "sql": "SELECT r.receipt_id, c.customer_name, r.receipt_date, r.bounced_date, r.amount\nFROM receipts r\nJOIN customers c ON c.customer_id = r.customer_id\nWHERE r.status = 'Bounced' AND r.bounced_date <= DATE '2026-10-31'\nORDER BY r.bounced_date",
+   "added_later": true
+  },
+  {
+   "question": "What were the credit notes by reason this financial year?",
+   "sql": "SELECT reason, COUNT(*) AS credit_notes, ROUND(SUM(net_amount), 2) AS credit_note_net, ROUND(SUM(total_amount), 2) AS credit_note_total\nFROM credit_notes\nWHERE credit_note_date BETWEEN DATE '2026-04-01' AND DATE '2026-10-31'\nGROUP BY 1\nORDER BY credit_note_net DESC",
+   "added_later": true
+  },
+  {
+   "question": "How much was written off, by reason?",
+   "sql": "SELECT reason, COUNT(*) AS write_offs, ROUND(SUM(amount), 2) AS written_off\nFROM write_offs\nWHERE write_off_date <= DATE '2026-10-31'\nGROUP BY 1\nORDER BY written_off DESC",
+   "added_later": true
+  },
+  {
+   "question": "How many invoices were cancelled, and for how much?",
+   "sql": "SELECT COUNT(*) AS cancelled_invoices, ROUND(SUM(net_amount), 2) AS cancelled_net_amount\nFROM invoices\nWHERE status = 'Cancelled'",
+   "added_later": true
   }
  ],
  "pilot_questions": [
@@ -214,45 +278,56 @@
    "name": "Net sales",
    "unit": "currency",
    "aggregation": "additive",
-   "formula": "Gross sales (quantity × unit price) minus trade discounts, excluding GST.",
-   "sql_expression": "SUM(invoice_lines.net_amount)  -- or SUM(invoices.net_amount) by invoice date or customer",
+   "formula": "Invoice lines of issued invoices (gross minus trade discounts, excluding GST) minus credit notes for returns and price adjustments, each on its own date. Cancelled invoices and debit notes are not sales.",
+   "sql_expression": "SUM(invoice_lines.net_amount) for issued invoices - SUM(credit_note_lines.net_amount)",
    "columns": [
     "net_sales"
    ],
    "source_fields": [
     "invoice_lines.net_amount",
-    "invoices.net_amount"
+    "invoices.status",
+    "credit_note_lines.net_amount"
    ],
    "grain": "invoice line",
    "date_basis": "invoice date",
    "exclusions": "GST is never part of sales.",
    "assumptions": [
     {
-     "text": "Should net sales also deduct returns, credit notes and scheme or promotional payouts? The sample has none.",
+     "text": "Sample: returns and price adjustments are deducted (credit notes). For a real business, confirm whether scheme or promotional payouts are deducted too.",
      "status": "open"
     }
    ],
-   "owner": "Finance"
+   "owner": "Finance",
+   "replaces": {
+    "formula": "Gross sales (quantity × unit price) minus trade discounts, excluding GST.",
+    "sql_expression": "SUM(invoice_lines.net_amount)  -- or SUM(invoices.net_amount) by invoice date or customer",
+    "source_fields": [
+     "invoice_lines.net_amount",
+     "invoices.net_amount"
+    ]
+   }
   },
   {
    "key": "gross_profit",
    "name": "Gross profit",
    "unit": "currency",
    "aggregation": "additive",
-   "formula": "Net sales minus cost of goods sold.",
-   "sql_expression": "SUM(invoice_lines.net_amount - invoice_lines.cogs_amount)",
+   "formula": "Net sales minus cost of goods sold, with the cost of returned goods taken off the cost.",
+   "sql_expression": "SUM(net_amount - cogs_amount) over invoice lines of issued invoices and (negated) credit note lines",
    "columns": [
     "gross_profit"
    ],
    "source_fields": [
     "invoice_lines.net_amount",
-    "invoice_lines.cogs_amount"
+    "invoice_lines.cogs_amount",
+    "credit_note_lines.net_amount",
+    "credit_note_lines.cogs_amount"
    ],
    "grain": "invoice line",
    "date_basis": "invoice date",
    "assumptions": [
     {
-     "text": "Should net sales also deduct returns, credit notes and scheme or promotional payouts? The sample has none.",
+     "text": "Sample: returns and price adjustments are deducted (credit notes). For a real business, confirm whether scheme or promotional payouts are deducted too.",
      "status": "open"
     },
     {
@@ -260,7 +335,15 @@
      "status": "open"
     }
    ],
-   "owner": "Finance"
+   "owner": "Finance",
+   "replaces": {
+    "formula": "Net sales minus cost of goods sold.",
+    "sql_expression": "SUM(invoice_lines.net_amount - invoice_lines.cogs_amount)",
+    "source_fields": [
+     "invoice_lines.net_amount",
+     "invoice_lines.cogs_amount"
+    ]
+   }
   },
   {
    "key": "gross_margin_pct",
@@ -293,25 +376,33 @@
    "name": "Units sold",
    "unit": "quantity",
    "aggregation": "additive",
-   "formula": "Number of units sold (not cases).",
-   "sql_expression": "SUM(invoice_lines.quantity)",
+   "formula": "Units sold (not cases), less units returned.",
+   "sql_expression": "SUM(invoice_lines.quantity) - SUM(credit_note_lines.quantity)",
    "columns": [
     "units"
    ],
    "source_fields": [
-    "invoice_lines.quantity"
+    "invoice_lines.quantity",
+    "credit_note_lines.quantity"
    ],
    "grain": "invoice line",
    "date_basis": "invoice date",
-   "owner": "Sales"
+   "owner": "Sales",
+   "replaces": {
+    "formula": "Number of units sold (not cases).",
+    "sql_expression": "SUM(invoice_lines.quantity)",
+    "source_fields": [
+     "invoice_lines.quantity"
+    ]
+   }
   },
   {
    "key": "outstanding",
    "name": "Outstanding receivables",
    "unit": "currency",
    "aggregation": "semi_additive",
-   "formula": "Invoice total including GST minus payments received for that invoice up to the as-of date; only invoices with more than ₹0.50 outstanding.",
-   "sql_expression": "invoices.invoice_total - COALESCE(SUM(payments.amount WHERE payment_date <= as-of date), 0), per invoice",
+   "formula": "Invoice total including GST plus debit notes, minus credit notes, minus payments from receipts that did not bounce, minus write-offs, up to the as-of date; only issued invoices with more than ₹0.50 outstanding. Money on account lowers a customer's balance, not an invoice's ageing.",
+   "sql_expression": "invoice_total + debit notes - credit notes(total_amount) - allocations of non-bounced receipts - write-offs, per invoice",
    "columns": [
     "outstanding",
     "total_outstanding",
@@ -319,8 +410,11 @@
    ],
    "source_fields": [
     "invoices.invoice_total",
+    "debit_notes.amount",
+    "credit_notes.total_amount",
     "payments.amount",
-    "payments.payment_date"
+    "receipts.status",
+    "write_offs.amount"
    ],
    "grain": "invoice, at the as-of date",
    "date_basis": "as-of date (31 Oct 2026 in the sample; today in live use)",
@@ -335,7 +429,16 @@
      "status": "open"
     }
    ],
-   "owner": "Finance"
+   "owner": "Finance",
+   "replaces": {
+    "formula": "Invoice total including GST minus payments received for that invoice up to the as-of date; only invoices with more than ₹0.50 outstanding.",
+    "sql_expression": "invoices.invoice_total - COALESCE(SUM(payments.amount WHERE payment_date <= as-of date), 0), per invoice",
+    "source_fields": [
+     "invoices.invoice_total",
+     "payments.amount",
+     "payments.payment_date"
+    ]
+   }
   },
   {
    "key": "overdue_over_60_days",
@@ -370,14 +473,15 @@
    "name": "Collections",
    "unit": "currency",
    "aggregation": "additive",
-   "formula": "Payments received in the period, including GST.",
-   "sql_expression": "SUM(payments.amount)",
+   "formula": "Receipts with status Cleared, on the receipt date, including money on account; bounced cheques are not collections.",
+   "sql_expression": "SUM(receipts.amount) WHERE status = 'Cleared'",
    "columns": [
     "collected"
    ],
    "source_fields": [
-    "payments.amount",
-    "payments.payment_date"
+    "receipts.amount",
+    "receipts.status",
+    "receipts.receipt_date"
    ],
    "grain": "payment",
    "date_basis": "payment date",
@@ -387,7 +491,15 @@
      "status": "open"
     }
    ],
-   "owner": "Finance"
+   "owner": "Finance",
+   "replaces": {
+    "formula": "Payments received in the period, including GST.",
+    "sql_expression": "SUM(payments.amount)",
+    "source_fields": [
+     "payments.amount",
+     "payments.payment_date"
+    ]
+   }
   },
   {
    "key": "credit_limit",
@@ -434,6 +546,45 @@
     }
    ],
    "owner": "Finance"
+  },
+  {
+   "key": "unallocated",
+   "name": "Money on account (unallocated receipts)",
+   "unit": "currency",
+   "aggregation": "semi_additive",
+   "formula": "Cleared receipts not (yet) allocated to any invoice, up to the as-of date.",
+   "columns": [
+    "unallocated",
+    "unallocated_receipts"
+   ],
+   "sql_expression": "receipts.amount - SUM(payments.amount for that receipt), for cleared receipts",
+   "source_fields": [
+    "receipts.amount",
+    "payments.amount"
+   ],
+   "grain": "receipt, at the as-of date",
+   "date_basis": "as-of date",
+   "owner": "Finance",
+   "added_later": true
+  },
+  {
+   "key": "written_off",
+   "name": "Written off",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "Invoice balances written off (short payments and bad debt).",
+   "sql_expression": "SUM(write_offs.amount)",
+   "columns": [
+    "written_off"
+   ],
+   "source_fields": [
+    "write_offs.amount"
+   ],
+   "grain": "write-off",
+   "date_basis": "write-off date",
+   "owner": "Finance",
+   "added_later": true
   }
- ]
+ ],
+ "data_version": 2
 }

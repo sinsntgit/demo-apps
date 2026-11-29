@@ -27,7 +27,7 @@ def test_the_fmcg_sample_ships_approved_measures_with_open_decisions(admin):
     out = c.get(f"/api/measures/{_fmcg(c)['id']}").json()
     by = {m["key"]: m for m in out["measures"]}
     assert set(by) == {"net_sales", "gross_profit", "gross_margin_pct", "units", "outstanding", "overdue_over_60_days", "collected", "credit_limit",
-                       "margin_change_points"}
+                       "margin_change_points", "unallocated", "written_off"}
     assert all(m["status"] == "approved" for m in by.values())
     assert by["gross_margin_pct"]["aggregation"] == "ratio" and by["outstanding"]["aggregation"] == "semi_additive"
     assert any("returns" in a["text"] for a in by["net_sales"]["assumptions"])

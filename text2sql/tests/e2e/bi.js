@@ -273,7 +273,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     const ageing = page.locator('.bi-section', { has: page.locator('h2', { hasText: 'ageing bucket' }) }).first();
     const rows = await ageing.locator('table.tbl tbody tr td:first-child').allTextContents();
     if (rows.join('|') !== 'Not yet due|1-30 days|31-60 days|61-90 days|Over 90 days') throw new Error('bucket order ' + rows.join('|'));
-    if (!/₹[\d,]+\.\d{2}/.test(await ageing.locator('table.tbl').innerText()) || !(await ageing.innerText()).includes('₹16.08 Cr')) throw new Error('rupees');
+    if (!/₹[\d,]+\.\d{2}/.test(await ageing.locator('table.tbl').innerText()) || !(await ageing.innerText()).includes('₹16 Cr')) throw new Error('rupees');
     await page.setViewportSize({ width: 1320, height: 2400 }); await page.waitForTimeout(800);
     await page.screenshot({ path: `${OUT}/bi-pilot-report.png`, clip: { x: 0, y: 0, width: 1320, height: 1500 } });
     await ageing.scrollIntoViewIfNeeded(); await ageing.screenshot({ path: `${OUT}/bi-pilot-ageing.png` });
