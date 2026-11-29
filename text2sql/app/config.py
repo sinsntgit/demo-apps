@@ -59,6 +59,8 @@ DEFAULT_SETTINGS = {
     "combined_max_keys": 1000,     # keys one step may pass to a later step (WHERE x IN ({{s1.col}}))
     # AI based Business Intelligence Assistant: may the AI see small computed totals (never rows) to write observations?
     "bi_ai_sees_totals": False,
+    # business measures: must a different steward/admin approve a measure than the person who last changed it?
+    "measure_four_eyes": False,
     # outgoing email, for scheduled reports
     "smtp_host": "",
     "smtp_port": 587,

@@ -41,6 +41,7 @@ export async function trainingView(root, arg) {
       ['ddl', `Extra DDL (${n('ddl')})`, () => docsTab(of('ddl'), 'ddl')],
       ['schema', 'Schema', el => { schemaTab(el); }],
       ['relations', 'Relationships', el => { relationshipsTab(el, connId); }],
+      ['measures', 'Measures', el => { import('./measures.js').then(x => x.measuresTab(el, connId)); }],
       review,
     ], tab || (waiting ? 'review' : 'pairs'));
     fill(body, t);

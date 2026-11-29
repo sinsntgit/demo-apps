@@ -297,3 +297,7 @@ a.report-card { display: block; text-decoration: none; color: inherit; } a.repor
 .bi-print-sheet { background: #fff; color: #16160f; width: 794px; max-width: 100%; margin: 0 auto; padding: 36px 40px; box-shadow: 0 2px 18px rgba(0,0,0,.12); border-radius: 4px; }
 .bi-print-sheet .bi-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
 @media print { .bi-print-sheet { box-shadow: none; width: auto; padding: 0; } .bi-report .bi-source { font-size: 10px; } }
+.measure-defs { display: grid; gap: 6px; margin-top: 10px; }
+.measure-def { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; background: var(--surface); }
+.measure-def summary { cursor: pointer; font-size: 13px; font-weight: 500; }
+.measure-def.compact { padding: 4px 8px; margin-top: 6px; } .measure-def.compact summary { font-size: 12px; }

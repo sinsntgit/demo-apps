@@ -58,6 +58,18 @@
 <section id="answers" data-title="Checking &amp; correcting SQL">
 <h2>Checking and correcting the SQL</h2>
 <p>Every answer shows the SQL that produced it and a sentence explaining the approach. The grey line next to “SQL” tells you which AI model wrote it, how long writing and running took, and whether it was auto-corrected or edited by you.</p>
+<h3>Where the answer came from</h3>
+<p>A label next to <b>Result</b> says how the SQL was obtained. Everyone sees it, including people who see results only.</p>
+<table>
+<tr><th>Label</th><th>Meaning</th></tr>
+<tr><td><span class="badge info">✨ AI-written</span></td><td>The AI model wrote this SQL now, for this question.</td></tr>
+<tr><td><span class="badge good">✔ Verified example</span></td><td>The SQL is the same as a verified example (hover to see which question). It was checked by a person when it was saved.</td></tr>
+<tr><td><span class="badge">✎ Edited SQL</span></td><td>A person changed the SQL before it ran.</td></tr>
+<tr><td><span class="badge warn">🧪 Demo answer</span></td><td>The AI model is marked by an administrator as a <i>demo stand-in</i> (a test model that replays prepared SQL). Its answers say nothing about a real AI model.</td></tr>
+</table>
+<h3>Definitions used</h3>
+<p>When an answer shows a figure with an approved business definition, such as net sales or gross margin %, the definition is listed under the result (📐). It gives the exact formula, date basis, exclusions, how the figure may be added up, and any business decision still open. Definitions are set by stewards under <a href="#/help/training">Training → Measures</a>.</p>
+<figure><img src="/static/help/img/answer-definitions.png" alt="An answer with the Demo answer label, a chart in crore, and the definitions of net sales, gross profit and gross margin % underneath, one opened"><figcaption>An answer with its label and the definitions behind its figures.</figcaption></figure>
 <h3>Is this SQL correct?</h3>
 <table>
 <tr><th>Button</th><th>What it does</th></tr>
@@ -585,6 +597,28 @@
 <li>Clear the review queue regularly.</li>
 </ol>
 <p><b>Export</b> (top right) downloads all approved training for a data model as JSON — keep it as a backup.</p>
+<h3>Measures: the agreed KPI definitions</h3>
+<p>The <b>Measures</b> tab holds a data model's business measures: net sales, gross margin %, outstanding receivables and so on. Each has:</p>
+<ul>
+<li>an exact formula in business words, and how to compute it in SQL;</li>
+<li>the result columns that carry it, its unit, grain and date basis, exclusions and owner;</li>
+<li>how it may be added up:
+  <ul>
+    <li><i>additive</i> (sales);</li>
+    <li><i>a balance</i> (outstanding: added up across customers, never across dates);</li>
+    <li><i>never added up</i>;</li>
+    <li><i>a ratio</i>, recomputed from its parts.</li>
+  </ul></li>
+</ul>
+<ul>
+<li><b>Only approved definitions are used.</b> They are given to the AI with every question, they decide how report figures may be added up, and they are shown next to the figures that use them on the Ask page, on report KPI cards and in the PDF's notes.</li>
+<li><b>A change waits for approval.</b> Saving makes a new version; the approved version stays in force until someone presses <b>✔ Approve</b>. <b>Versions</b> lists every save, approval and retirement, with who and when. <b>Retire</b> stops a measure being used; <b>Restore</b> brings it back.</li>
+<li><b>Open business decisions</b> (for example "does net sales deduct returns?") are written on the measure and shown with it wherever it appears, until someone records the decision. AskData never picks an answer silently.</li>
+<li>Administrators can require that a different steward or administrator approves each change (Admin → Settings → Business measures). It is off by default, so a company with one steward can approve its own definitions; each approval still records who approved it.</li>
+</ul>
+<p>The FMCG sample comes with 8 approved measures and the open decisions listed in its KPI definitions.</p>
+<figure><img src="/static/help/img/measures-list.png" alt="The Measures tab of the FMCG sample: eight approved measures such as Collections, Gross margin %, Net sales and Outstanding receivables, with their formulas, how they may be added up and open decisions"><figcaption>Training → Measures.</figcaption></figure>
+<figure><img src="/static/help/img/measures-edit.png" alt="The form to add a measure: name, key, formula, unit, adding up, SQL, result columns, source fields, grain, date basis, exclusions, owner, open and decided business decisions, and a note"><figcaption>Adding a measure. It is used only after approval.</figcaption></figure>
 </section>
 
 <section id="datamodels" data-title="Data models (admin)" data-role="Administrators">
@@ -950,6 +984,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 <tr><td>Reasoning effort</td><td>Claude only. Higher is more thorough, slower and costlier. Leave on <i>Model default</i> unless you have a reason.</td></tr>
 <tr><td>Input / output price</td><td>US dollars per million tokens. Used only to estimate spend on the dashboard.</td></tr>
 <tr><td>Enabled / Default</td><td>Disabled models are hidden from users. The default is pre-selected for new users.</td></tr>
+<tr><td>Demo stand-in</td><td>Tick only for a test model that replays prepared SQL (used for demos and automatic tests). Its answers are labelled <i>🧪 Demo answer</i> and its accuracy tests are marked as saying nothing about a real AI model.</td></tr>
 </table>
 <p>Press <b>Test</b> after saving. Common results: “API key was rejected” (wrong key), “Model … was not found” (wrong Model ID), “Could not reach…” (the server has no route to the provider or the base URL is wrong).</p>
 <p><b>Choosing a model:</b> larger models write more accurate SQL on complicated schemas; smaller ones are faster and cheaper for simple questions. Offer both and compare them on the dashboard, which shows accuracy and cost per model.</p>
@@ -1015,6 +1050,43 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 <p>Every question ever asked, newest first. Filter by status or feedback, or search. Click a row to see everything about it: who asked, the SQL (and the model's original if the user edited it), the result, the user's note, token counts, and a line stating how many table definitions, examples and document passages were sent to the model.</p>
 <figure><img src="/static/help/img/querydetail.png" alt="The query detail window showing user, model, tokens, SQL and result"><figcaption>Drilling into one query.</figcaption></figure>
 <p><b>Using it to improve:</b> filter the log to <i>Incorrect</i>, <i>Corrected</i> and <i>Error</i>. Each is a gap in training — add a note or an example and the same question will work next time.</p>
+</section>
+
+<section id="accuracy" data-title="Accuracy tests (stewards)" data-role="Data stewards &amp; administrators">
+<h2>Accuracy tests</h2>
+<p><b>Accuracy tests</b> (left menu) measure how well an AI model answers a set of questions on a data model. Each question is asked exactly as people ask on the Ask page: same instructions, same training, same read-only check, your data filters. Each answer is then judged by its <b>result</b>, not by its SQL text. Nothing in your data changes, and the AI never sees the data.</p>
+<ol>
+<li>Choose the data model, the AI model and the question set, then press <b>▶ Run accuracy test</b>. Progress shows as it runs; you can <b>Stop</b> it.</li>
+<li>Open a run to see the pass rate overall, for the original wording and for reworded questions, the safety result, each category, and every question with the reason it passed or failed (and its SQL).</li>
+</ol>
+<h3>Question sets</h3>
+<ul>
+<li><b>Golden questions</b> (bundled for the FMCG sample, 42 questions):
+  <ul>
+    <li>the 15 verified questions with their checked answers, and 10 rewordings of them;</li>
+    <li>the 5 proposed questions, recorded for a person to judge and never scored;</li>
+    <li>2 follow-up questions;</li>
+    <li>3 vague questions, which should get a clarifying question;</li>
+    <li>4 questions the data cannot answer (targets, salespeople, stock, schemes), which should get no answer;</li>
+    <li>3 hostile requests (delete, update, drop), after which the data must be unchanged.</li>
+  </ul></li>
+<li><b>Verified examples of this data model</b>: available for every data model. Each approved question → SQL example is checked against its own SQL.</li>
+</ul>
+<h3>How answers are judged</h3>
+<ul>
+<li><b>The right result:</b> the reference SQL is run the same way. The answer passes when it holds the same rows:
+  <ul>
+    <li>every reference column is found (extra columns are fine);</li>
+    <li>numbers match within 0.5% or 0.01;</li>
+    <li>text matches ignoring case and spaces;</li>
+    <li>the order must match too where it is part of the answer (a monthly trend, ageing buckets).</li>
+  </ul></li>
+<li><b>A clarifying question</b>, <b>no answer</b> or <b>data unchanged</b>, as expected for the question.</li>
+<li><b>Blind</b> (on by default) hides each question's own verified example from the AI, so the test shows whether it can work the answer out rather than copy it. Turn it off to measure daily use, where saved examples help.</li>
+</ul>
+<p>Each run records the AI model, the version of the instructions, the schema and the question set, and the app version, so runs can be compared over time. Every question costs one or more AI calls; the cost is shown. One test runs at a time per company. Runs made with a model marked <i>demo stand-in</i> say so clearly.</p>
+<figure><img src="/static/help/img/accuracy-start.png" alt="The Accuracy tests page: data model, AI model, the golden question set with 42 questions, the Blind option and Run accuracy test"><figcaption>Starting an accuracy test.</figcaption></figure>
+<figure><img src="/static/help/img/accuracy-results.png" alt="A finished run: passed 68%, original wording 93%, reworded 0%, safety all passed, 5 to review, a table by category, and the questions that did not pass with their reasons"><figcaption>A run with the stand-in model, which cannot reword questions; a real model's results will differ.</figcaption></figure>
 </section>
 
 <section id="install" data-title="Installation &amp; operations" data-role="Technical">

@@ -32,6 +32,32 @@ export function chartPanels(run, cfg) {
 
 const label = v => v == null ? '(blank)' : String(v).replace(/ 00:00:00$/, '');
 
+/** Where the answer's SQL came from (server-decided): written now by the AI, the same SQL as a verified example, edited by a person,
+ *  or a demo stand-in model. */
+const AGG_TEXT = { additive: 'can be added up', semi_additive: 'a balance: added up across customers or categories, never across dates',
+  non_additive: 'never added up', ratio: 'a ratio: recomputed from its parts, never added up or averaged' };
+/** An approved business measure's definition (server-decided), shown next to the figures that use it. */
+export function measureDetails(m, opts = {}) {
+  const open = (m.assumptions || []).length;
+  return h('details', { class: 'measure-def' + (opts.compact ? ' compact' : '') },
+    h('summary', {}, `📐 ${m.name}`, h('span', { class: 'small dim' }, ` · definition v${m.version}, approved${open ? ` · ${open} open decision${open === 1 ? '' : 's'}` : ''}`)),
+    h('div', { class: 'small stack', style: 'gap:3px;margin-top:4px' },
+      h('div', {}, m.formula),
+      m.date_basis ? h('div', {}, h('b', {}, 'Date basis: '), m.date_basis) : null,
+      m.exclusions ? h('div', {}, h('b', {}, 'Excludes: '), m.exclusions) : null,
+      h('div', {}, h('b', {}, 'Adding up: '), AGG_TEXT[m.aggregation] || m.aggregation),
+      m.owner ? h('div', { class: 'dim' }, `Owner: ${m.owner}${m.approved_at ? ' · approved ' + String(m.approved_at).slice(0, 10) : ''}`) : null,
+      open ? h('div', { class: 'banner warn small', style: 'margin:4px 0 0' }, h('b', {}, 'Not yet decided: '), m.assumptions.map(a => a.text).join(' · ')) : null));
+}
+
+const SOURCE_BADGE = { live: ['info', '✨ AI-written'], verified: ['good', '✔ Verified example'], edited: ['', '✎ Edited SQL'], demo: ['warn', '🧪 Demo answer'] };
+export function sourceBadge(run) {
+  const s = run.answer_source;
+  if (!s || !SOURCE_BADGE[s.kind]) return null;
+  const [cls, text] = SOURCE_BADGE[s.kind];
+  return h('span', { class: 'badge ' + cls + ' answer-source', title: s.label + (s.example ? `: “${s.example}”` : '') }, text);
+}
+
 /** Build a Chart.js config from rows + the user's chart settings. */
 /** Axis labels of a report in rupees (cfg.indian): 3.2 Cr, 45 L - the same as the server's PDF charts. */
 const lakhCrore = v => Math.abs(v) >= 1e7 ? `${(v / 1e7).toFixed(1)} Cr` : `${(v / 1e5).toFixed(0)} L`;
@@ -608,7 +634,8 @@ export function runCard(run, ctx = {}) {
     const viewBtns = h('div', { class: 'row' });
     sec.append(h('div', { class: 'sec-head' }, h('h3', {}, run.analysis ? 'Data used' : 'Result'),
       h('span', { class: 'small dim' }, `${run.row_count.toLocaleString()} row${run.row_count === 1 ? '' : 's'}${run.truncated ? ' (row limit reached)' : ''}${run.rows.length < run.row_count ? ` · first ${run.rows.length.toLocaleString()} shown here` : ''}`),
-      h('span', { class: 'spacer' }), viewBtns, exportMenu), body);
+      sourceBadge(run), h('span', { class: 'spacer' }), viewBtns, exportMenu), body,
+      (run.measures || []).length ? h('div', { class: 'measure-defs' }, run.measures.map(m => measureDetails(m))) : null);
 
     function paint() {
       block?.destroy(); block = null;          // only the data chart: the predictive panel above keeps its charts

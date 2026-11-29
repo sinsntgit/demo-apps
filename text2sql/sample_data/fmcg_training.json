@@ -120,5 +120,290 @@
   "Which products have declining gross margins?",
   "What is outstanding receivables by ageing bucket?",
   "Which customers have overdue balances above 60 days?"
+ ],
+ "graph": {
+  "confirm": [
+   {
+    "left_table": "payments",
+    "left_columns": [
+     "invoice_no"
+    ],
+    "right_table": "invoices",
+    "right_columns": [
+     "invoice_no"
+    ],
+    "cardinality": "N:1",
+    "evidence": "Confirmed in the bundled sample: each payment is received against one invoice (an invoice can be paid in parts)."
+   }
+  ],
+  "reject": [
+   {
+    "left_table": "payments",
+    "left_columns": [
+     "invoice_no"
+    ],
+    "right_table": "invoice_lines",
+    "right_columns": [
+     "invoice_no"
+    ],
+    "evidence": "Rejected in the bundled sample: joining payments to invoice lines repeats each payment once per line. Join payments to invoices."
+   }
+  ],
+  "entities": [
+   {
+    "name": "Customer",
+    "synonyms": [
+     "client",
+     "retailer",
+     "outlet",
+     "dealer",
+     "account",
+     "buyer"
+    ],
+    "description": "A trade customer of the distributor.",
+    "table": "customers",
+    "keys": [
+     "customer_id"
+    ]
+   },
+   {
+    "name": "Product",
+    "synonyms": [
+     "SKU",
+     "item",
+     "article",
+     "material"
+    ],
+    "description": "A product (SKU) the distributor sells.",
+    "table": "products",
+    "keys": [
+     "sku"
+    ]
+   },
+   {
+    "name": "Invoice",
+    "synonyms": [
+     "bill",
+     "sales invoice",
+     "receivable"
+    ],
+    "description": "A sales invoice to a customer; what the customer owes.",
+    "table": "invoices",
+    "keys": [
+     "invoice_no"
+    ]
+   },
+   {
+    "name": "Payment",
+    "synonyms": [
+     "receipt",
+     "collection",
+     "remittance"
+    ],
+    "description": "Money received from a customer against an invoice.",
+    "table": "payments",
+    "keys": [
+     "payment_id"
+    ]
+   }
+  ]
+ },
+ "measures": [
+  {
+   "key": "net_sales",
+   "name": "Net sales",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "Gross sales (quantity × unit price) minus trade discounts, excluding GST.",
+   "sql_expression": "SUM(invoice_lines.net_amount)  -- or SUM(invoices.net_amount) by invoice date or customer",
+   "columns": [
+    "net_sales"
+   ],
+   "source_fields": [
+    "invoice_lines.net_amount",
+    "invoices.net_amount"
+   ],
+   "grain": "invoice line",
+   "date_basis": "invoice date",
+   "exclusions": "GST is never part of sales.",
+   "assumptions": [
+    {
+     "text": "Should net sales also deduct returns, credit notes and scheme or promotional payouts? The sample has none.",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "gross_profit",
+   "name": "Gross profit",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "Net sales minus cost of goods sold.",
+   "sql_expression": "SUM(invoice_lines.net_amount - invoice_lines.cogs_amount)",
+   "columns": [
+    "gross_profit"
+   ],
+   "source_fields": [
+    "invoice_lines.net_amount",
+    "invoice_lines.cogs_amount"
+   ],
+   "grain": "invoice line",
+   "date_basis": "invoice date",
+   "assumptions": [
+    {
+     "text": "Should net sales also deduct returns, credit notes and scheme or promotional payouts? The sample has none.",
+     "status": "open"
+    },
+    {
+     "text": "Is cost of goods sold landed cost, standard cost, or cost after supplier rebates?",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "gross_margin_pct",
+   "name": "Gross margin %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 × total gross profit ÷ total net sales, always from the totals - never an average of line or product margins.",
+   "sql_expression": "100 * SUM(l.net_amount - l.cogs_amount) / SUM(l.net_amount)",
+   "columns": [
+    "gross_margin_pct",
+    "margin_pct_may_jul",
+    "margin_pct_aug_oct"
+   ],
+   "source_fields": [
+    "invoice_lines.net_amount",
+    "invoice_lines.cogs_amount"
+   ],
+   "grain": "any grouping",
+   "date_basis": "invoice date",
+   "assumptions": [
+    {
+     "text": "Is cost of goods sold landed cost, standard cost, or cost after supplier rebates?",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "units",
+   "name": "Units sold",
+   "unit": "quantity",
+   "aggregation": "additive",
+   "formula": "Number of units sold (not cases).",
+   "sql_expression": "SUM(invoice_lines.quantity)",
+   "columns": [
+    "units"
+   ],
+   "source_fields": [
+    "invoice_lines.quantity"
+   ],
+   "grain": "invoice line",
+   "date_basis": "invoice date",
+   "owner": "Sales"
+  },
+  {
+   "key": "outstanding",
+   "name": "Outstanding receivables",
+   "unit": "currency",
+   "aggregation": "semi_additive",
+   "formula": "Invoice total including GST minus payments received for that invoice up to the as-of date; only invoices with more than ₹0.50 outstanding.",
+   "sql_expression": "invoices.invoice_total - COALESCE(SUM(payments.amount WHERE payment_date <= as-of date), 0), per invoice",
+   "columns": [
+    "outstanding",
+    "total_outstanding",
+    "overdue"
+   ],
+   "source_fields": [
+    "invoices.invoice_total",
+    "payments.amount",
+    "payments.payment_date"
+   ],
+   "grain": "invoice, at the as-of date",
+   "date_basis": "as-of date (31 Oct 2026 in the sample; today in live use)",
+   "exclusions": "Invoices with ₹0.50 or less outstanding.",
+   "assumptions": [
+    {
+     "text": "Are receivables reported including GST (as now) or excluding GST?",
+     "status": "open"
+    },
+    {
+     "text": "How are payments that cover several invoices, or are not allocated to an invoice, treated? The sample allocates every payment to one invoice.",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "overdue_over_60_days",
+   "name": "Overdue more than 60 days",
+   "unit": "currency",
+   "aggregation": "semi_additive",
+   "formula": "Outstanding on invoices whose due date is more than 60 days before the as-of date.",
+   "columns": [
+    "overdue_over_60_days"
+   ],
+   "source_fields": [
+    "invoices.due_date",
+    "invoices.invoice_total",
+    "payments.amount"
+   ],
+   "grain": "invoice, at the as-of date",
+   "date_basis": "as-of date minus due date",
+   "assumptions": [
+    {
+     "text": "Are receivables reported including GST (as now) or excluding GST?",
+     "status": "open"
+    },
+    {
+     "text": "How are payments that cover several invoices, or are not allocated to an invoice, treated? The sample allocates every payment to one invoice.",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "collected",
+   "name": "Collections",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "Payments received in the period, including GST.",
+   "sql_expression": "SUM(payments.amount)",
+   "columns": [
+    "collected"
+   ],
+   "source_fields": [
+    "payments.amount",
+    "payments.payment_date"
+   ],
+   "grain": "payment",
+   "date_basis": "payment date",
+   "assumptions": [
+    {
+     "text": "How are payments that cover several invoices, or are not allocated to an invoice, treated? The sample allocates every payment to one invoice.",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "credit_limit",
+   "name": "Credit limit",
+   "unit": "currency",
+   "aggregation": "non_additive",
+   "formula": "The credit limit agreed with the customer.",
+   "columns": [
+    "credit_limit"
+   ],
+   "source_fields": [
+    "customers.credit_limit"
+   ],
+   "grain": "customer",
+   "exclusions": "A limit per customer: totals of limits are not shown.",
+   "owner": "Finance"
+  }
  ]
 }

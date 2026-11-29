@@ -73,6 +73,7 @@ function modelsTab(el) {
     const pin = h('input', { type: 'number', step: 'any', min: 0, value: m?.price_in ?? 0 }), pout = h('input', { type: 'number', step: 'any', min: 0, value: m?.price_out ?? 0 });
     const effort = select([['', 'Model default'], 'low', 'medium', 'high', 'xhigh', 'max'], m?.effort || '');
     const enabled = check('Enabled — users can pick this model', m ? m.enabled : true), def = check('Default model', m?.is_default);
+    const demo = check('Demo stand-in — not a real AI model (its answers are labelled as demo answers)', m?.is_demo);
     const urlField = field('Base URL', baseUrl, 'OpenAI-compatible endpoint'), effortField = field('Reasoning effort', effort, 'Claude models that support it');
     const provider = select(Object.entries(providers).map(([k, v]) => [k, v.label]), m?.provider || 'anthropic', sync);
     function sync() {
@@ -86,11 +87,11 @@ function modelsTab(el) {
       (m?.scope || scope) === 'platform' ? h('div', { class: 'banner info small' }, 'A shared (platform) model. After saving, use “Companies…” to choose which companies may use it. Its key is never shown to them.') : null,
       field('Provider', provider), h('div', { class: 'grid2' }, field('Model ID', modelId), field('Display name', name)), presets, urlField,
       field('API key', key, 'encrypted at rest; never shown again'), effortField,
-      h('div', { class: 'grid2' }, field('Input price', pin, '$ per million tokens'), field('Output price', pout, '$ per million tokens')), enabled, def,
+      h('div', { class: 'grid2' }, field('Input price', pin, '$ per million tokens'), field('Output price', pout, '$ per million tokens')), enabled, def, demo,
       h('p', { class: 'small dim' }, 'Whatever the provider, the model receives only the question, schema and training notes — never query results. Choose a self-hosted model if even schema names must stay on your network.')), {
       actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
         const payload = { name: name.value, provider: provider.value, model_id: modelId.value, base_url: provider.value === 'anthropic' ? '' : baseUrl.value, api_key: key.value, effort: provider.value === 'anthropic' ? effort.value : '',
-          enabled: enabled.input.checked, is_default: def.input.checked, price_in: Number(pin.value) || 0, price_out: Number(pout.value) || 0, scope: m ? m.scope : scope };
+          enabled: enabled.input.checked, is_default: def.input.checked, price_in: Number(pin.value) || 0, price_out: Number(pout.value) || 0, is_demo: demo.input.checked, scope: m ? m.scope : scope };
         await (m ? api('PUT', `/api/admin/models/${m.id}`, payload) : api('POST', '/api/admin/models', payload)); close(); toast('Saved'); draw();
       }) }, 'Save')] });
   };
@@ -98,7 +99,7 @@ function modelsTab(el) {
     const b = h('button', { class: 'btn sm', onclick: () => busy(b, async () => { status.textContent = 'Testing…'; const r = await api('POST', `/api/admin/models/${m.id}/test`); fill(status, h('span', { class: 'badge ' + (r.ok ? 'good' : 'bad') }, r.ok ? '✓ ' : '✗ ', r.message)); }) }, 'Test');
     return [status, b]; };
   const info = m => h('div', { style: 'flex:1;min-width:220px' }, h('div', { class: 'row wrap' }, h('b', {}, m.name), m.is_default ? h('span', { class: 'badge info' }, 'default') : null,
-      m.enabled ? null : h('span', { class: 'badge bad' }, 'disabled'), m.has_key === false && m.provider !== 'openai_compatible' ? h('span', { class: 'badge warn' }, 'no API key') : null),
+      m.enabled ? null : h('span', { class: 'badge bad' }, 'disabled'), m.is_demo ? h('span', { class: 'badge warn' }, 'demo stand-in') : null, m.has_key === false && m.provider !== 'openai_compatible' ? h('span', { class: 'badge warn' }, 'no API key') : null),
     h('div', { class: 'small dim' }, `${providers[m.provider]?.label || m.provider} · ${m.model_id}${m.base_url ? ' · ' + m.base_url : ''} · $${m.price_in}/$${m.price_out} per MTok`));
   const editable = m => [h('button', { class: 'btn sm', onclick: () => edit(m) }, 'Edit'),
     h('button', { class: 'btn sm danger', onclick: async () => { if (await confirmDialog('Delete model?', `${m.name} will be removed. Past queries keep its name.`, 'Delete')) { await api('DELETE', `/api/admin/models/${m.id}`).catch(fail); draw(); } } }, 'Delete')];
@@ -296,6 +297,8 @@ function settingsTab(el) {
         h('div', { class: 'grid2' }, field('Rows a predictive question may read', num('analysis_max_rows'), 'models need history; normal answers keep the smaller limit above'))),
       h('div', { class: 'card stack' }, h('h2', {}, 'AI based Business Intelligence Assistant'),
         bool('bi_ai_sees_totals', 'Let the AI see small totals when it writes reports', 'Off by default: the AI then sees only the questions, column names and row counts, and every figure is computed here. When on, it also sees totals, the first and last period of a trend and the top 5 of each breakdown — never individual rows — so it can write richer observations. Every figure it writes is checked against the data; each report generated this way is recorded in the audit log.')),
+      h('div', { class: 'card stack' }, h('h2', {}, 'Business measures'),
+        bool('measure_four_eyes', 'A measure must be approved by someone other than the person who last changed it', 'Off by default, so a company with a single steward can approve its own definitions (each approval records who approved it). Turn on when two people should check every KPI definition.')),
       h('div', { class: 'card stack' }, h('h2', {}, 'Combined data models'),
         h('p', { class: 'small dim', style: 'margin:0' }, 'Data models answered together (Data models → ＋ Combined data model). The row limits apply when questions across data models arrive.'),
         h('div', { class: 'grid2' }, field('Data models in one combined model', num('combined_max_sources'), '2 to 6'),

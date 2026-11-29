@@ -6,13 +6,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import config, security
 from . import connectors as connectors_mod
 from .db import Base, SessionLocal, engine
 from .models import Connection, LLMModel, TrainingItem, User
-from .routers import admin, analytics, auth, bi as bi_router, chat, combined, companies, connections, graph, reports, training
+from .routers import admin, analytics, auth, bi as bi_router, chat, combined, companies, connections, evaluation as eval_router, graph, measures as measures_router, reports, training
 
 log = logging.getLogger("text2sql")
 STATIC = config.BASE_DIR / "static"
@@ -144,6 +144,8 @@ def add_samples(company_id: int):
     for the AI based Business Intelligence Assistant's pilot report."""
     add_sample_model("sap_training.json", company_id)
     add_sample_model("fmcg_training.json", company_id)
+    add_sample_graph("fmcg_training.json", company_id)
+    add_sample_measures("fmcg_training.json", company_id)
     add_sample_model("crm_training.json", company_id)
     add_combined_sample(company_id)
     add_combined_training(company_id)
@@ -177,6 +179,88 @@ def add_combined_training(company_id: int):
         db.add(Setting(key=flag, value={"v": True}))
         db.commit()
         log.info("Added training to the combined sample of company #%s", company_id)
+
+
+def add_sample_measures(spec_file: str, company_id: int):
+    """A sample's business measures (the "measures" block of its training file), approved as shipped, with their open business
+    decisions recorded. Once per company, also for installations that already had the sample."""
+    import json
+    from . import measures
+    from .models import BusinessMeasure, Setting
+    spec = json.loads((config.BASE_DIR / "sample_data" / spec_file).read_text(encoding="utf-8"))
+    if "measures" not in spec:
+        return
+    flag = _sample_flag("measures:" + spec_file, company_id)
+    with SessionLocal() as db:
+        if db.get(Setting, flag):
+            return
+        conn = db.scalar(select(Connection).where(Connection.company_id == company_id, Connection.name == spec["name"]))
+        if conn is None:
+            return
+        for raw in spec["measures"]:
+            if db.scalar(select(BusinessMeasure.id).where(BusinessMeasure.connection_id == conn.id, BusinessMeasure.key == raw["key"])):
+                continue
+            m = BusinessMeasure(company_id=company_id, connection_id=conn.id, version=1, **measures.clean(raw))
+            db.add(m)
+            db.flush()
+            measures.record(db, m, "saved", None, "bundled with the sample")
+            measures.approve(db, m, None, "bundled with the sample")
+        db.add(Setting(key=flag, value={"v": True}))
+        db.commit()
+        log.info("Added the business measures of %s to company #%s", spec["name"], company_id)
+
+
+def add_sample_graph(spec_file: str, company_id: int):
+    """A sample's relationship decisions and business entities (the "graph" block of its training file): joins a steward
+    would confirm or reject, and entities with their synonyms. Once per company, also for installations that already had
+    the sample; a sample the company deleted is left alone."""
+    import json
+    from .db import now
+    from .models import GraphBinding, GraphEdge, GraphEntity, Setting
+    spec = json.loads((config.BASE_DIR / "sample_data" / spec_file).read_text(encoding="utf-8"))
+    if "graph" not in spec:
+        return
+    flag = _sample_flag("graph:" + spec_file, company_id)
+    with SessionLocal() as db:
+        if db.get(Setting, flag):
+            return
+        conn = db.scalar(select(Connection).where(Connection.company_id == company_id, Connection.name == spec["name"]))
+        if conn is None or not conn.schema_json:
+            return                                       # not there (yet): try again on the next start
+        from . import graph
+        graph.rebuild(db, conn)
+        edges = list(db.scalars(select(GraphEdge).where(GraphEdge.left_connection_id == conn.id, GraphEdge.right_connection_id == conn.id)))
+
+        def find(e):
+            want = {(e["left_table"].lower(), tuple(c.lower() for c in e["left_columns"])),
+                    (e["right_table"].lower(), tuple(c.lower() for c in e["right_columns"]))}
+            return next((x for x in edges if {(x.left_table.lower(), tuple(c.lower() for c in x.left_columns)),
+                                              (x.right_table.lower(), tuple(c.lower() for c in x.right_columns))} == want), None)
+        for status, items in (("confirmed", spec["graph"].get("confirm", [])), ("rejected", spec["graph"].get("reject", []))):
+            for e in items:
+                row = find(e)
+                if row is None:
+                    row = GraphEdge(company_id=company_id, left_connection_id=conn.id, right_connection_id=conn.id, kind="join",
+                                    left_table=e["left_table"], left_columns=e["left_columns"], right_table=e["right_table"],
+                                    right_columns=e["right_columns"])
+                    db.add(row)
+                    edges.append(row)
+                row.origin, row.status, row.confidence, row.decided_at = "steward", status, 1.0, now()
+                row.cardinality = e.get("cardinality", row.cardinality or "")
+                row.evidence = [e["evidence"]]
+        for e in spec["graph"].get("entities", []):
+            ent = db.scalar(select(GraphEntity).where(GraphEntity.company_id == company_id, func.lower(GraphEntity.name) == e["name"].lower()))
+            if ent is None:
+                ent = GraphEntity(company_id=company_id, name=e["name"], synonyms=e["synonyms"], description=e["description"])
+                db.add(ent)
+                db.flush()
+            if not db.scalar(select(GraphBinding.id).where(GraphBinding.entity_id == ent.id, GraphBinding.connection_id == conn.id)):
+                db.add(GraphBinding(company_id=company_id, entity_id=ent.id, connection_id=conn.id, table_name=e["table"],
+                                    key_columns=e["keys"], source_of_truth=True))
+        conn.graph_signature = graph.signature(db, conn)
+        db.add(Setting(key=flag, value={"v": True}))
+        db.commit()
+        log.info("Added the relationships and entities of %s to company #%s", spec["name"], company_id)
 
 
 def add_combined_sample(company_id: int):
@@ -369,7 +453,7 @@ async def security_layer(request: Request, call_next):
 
 
 for r in (auth.router, connections.router, training.router, chat.router, admin.router, analytics.router, reports.router, graph.router,
-          combined.router, bi_router.router,
+          combined.router, bi_router.router, eval_router.router, measures_router.router,
           companies.router):
     app.include_router(r)
 

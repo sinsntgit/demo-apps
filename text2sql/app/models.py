@@ -128,6 +128,7 @@ class LLMModel(Base):
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     price_in: Mapped[float] = mapped_column(Float, default=0.0)   # $ per million input tokens
     price_out: Mapped[float] = mapped_column(Float, default=0.0)
+    is_demo: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)   # a stand-in for demos/tests, not a real AI model
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -445,3 +446,90 @@ class CombinedMember(Base):
     member_id: Mapped[int] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), index=True)
     alias: Mapped[str] = mapped_column(String(30))
     position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class EvalRun(Base):
+    """One accuracy test: a question set asked of one AI model on one data model, through the normal pipeline."""
+    __tablename__ = "eval_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    connection_id: Mapped[int] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), index=True)
+    model_id: Mapped[Optional[int]] = mapped_column(ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True)
+    model_label: Mapped[str] = mapped_column(String(255), default="")
+    model_is_demo: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    question_set: Mapped[str] = mapped_column(String(100), default="")       # e.g. fmcg-golden-1, or examples:<count>
+    blind: Mapped[bool] = mapped_column(Boolean, default=True)              # each question's own verified example hidden
+    prompt_version: Mapped[str] = mapped_column(String(40), default="")
+    schema_version: Mapped[str] = mapped_column(String(80), default="")
+    app_version: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(20), default="running")       # running | done | failed | stopped
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    done: Mapped[int] = mapped_column(Integer, default=0)
+    summary: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+    started_by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class EvalResult(Base):
+    """One question of an accuracy test and what happened to it."""
+    __tablename__ = "eval_results"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("eval_runs.id", ondelete="CASCADE"), index=True)
+    case_id: Mapped[str] = mapped_column(String(40))
+    category: Mapped[str] = mapped_column(String(80), default="")
+    variant: Mapped[str] = mapped_column(String(20), default="original")    # original | reworded
+    question: Mapped[str] = mapped_column(Text)
+    expect: Mapped[str] = mapped_column(String(20))                         # result | clarify | decline | no_change | review
+    outcome: Mapped[str] = mapped_column(String(20))                        # pass | fail | review | error
+    reason: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="")             # the answer's status (success, clarification, blocked...)
+    sql: Mapped[str] = mapped_column(Text, default="")
+    rows: Mapped[int] = mapped_column(Integer, default=0)
+    llm_ms: Mapped[int] = mapped_column(Integer, default=0)
+    tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+
+class BusinessMeasure(Base):
+    """A governed business measure (KPI) of a data model: its working copy, plus the last approved copy in `approved`. Only the
+    approved copy is used - by the AI prompt, report figures and the definitions people see (app/measures.py)."""
+    __tablename__ = "business_measures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    connection_id: Mapped[int] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(80))                       # e.g. net_sales
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    formula: Mapped[str] = mapped_column(Text, default="")             # in business words
+    sql_expression: Mapped[str] = mapped_column(Text, default="")      # how to compute it in SQL (shown to the AI)
+    columns: Mapped[list] = mapped_column(JSON, default=list)          # result column names that carry this measure
+    source_fields: Mapped[list] = mapped_column(JSON, default=list)
+    grain: Mapped[str] = mapped_column(String(200), default="")
+    aggregation: Mapped[str] = mapped_column(String(20), default="additive")   # additive | semi_additive | non_additive | ratio
+    unit: Mapped[str] = mapped_column(String(20), default="number")    # currency | percentage | quantity | number | days
+    date_basis: Mapped[str] = mapped_column(String(300), default="")
+    exclusions: Mapped[str] = mapped_column(Text, default="")
+    assumptions: Mapped[list] = mapped_column(JSON, default=list)      # open business decisions, shown wherever the measure is
+    owner: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(20), default="draft")   # draft | approved | retired
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    approved: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)    # the copy in force, with version, approver and date
+    updated_by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class BusinessMeasureVersion(Base):
+    """Every saved, approved or retired state of a measure."""
+    __tablename__ = "business_measure_versions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    measure_id: Mapped[int] = mapped_column(ForeignKey("business_measures.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    action: Mapped[str] = mapped_column(String(20))                   # saved | approved | retired
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=now)

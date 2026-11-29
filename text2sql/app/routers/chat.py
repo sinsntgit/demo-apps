@@ -73,7 +73,20 @@ def run_dto(r: QueryRun, rows: bool = True) -> dict:
             "warnings": (r.context or {}).get("warnings") or [],
             "issue_type": r.issue_type or "", "issue_label": ISSUE_TYPES.get(r.issue_type or "", ""),
             "issue_status": r.issue_status or "", "issue_resolution": r.issue_resolution or "",
-            "currency": currency}
+            "currency": currency, "answer_source": (r.context or {}).get("source"), "measures": _measures(r, columns)}
+
+
+def _measures(r: QueryRun, columns: list) -> list:
+    """The approved definitions behind this answer's columns (shown under the answer)."""
+    from sqlalchemy.orm import object_session
+    from .. import measures
+    db = object_session(r)
+    if db is None or r.status != "success" or not columns:
+        return []
+    try:
+        return measures.for_columns(db, r.connection_id, columns)
+    except Exception:
+        return []
 
 
 def _currency(r: QueryRun) -> str:

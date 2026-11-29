@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import concurrent.futures
+import contextvars
 import json
 
 from . import connectors, graph, llm, matching, predict, retrieval, rowfilter, security, sqlguard, summarize
@@ -218,9 +219,20 @@ def scrub_error(msg: str) -> str:
     return msg.strip()[:400]
 
 
+# Accuracy tests in "blind" mode hide the verified example of the question being tested, so the AI must work it out
+# rather than copy it (app/evaluation.py). Empty in every other use.
+HIDDEN_EXAMPLES: "contextvars.ContextVar[frozenset]" = contextvars.ContextVar("hidden_examples", default=frozenset())
+
+
+def question_key(q: str) -> str:
+    return " ".join((q or "").lower().split()).rstrip(" ?.")
+
+
 def _approved(db: Session, conn_id: int, kind: str) -> list[TrainingItem]:
-    return list(db.scalars(select(TrainingItem).where(
+    items = list(db.scalars(select(TrainingItem).where(
         TrainingItem.connection_id == conn_id, TrainingItem.kind == kind, TrainingItem.status == "approved")))
+    hidden = HIDDEN_EXAMPLES.get()
+    return [i for i in items if question_key(i.question) not in hidden] if hidden and kind == "sql_pair" else items
 
 
 def build_prompt(db: Session, conn: Connection, question: str, history: list[QueryRun], max_rows: int,
@@ -298,6 +310,10 @@ def _knowledge(db: Session, conn: Connection, question: str, earlier: list[str],
         parts.append("Other tables that exist (columns not shown): " + ", ".join(others))
     if g["text"]:
         parts.append("\n## Join paths\n" + g["text"])
+    from . import measures
+    governed = measures.prompt_section(db, conn.id)
+    if governed:
+        parts.append("\n" + governed)
     if doc_hits:
         parts.append("\n## Business documentation")
         parts += [f"### {d.title or d.document_name or 'Note'}\n{d.content}" for d in doc_hits]
@@ -306,7 +322,8 @@ def _knowledge(db: Session, conn: Connection, question: str, earlier: list[str],
         parts += [f"Question: {p.question}\nSQL:\n{p.sql}" + (f"\nAnalysis: {p.content}" if p.content.strip().startswith("{") else "")
                   for p in ex]
     context = {"tables": [connectors.table_fqn(t) for t, _ in chosen], "examples": [p.id for p in ex],
-               "docs": [d.id for d in doc_hits], "join_paths": len(g["edges"]), "entities": g["entities"]}
+               "docs": [d.id for d in doc_hits], "join_paths": len(g["edges"]), "entities": g["entities"],
+               "measures": governed.count("\n- ")}
     return "\n\n".join(parts), context
 
 
@@ -361,7 +378,7 @@ def _call(run: QueryRun, model: LLMModel, system: str, user: str) -> dict:
 def generate(db: Session, run: QueryRun, conn: Connection, model: LLMModel, history: list[QueryRun], cfg: dict):
     """Ask the model for SQL; fills run.generated_sql / status. Does not execute."""
     system, user, context = build_prompt(db, conn, run.question, history, cfg["max_rows"], cfg["predictive_enabled"])
-    run.context = context
+    run.context = {**context, "demo_model": bool(getattr(model, "is_demo", False))}
     try:
         ans = _call(run, model, system, user)
     except llm.LLMError as e:
@@ -423,7 +440,31 @@ def execute(db: Session, run: QueryRun, conn: Connection, cfg: dict, model: LLMM
     _mask(conn, checked, res)
     run.final_sql = checked.sql
     run.context = {**(run.context or {}), "filters": applied}      # which row filters were enforced
+    run.context["source"] = answer_source(db, conn, run)
     return _finish(run, res, cfg, spec)
+
+
+def _sql_key(sql: str, db_type: str) -> str:
+    """SQL in one canonical form, so the same query written with other spacing or case compares equal."""
+    import sqlglot
+    try:
+        return sqlglot.parse_one(sql, read=sqlguard.SQLGLOT_DIALECT.get(db_type, "duckdb")).sql(normalize=True, pretty=False).lower()
+    except Exception:
+        return " ".join((sql or "").lower().split())
+
+
+def answer_source(db: Session, conn: Connection, run: QueryRun) -> dict:
+    """Where an answer's SQL came from, shown with every answer: a demo stand-in model, a person's edit, the same SQL as a
+    verified example, or written now by the AI model."""
+    if (run.context or {}).get("demo_model"):
+        return {"kind": "demo", "label": "Demo stand-in model, not a real AI model"}
+    if run.edited:
+        return {"kind": "edited", "label": "SQL edited by a person"}
+    key = _sql_key(run.final_sql, conn.db_type)
+    for p in _approved(db, conn.id, "sql_pair"):
+        if p.sql and _sql_key(p.sql, conn.db_type) == key:
+            return {"kind": "verified", "label": "Same SQL as a verified example", "example": p.question[:200]}
+    return {"kind": "live", "label": f"Written by {run.model_label or 'the AI model'} for this question"}
 
 
 def _finish(run: QueryRun, res: dict, cfg: dict, spec: dict | None):

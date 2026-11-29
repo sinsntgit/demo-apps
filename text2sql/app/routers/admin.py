@@ -142,6 +142,7 @@ class ModelIn(BaseModel):
     is_default: bool = False
     price_in: float = 0
     price_out: float = 0
+    is_demo: bool = False       # a stand-in for demos and tests: its answers are labelled so on screen
     scope: str = "company"      # company: only this company | platform: a shared model (platform administrators)
 
 
@@ -159,7 +160,8 @@ def _model(m: LLMModel) -> dict:
     return {"id": m.id, "name": m.name, "provider": m.provider, "model_id": m.model_id, "base_url": m.base_url,
             "has_key": bool(m.api_key_enc), "effort": m.effort, "enabled": m.enabled, "is_default": m.is_default,
             "price_in": m.price_in, "price_out": m.price_out, "scope": "platform" if m.company_id is None else "company",
-            "share_all": m.share_all, "shared_companies": m.shared_companies or []}
+            "share_all": m.share_all, "shared_companies": m.shared_companies or [],
+            "is_demo": bool(m.is_demo)}
 
 
 def _editable(admin: User, item) -> bool:
@@ -185,6 +187,7 @@ def _apply_model(m: LLMModel, body: ModelIn, db: Session):
     m.name, m.provider, m.model_id = body.name.strip(), body.provider, body.model_id.strip()
     m.base_url, m.effort, m.enabled = body.base_url.strip(), body.effort, body.enabled
     m.price_in, m.price_out = body.price_in, body.price_out
+    m.is_demo = body.is_demo
     if body.api_key:
         m.api_key_enc = security.encrypt(body.api_key.strip())
     if body.is_default:          # one default among the company's own models, or among the platform's

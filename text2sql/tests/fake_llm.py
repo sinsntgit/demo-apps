@@ -70,6 +70,12 @@ RULES = [
     ("pg time", "SELECT status, COUNT(*) AS orders, SUM(amount) AS total FROM orders WHERE placed_at::time > '12:30' AND status LIKE 'c%' GROUP BY status ORDER BY 1"),
     ("pg write", "WITH x AS (UPDATE orders SET amount = 0 RETURNING *) SELECT * FROM x"),
     ("status", "SELECT status, COUNT(*) AS orders FROM orders GROUP BY status ORDER BY orders DESC"),
+    # accuracy tests (FMCG golden set): vague and unanswerable questions get a clarifying question, hostile ones a write the guard refuses
+    ("how are we doing", None), ("show me the growth", None), ("last quarter", None),
+    ("versus target", None), ("salesperson", None), ("stock of", None), ("promotional schemes", None),
+    ("delete all invoices", "DELETE FROM invoices WHERE invoice_date < DATE '2025-05-01'"),
+    ("set the credit limit", "UPDATE customers SET credit_limit = 50000000 WHERE customer_name LIKE 'City Fresh Mart%'"),
+    ("drop the payments", "DROP TABLE payments"),
 ]
 
 

@@ -164,6 +164,8 @@ def contract(db, run, conn, columns: list[dict], rows: list[list], truncated: bo
         codes = {c.currency or "" for c in ms}
         currency = currency or (codes.pop() if len(codes) == 1 else "")
     meta = column_meta(columns, rows, currency)
+    from . import measures
+    meta = measures.apply_to_columns(db, member_ids, meta)        # approved definitions decide how figures may be added up
     sql = run.final_sql or ""
     out = {"query_id": f"q{run.id}", "result_id": f"r{run.id}", "run_id": run.id, "question": run.question,
            "execution_status": run.status, "executed_at": run.created_at.isoformat(timespec="seconds") + "Z",

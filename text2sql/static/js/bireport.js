@@ -2,7 +2,7 @@
 // components below exist; every text goes through h() (text nodes, never HTML); every number shown was computed on the
 // server (KPIs, totals) or is drawn from the answer's own rows by the same chart and table code as the Ask page.
 import { h, fill, fmtNum, fmtCompact, fmtTime } from './core.js';
-import { chartBlock, dataTable } from './results.js';
+import { chartBlock, dataTable, measureDetails } from './results.js';
 
 const KIND = { fact: ['Fact', 'good'], interpretation: ['Interpretation', 'info'], recommendation: ['Recommendation', 'warn'] };
 
@@ -66,6 +66,7 @@ export function renderReport(payload, opts = {}) {
         `${prev.change_pct >= 0 ? '▲' : '▼'} ${Math.abs(prev.change_pct).toLocaleString()}% vs ${String(prev.period).replace(/ 00:00:00$/, '')} (${formatValue(prev.value, meta, c.format, cur)})`) : null,
       v.blanks ? h('div', { class: 'small dim' }, `${v.blanks} blank value${v.blanks === 1 ? '' : 's'} left out`) : null,
       v.caution ? h('div', { class: 'small', style: 'color:var(--warn)' }, '⚠ ', v.caution) : null,
+      meta.measure ? measureDetails(meta.measure, { compact: true }) : null,
       source(c));
   }
 

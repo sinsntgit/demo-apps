@@ -412,4 +412,27 @@ def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
         para(pdf.l_margin, W, "•  " + n, 8.5, "", 70, 1)
     if not notes:
         para(pdf.l_margin, W, "No answers were left out and no columns changed.", 8.5, "", 70, 1)
+    defs = definitions_used(payload)
+    if defs:
+        room(18)
+        para(pdf.l_margin, W, "Definitions used", 11, "B", 25, 1)
+        for m in defs:
+            room(12)
+            para(pdf.l_margin, W, f"•  {m['name']} (definition v{m['version']}, approved{' ' + str(m['approved_at'])[:10] if m.get('approved_at') else ''}): {m['formula']}"
+                 + (f" Date basis: {m['date_basis']}." if m.get("date_basis") else "") + (f" Excludes: {m['exclusions']}" if m.get("exclusions") else ""),
+                 8.5, "", 70, 0.5)
+            for a in m.get("assumptions", []):
+                para(pdf.l_margin + 4, W - 4, f"Not yet decided: {a['text']}", 7.5, "", 130, 0.5)
     return bytes(pdf.output())
+
+
+def definitions_used(payload: dict) -> list[dict]:
+    """The approved business measures behind the report's columns, once each."""
+    out, seen = [], set()
+    for r in payload.get("results", {}).values():
+        for col in (r.get("contract") or {}).get("columns", []):
+            m = col.get("measure")
+            if m and m["key"] not in seen:
+                seen.add(m["key"])
+                out.append(m)
+    return out
