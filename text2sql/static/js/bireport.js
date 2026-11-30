@@ -58,16 +58,17 @@ export function renderReport(payload, opts = {}) {
     const cur = meta.currency || k?.reporting_context.currency;
     const def = k?.business_definitions?.find(b => b.metric === c.data.value_column);
     const prev = v.previous;
+    const show = x => !(c.format?.hide || []).includes(x);       // the editor can leave details off a card (Edit → KPI card)
     return h('div', { class: 'bi-kpi', title: def ? `${def.title}: ${def.definition}` : '' },
       h('div', { class: 'bi-kpi-label' }, c.title || meta.label || c.data.value_column),
       h('div', { class: 'bi-kpi-value' }, formatValue(v.value, meta, c.format, cur)),
-      v.period ? h('div', { class: 'small dim' }, String(v.period).replace(/ 00:00:00$/, '')) : null,
-      prev && prev.change_pct != null ? h('div', { class: 'bi-kpi-delta ' + (prev.change_pct >= 0 ? 'up' : 'down') },
+      v.period && show('period') ? h('div', { class: 'small dim' }, String(v.period).replace(/ 00:00:00$/, '')) : null,
+      prev && prev.change_pct != null && show('change') ? h('div', { class: 'bi-kpi-delta ' + (prev.change_pct >= 0 ? 'up' : 'down') },
         `${prev.change_pct >= 0 ? '▲' : '▼'} ${Math.abs(prev.change_pct).toLocaleString()}% vs ${String(prev.period).replace(/ 00:00:00$/, '')} (${formatValue(prev.value, meta, c.format, cur)})`) : null,
-      v.blanks ? h('div', { class: 'small dim' }, `${v.blanks} blank value${v.blanks === 1 ? '' : 's'} left out`) : null,
-      v.caution ? h('div', { class: 'small', style: 'color:var(--warn)' }, '⚠ ', v.caution) : null,
-      meta.measure ? measureDetails(meta.measure, { compact: true }) : null,
-      source(c));
+      v.blanks && show('notes') ? h('div', { class: 'small dim' }, `${v.blanks} blank value${v.blanks === 1 ? '' : 's'} left out`) : null,
+      v.caution && show('notes') ? h('div', { class: 'small', style: 'color:var(--warn)' }, '⚠ ', v.caution) : null,
+      meta.measure && show('definition') ? measureDetails(meta.measure, { compact: true }) : null,
+      show('source') ? source(c) : null);
   }
 
   function chart(c) {

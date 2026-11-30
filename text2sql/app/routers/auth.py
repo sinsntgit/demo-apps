@@ -57,7 +57,7 @@ def _me(user: User, db: Session, scope: str) -> dict:
     company = db.get(Company, user.company_id) if user.company_id else None
     return {"id": user.id, "email": user.email, "name": user.name, "role": user.role,
             "totp_enabled": user.totp_enabled, "recovery_codes_left": len(user.recovery_codes or []),
-            "requirements": _requirements(user, settings), "scope": scope, "app_name": config.APP_NAME,
+            "requirements": _requirements(user, settings), "scope": scope, "app_name": config.APP_NAME, "app_tagline": config.APP_TAGLINE, "app_full_name": config.APP_FULL_NAME,
             "enforce_2fa": settings["enforce_2fa"], "sees_sql": sees_sql(user),
             "company": {"id": company.id, "name": company.name, "has_logo": bool(company.logo_file),
                         "pptx_template": company.pptx_template or ""} if company else None,

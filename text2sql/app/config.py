@@ -14,6 +14,8 @@ FILES_DIR.mkdir(parents=True, exist_ok=True)
 DATABASE_URL = os.environ.get("T2S_DATABASE_URL", f"sqlite:///{DATA_DIR / 'text2sql.db'}")
 
 APP_NAME = os.environ.get("T2S_APP_NAME", "AskData")
+APP_TAGLINE = os.environ.get("T2S_APP_TAGLINE", "An AI Powered BI Assistant")
+APP_FULL_NAME = f"{APP_NAME} - {APP_TAGLINE}" if APP_TAGLINE else APP_NAME
 COOKIE_NAME = "t2s_session"
 COOKIE_SECURE = os.environ.get("T2S_COOKIE_SECURE", "0") == "1"   # set to 1 behind HTTPS
 
@@ -57,7 +59,7 @@ DEFAULT_SETTINGS = {
     "combined_step_max_rows": 200000,   # rows one source may return to a combined answer before it fails
     "combined_total_max_rows": 500000,  # rows held across all sources of one combined answer
     "combined_max_keys": 1000,     # keys one step may pass to a later step (WHERE x IN ({{s1.col}}))
-    # AI based Business Intelligence Assistant: may the AI see small computed totals (never rows) to write observations?
+    # AI Powered BI Assistant: may the AI see small computed totals (never rows) to write observations?
     "bi_ai_sees_totals": False,
     # business measures: must a different steward/admin approve a measure than the person who last changed it?
     "measure_four_eyes": False,

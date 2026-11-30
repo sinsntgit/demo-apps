@@ -1,6 +1,6 @@
 <section id="start" data-title="Getting started">
 <h2>Getting started</h2>
-<p>AskData turns a question written in plain English into a SQL query, runs it on your database and shows the answer as a chart, a table and a short summary. You never need to write SQL, but you can always see it, check it and correct it.</p>
+<p><b>AskData - An AI Powered BI Assistant</b> turns a question written in plain English into a SQL query, runs it on your database and shows the answer as a chart, a table and a short summary. You never need to write SQL, but you can always see it, check it and correct it.</p>
 <h3>The five-step flow</h3>
 <ol>
 <li><b>Pick a data model</b> — the database (or folder of Excel / CSV files) you want to ask about.</li>
@@ -97,7 +97,7 @@
 <figure><img src="/static/help/img/report-incorrect.png" alt="The Report an incorrect answer window with What is incorrect and Why fields and a Send for review button"><figcaption>Both fields are required: a steward needs to know what to fix.</figcaption></figure>
 <p>Under the answer you then see <b>⏳ Reported … waiting for a data steward</b>. When a steward has dealt with it, this changes to <b>✓ Corrected by a data steward</b> (ask the question again to get the corrected answer) or <b>Reviewed by a data steward</b> with their explanation if the answer was in fact right. Press <b>Change</b> to take a report back while it is still waiting.</p>
 <h3>If your account shows results only</h3>
-<p>An administrator can set an account to show <b>results only</b>. Answers then show the chart, table and summary and a short sentence on how the question was answered — but no SQL and no Python code, and there is no <i>Review SQL before running</i>, <i>Edit SQL</i> or <i>Fix it</i>. You still say whether each answer is right with <b>✓ Yes, correct</b> or <b>✗ No, something is wrong</b>, and your reports reach the data stewards in the same way.</p>
+<p>An administrator can set an account to show <b>results only</b>. Answers then show the chart, table, summary and what the figures cover (period, conditions, data filters) — but no SQL and no Python code, no AI model name or where the answer came from, no explanation of the query and no measure definitions (in answers and in AI reports, their PDFs and decks), and there is no <i>Review SQL before running</i>, <i>Edit SQL</i> or <i>Fix it</i>. You still say whether each answer is right with <b>✓ Yes, correct</b> or <b>✗ No, something is wrong</b>, and your reports reach the data stewards in the same way.</p>
 <figure><img src="/static/help/img/results-only-answer.png" alt="An answer with a chart and the question Are these results correct, without any SQL"><figcaption>An answer for a results-only account.</figcaption></figure>
 <figure><img src="/static/help/img/edit.png" alt="The SQL editor open on an answer with a Run edited SQL button"><figcaption>Editing the SQL. Only a single read-only SELECT is accepted.</figcaption></figure>
 <p>Depending on how your administrator has set things up, feedback from analysts is either used immediately or first sent to a data steward for approval. Feedback from stewards and administrators is always used immediately.</p>
@@ -325,7 +325,7 @@
 <table>
 <tr><th>To…</th><th>Do this</th></tr>
 <tr><td>Add an object</td><td><b>Drag</b> it from the <i>Objects</i> list on the left and drop it where you want it on the page — a blue edge shows where it will land. Or simply click it to add it at the end.</td></tr>
-<tr><td>Add results from chats</td><td>Drag or click <b>Result from a chat</b>, then tick as many of your answered questions as you like. They are inserted where you dropped.</td></tr>
+<tr><td>Add results from chats</td><td>Drag or click <b>Result from a chat</b>, then tick as many of your answered questions as you like - the <b>Data model</b> list narrows them to one data model, or shows all. They are inserted where you dropped.</td></tr>
 <tr><td>Move an object</td><td>Drag it by the <b>⠿</b> handle at its top-left and drop it on another object (before or after it). The <b>↑ ↓</b> buttons do the same one step at a time.</td></tr>
 <tr><td>Put objects side by side</td><td>Use the width buttons on each object: <b>Full</b>, <b>⅔</b>, <b>½</b>, <b>⅓</b>. Objects sit next to each other while they fit across the page — two halves, three thirds, or a third beside two-thirds — and wrap to a new row when they do not.</td></tr>
 <tr><td>Remove an object</td><td>Press <b>✕</b> on it.</td></tr>
@@ -419,11 +419,12 @@
 <p>A placeholder that does not exist (a typing mistake) is refused when you save the schedule. Each outside address gets its own email, so recipients never see each other's addresses.</p>
 </section>
 
-<section id="bi-assistant" data-title="AI based Business Intelligence Assistant">
-<h2>AI based Business Intelligence Assistant</h2>
-<p>The assistant turns several answered questions into a management report: KPI cards, charts, tables, key figures and points for attention, grouped into sections for the audience you choose. Start it from <b>History</b> (your query library) or from <b>Reports → ✨ AI based Business Intelligence Assistant</b>.</p>
+<section id="bi-assistant" data-title="AI Powered BI Assistant">
+<h2>AI Powered BI Assistant</h2>
+<p>The assistant turns several answered questions into a management report: KPI cards, charts, tables, key figures and points for attention, grouped into sections for the audience you choose. Start it from <b>History</b> (your query library) or from <b>Reports → ✨ AI Powered BI Assistant</b>.</p>
 <ol>
 <li>In <b>History</b>, tick two or more answered questions and press <b>✨ Generate report</b>. Only questions that ran successfully can be ticked; hover over the others to see why (failed, blocked, waiting for more detail).</li>
+<li>The <b>Data model</b> list above the answers narrows them to one data model; <b>All data models</b> shows every answer (the choice is remembered).</li>
 <li>Optionally give a title, the audience (CEO, CFO, sales leader…), a template (sales, finance, inventory, customer, executive review) and the AI model.</li>
 <li>Press <b>✨ Generate report</b>. The AI plans the sections and proposes the charts; AskData checks the proposal and computes every figure; the preview opens.</li>
 </ol>
@@ -439,7 +440,7 @@
 </ul>
 <figure><img src="/static/help/img/bi-checks.png" alt="The checks panel listing two parts removed for unsafe text and two AI statements removed because their figure did not match the data"><figcaption>What the checks removed, and why.</figcaption></figure>
 <h3>What the AI sees</h3>
-<p>By default the AI sees only each question, its column names and meanings (date, category, amount, percentage…), the row counts and how many different values a column has — <b>no figures at all</b>. An administrator can switch on <b>Let the AI see small totals</b> (Admin → Settings → AI based Business Intelligence Assistant): the AI then also sees totals, the first and last period of a trend and the top 5 of each breakdown, so it can write richer observations — never individual rows, never hidden columns. Every report generated is recorded in the audit log with the mode it used.</p>
+<p>By default the AI sees only each question, its column names and meanings (date, category, amount, percentage…), the row counts and how many different values a column has — <b>no figures at all</b>. An administrator can switch on <b>Let the AI see small totals</b> (Admin → Settings → AI Powered BI Assistant): the AI then also sees totals, the first and last period of a trend and the top 5 of each breakdown, so it can write richer observations — never individual rows, never hidden columns. Every report generated is recorded in the audit log with the mode it used.</p>
 <h3>Industry samples with ready-made reports</h3>
 <p>Five more sample data models show AskData in other industries. All their data is invented, in Indian rupees, from April 2025 to October 2026, with 31 October 2026 as the as-of date. Each comes with its own field dictionary, business notes, verified questions with SQL, approved measures (with their open decisions), questions to try on the Ask page, and a <b>ready-made executive report</b> under <b>Reports</b>, arranged for its industry:</p>
 <table>
@@ -498,10 +499,16 @@
 <ul>
 <li><b>💾 Save report</b> in the preview keeps it under Reports (marked <i>✨ AI report</i>). It stores the questions' queries, not the numbers: every time it is opened it is re-run with the latest data, for the person looking at it — their data filters apply, and parts from data models they cannot use are left out. <b>⟳ Refresh</b> re-runs it now.</li>
 <li><b>Key figures</b> and <b>points for attention</b> are recalculated from the data every time the report opens, so they always match the charts. They can be removed as a block, not reworded.</li>
+<li><b>Statements with figures are checked for each reader.</b> A statement written by the AI (or, for readers whose data is filtered, by a person) is shown only if every figure in it matches what that reader can see; otherwise it is hidden and a note says so. A North-only reader never sees a company total written into a statement.</li>
 <li><b>✎ Edit</b> (owner, or people it was shared with to edit): change the title, description and audience; move sections and parts up or down; remove them; rename them; change a chart only to the types its data supports (for example bars to a donut when there are at most 8 slices, never a line chart without dates); set number formats and widths; rewrite AI statements (they are then marked <span class="badge">✍ edited</span>); <b>✨ Regenerate</b> asks the AI for a new version of one section. <b>👁 Preview changes</b> shows the result, checked by the server; <b>Save as new version</b> keeps it.</li>
+<li><b>Adding, changing and moving parts.</b> In <b>✎ Edit</b>, each section has <b>＋ Add</b>: choose a <i>KPI card</i>, <i>line, bar or donut chart</i>, <i>table</i>, <i>text</i> (an observation or recommendation, marked as written by a person) or <i>heading</i>, then the answer it comes from - one already in the report, or <b>＋ Another answer from my chats</b> (with a <b>Data model</b> filter). For a KPI card choose the figure and how to get one number (latest period, total, average, lowest, highest, number of rows) and whether to compare with the previous period; for charts the columns along the bottom and the figures; for tables the columns, rows and total row. <b>✎ Edit…</b> on a KPI card, chart or table changes what it shows; <b>Move to…</b> puts a part in another section; <b>＋ Add section</b> adds one; ✕ removes a part or section; ↑ ↓ reorder; the width (¼ … full) decides how parts share a row. Totals that would mislead - a rate added up, a “top 15” list totalled - are refused when you preview or save, with the reason.</li>
+<li><b>What a KPI card shows.</b> Under each card in the editor, <b>Show on the card</b> lets you keep or remove: the period date, the change on the previous period, the definition, the source line, and cautions and blanks. <b>Apply to all KPI cards</b> uses the same choice on every card, and new cards follow it. The choice holds on screen, in the PDF and in PowerPoint.</li>
 <li><b>🕘 Versions</b> lists every saved version with who saved it and the note; <b>Restore</b> brings one back as a new version, so nothing is lost. <b>⧉ Duplicate</b> makes your own copy; <b>👥 Share</b> works as for other reports.</li>
 <li><b>🖨 Print preview</b> shows the report on a page; <b>Print / save as PDF</b> uses your browser's print dialog.</li>
 </ul>
+<figure><img src="/static/help/img/bi-edit-add-part.png" alt="Adding a KPI card: kind of part, title, the answer it comes from, the figure, how to get one number and the width"><figcaption>＋ Add: a KPI card from an answer in the report.</figcaption></figure>
+<figure><img src="/static/help/img/bi-pick-data-model.png" alt="The assistant with the Data model list set to Sample: FMCG distribution, showing only its answers"><figcaption>Answers narrowed to one data model.</figcaption></figure>
+<figure><img src="/static/help/img/bi-edit-report.png" alt="The report editor: sections with ＋ Add, KPI cards with Show on the card choices, Move to…, and the preview"><figcaption>Editing an AI report.</figcaption></figure>
 <h3>Refreshing, and what changed at the source</h3>
 <ul>
 <li><b>⟳ Refresh</b> re-runs every question now, with your access, and says what happened: every answer ran (green); a question's columns <b>changed at the source</b> since the report was saved — a column no longer returned, a new column, or a different type (amber); or a question <b>could not be run</b> (red). Parts that use a missing column, or a question that failed, are left out and listed in the notes at the top. <b>The saved layout is never changed by a refresh</b>; to adapt the report, edit it and save a new version.</li>
@@ -567,7 +574,7 @@
 <ul><li>Query results — no rows, no totals, no charts</li><li>Anything from a predictive analysis: the model is fitted on the AskData server; the AI model only names the method and columns</li><li>Summaries (they are computed on the AskData server)</li><li>Database passwords or connection details</li><li>Literal values from database error messages</li></ul>
 </td></tr>
 </table>
-<p><b>Reports written by the AI based Business Intelligence Assistant</b> follow the same rule: the AI sees question and column names, not figures. An administrator can allow it to see small computed totals (never rows) — see <a href="#/help/bi-assistant">AI based Business Intelligence Assistant</a>.</p>
+<p><b>Reports written by the AI Powered BI Assistant</b> follow the same rule: the AI sees question and column names, not figures. An administrator can allow it to see small computed totals (never rows) — see <a href="#/help/bi-assistant">AI Powered BI Assistant</a>.</p>
 <p><b>One optional exception</b>, off by default and set per data model by an administrator: the distinct values of specific named columns (for example the list of order statuses) can be included to help the model write correct filters. Data models with this turned on show a badge “sample values shared with model” on the Data models page.</p>
 <p>If even table and column names must stay inside your network, your administrator can configure a self-hosted AI model.</p>
 </section>
@@ -956,6 +963,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 <p>Press <b>Save access</b>. Changes apply to the user's very next question, and to every report: a result from a data model someone can no longer use is hidden from them.</p>
 <h3>Data filters — limiting the rows people see</h3>
 <p>A data filter is a condition on one table. Whenever a person it applies to runs a query that touches that table, they only get the rows that meet the condition.</p>
+<p><b>It also follows the tables that refer to it.</b> A filter on <code>customers</code> (<i>region = 'North'</i>) also narrows every table that points to a customer - invoices by their customer, then invoice lines by their invoice, payments, credit notes and so on - so a question that never reads the customers table (monthly sales from invoice lines, say) still shows only North's figures. Links come from confirmed or suggested joins on the Relationships tab, and from columns named like another table's key (<code>invoice_no</code> in <i>write_offs</i> points to <i>invoices</i>); a join a steward rejected is never followed. Lookup tables such as products are not narrowed because sales refer to them. The list of data filters shows, under each condition, <b>Also narrows:</b> and the tables it reaches. This applies everywhere: Ask, shared chats, reports, AI reports, their PDF, PowerPoint and Excel exports, and scheduled emails.</p>
 <figure><img src="/static/help/img/filter-form.png" alt="The data filter form: table, condition, who it applies to"><figcaption>Adding a data filter.</figcaption></figure>
 <table>
 <tr><th>Field</th><th>Meaning</th><th>Example</th></tr>
@@ -1087,7 +1095,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 <tr><td>AI model that rephrases</td><td>The user's model</td><td>Pick a smaller, cheaper model here to keep rephrasing cheap; rewording does not need the most capable model.</td></tr>
 <tr><td>Allow predictive questions</td><td>On</td><td>Master switch for forecasts, predictions, segmentation, key drivers and anomalies. Users still opt in per question with <i>Use predictive capability</i>. See <a href="#/help/predictive">Predictive questions</a>.</td></tr>
 <tr><td>Rows a predictive question may read</td><td>50,000</td><td>Models need history, so predictive questions use this larger limit instead of <i>Maximum rows returned</i>.</td></tr>
-<tr><td>Let the AI see small totals (AI based Business Intelligence Assistant)</td><td>Off</td><td>When on, the AI writing a report also sees totals, trend ends and the top 5 of each breakdown — never rows.</td></tr>
+<tr><td>Let the AI see small totals (AI Powered BI Assistant)</td><td>Off</td><td>When on, the AI writing a report also sees totals, trend ends and the top 5 of each breakdown — never rows.</td></tr>
 <tr><td>Combined data models: data models in one, rows per step, rows per answer, keys passed between steps</td><td>4 · 200,000 · 500,000 · 1,000</td><td>See <a href="#/help/combined">Combined data models</a>.</td></tr>
 <tr><td>Keep result snapshots in chat history</td><td>On</td><td>Off = results are never stored by AskData; users re-run to see them again.</td></tr>
 <tr><td>When an analyst confirms or corrects SQL</td><td>Approval first</td><td>Whether analyst feedback trains the model straight away or waits in the review queue.</td></tr>

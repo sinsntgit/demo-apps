@@ -107,7 +107,7 @@ def schema(_: User = Depends(current_user)):
 
 @router.get("/options")
 def options(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """What the AI based Business Intelligence Assistant offers, and what its AI may see in this company."""
+    """What the AI Powered BI Assistant offers, and what its AI may see in this company."""
     from .. import industries
     lib = industries.for_company(db, user.company_id)
     return {"audiences": list(bi_ai.AUDIENCES), "templates": [{"key": k, "label": v.split(":")[0]} for k, v in bi_ai.TEMPLATES.items()],
@@ -127,7 +127,7 @@ def _industry_of(db: Session, user: User, contracts: dict) -> str:
 
 @router.post("/generate")
 def generate(body: GenerateIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """AI based Business Intelligence Assistant: plan and write a report from the selected answers, then validate it and
+    """AI Powered BI Assistant: plan and write a report from the selected answers, then validate it and
     compute every figure on the server. Nothing is saved yet (step 3)."""
     from .chat import _pick_model
     cfg = get_settings(db, user.company_id)
@@ -253,12 +253,26 @@ def _report(db: Session, user: User, report_id: int, edit: bool = False) -> Repo
     return r
 
 
-def _payload(db: Session, user: User, r: Report, spec: dict | None = None) -> dict:
+def _hide_foreign_figures(spec: dict, contracts: dict, data: dict) -> int:
+    """Statements written by the AI or a person are stored with the report; a figure in one may come from the author's view
+    (their access, or the totals the AI was shown). Each viewer sees such a statement only if every figure in it matches
+    their own figures, so a filtered viewer never reads someone else's totals. Computed statements are recomputed per
+    viewer already. Returns how many statements were hidden."""
+    views = [bi_ai.model_view(contracts[rid], data[rid], True) for rid in contracts if rid in data]
+    filtered = any((k.get("reporting_context") or {}).get("row_filters_applied") for k in contracts.values())
+    return len(bi_ai._check_statements(spec, bi_ai.allowed_numbers(views), ("ai", "user") if filtered else ("ai",)))
+
+
+def _payload(db: Session, user: User, r: Report, spec: dict | None = None, sources: dict | None = None) -> dict:
     from .. import reporting
-    contracts, data, problems = gather_sources(db, user, r.sources or {})
+    contracts, data, problems = gather_sources(db, user, sources if sources is not None else (r.sources or {}))
     clean, errors, warnings = bi.validate(_without(spec or r.spec, {p["result_id"] for p in problems}), contracts)
     if clean:
         clean = bi_ai.refresh_computed(clean, contracts, data)
+        hidden = _hide_foreign_figures(clean, contracts, data)
+        if hidden:
+            warnings.append(f"{hidden} statement{'s were' if hidden > 1 else ' was'} hidden: {'their' if hidden > 1 else 'its'} figures do not "
+                            "match the data you can see (they were written from someone else's view or from older data).")
     changes = column_changes(r.sources or {}, contracts)
     for ch in reversed(changes):
         warnings.insert(0, ch["text"])
@@ -266,6 +280,10 @@ def _payload(db: Session, user: User, r: Report, spec: dict | None = None) -> di
         warnings.insert(0, f"{p['message']} Its parts are not shown.")
     for e in errors:          # a saved report that no longer fits its data (a column renamed at the source, ...)
         warnings.append("No longer fits the data: " + e)
+    if not sees_sql(user):                        # results only: no technical measure definitions on screen, PDF or deck
+        for k in contracts.values():
+            k["columns"] = [{kk: vv for kk, vv in m.items() if kk != "measure"} for m in k["columns"]]
+            k["business_definitions"] = []
     owner = db.get(User, r.owner_id)
     return {"spec": clean, "errors": [], "warnings": warnings, "values": bi.resolve(clean, data) if clean else {},
             "results": {rid: {"contract": contracts[rid], "columns": data[rid]["columns"], "rows": data[rid]["rows"]} for rid in contracts},
@@ -328,7 +346,7 @@ def save_new(body: SaveIn, request: Request, user: User = Depends(current_user),
                components=[], kind="bi", sources=sources, version=0)
     db.add(r)
     db.flush()
-    _store_version(db, user, r, spec, body.note or "Created with the AI based Business Intelligence Assistant")
+    _store_version(db, user, r, spec, body.note or "Created with the AI Powered BI Assistant")
     audit(db, request, user, "bi.report_saved", r.title, f"report #{r.id} v{r.version} from {', '.join(sources)}")
     db.commit()
     return {"id": r.id, "version": r.version}
@@ -344,18 +362,26 @@ def open_report(report_id: int, user: User = Depends(current_user), db: Session 
 def preview_edit(report_id: int, body: SaveIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """The editor's unsaved changes, checked and computed like a saved report (nothing is stored)."""
     r = _report(db, user, report_id, edit=True)
-    out = _payload(db, user, r, body.spec)
+    out = _payload(db, user, r, body.spec, _with_added(db, user, r, body.result_ids))
     contracts = {rid: v["contract"] for rid, v in out["results"].items()}
     _, errors, _ = bi.validate(body.spec, contracts)
     out["errors"] = errors
     return out
 
 
+def _with_added(db: Session, user: User, r: Report, ids: list[str]) -> dict:
+    """The report's stored queries plus answers the editor adds - copied on the server from the editor's own successful answers,
+    never from the browser."""
+    new = [x for x in ids or [] if x not in (r.sources or {})]
+    return {**(r.sources or {}), **(_sources_from_runs(db, user, new) if new else {})}
+
+
 @router.put("/reports/{report_id}")
 def save_edit(report_id: int, body: SaveIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Save the editor's changes as a new version (checked like a generated report)."""
     r = _report(db, user, report_id, edit=True)
-    contracts, data, problems = gather_sources(db, user, r.sources or {})
+    sources = _with_added(db, user, r, body.result_ids)
+    contracts, data, problems = gather_sources(db, user, sources)
     spec, errors, _ = bi.validate(_without(body.spec, {p["result_id"] for p in problems}), contracts)
     spec = bi_ai.refresh_computed(spec, contracts, data) if spec else spec
     if problems:
@@ -363,7 +389,8 @@ def save_edit(report_id: int, body: SaveIn, request: Request, user: User = Depen
                                  + problems[0]["message"])
     if errors:
         raise HTTPException(400, "Not saved: " + " · ".join(errors[:5]))
-    srcs = dict(r.sources or {})
+    used = {(cc.get("data") or {}).get("result_id") for sec in spec["sections"] for cc in sec["components"]}
+    srcs = {k: v for k, v in sources.items() if k in (r.sources or {}) or k in used}     # answers added in the editor and used
     _remember_columns(srcs, contracts)            # older reports learn their columns on their first edit
     r.sources = srcs
     _store_version(db, user, r, spec, body.note or "Edited")
@@ -585,7 +612,7 @@ def export_xlsx(report_id: int, request: Request, user: User = Depends(current_u
     about = wb.active
     about.title = "About"
     for row in (("Report", r.title), ("Version", r.version), ("Refreshed (UTC)", out["refreshed_at"]), ("For", user.name or user.email),
-                ("Made with", "AI based Business Intelligence Assistant - figures computed from the data, re-run with your access"),
+                ("Made with", "AI Powered BI Assistant - figures computed from the data, re-run with your access"),
                 *((("Note", bi.ILLUSTRATIVE),) if bi.illustrative(out["results"]) else ())):
         about.append(row)
     about.append([])

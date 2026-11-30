@@ -1,6 +1,6 @@
 // Short pilot walkthrough (not part of the full video: record with  node demo/record.js p01-fmcg-pilot,
 // assemble with  python3 demo/assemble_short.py p01-fmcg-pilot <output-dir>). Six FMCG questions, their charts, and the
-// "Sales, Profitability and Receivables Review" built from them by the AI based Business Intelligence Assistant.
+// "Sales, Profitability and Receivables Review" built from them by the AI Powered BI Assistant.
 const { sleep, vo } = require('../lib');
 const state = require('../out/state.json');
 exports.step = 'FMCG pilot';

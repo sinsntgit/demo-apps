@@ -1,9 +1,9 @@
-// A saved report of the AI based Business Intelligence Assistant: view (re-run for whoever opens it), print preview,
+// A saved report of the AI Powered BI Assistant: view (re-run for whoever opens it), print preview,
 // versions, duplicate, share, and the editor. The editor changes a working copy of the specification; the server checks it
 // again on Preview and on Save (every save is a new version), so the browser can never save something the checks would refuse.
-import { h, fill, api, busy, fail, toast, modal, field, select, fmtTime, confirmDialog } from './core.js';
+import { h, fill, api, busy, fail, toast, modal, field, select, check, fmtTime, confirmDialog } from './core.js';
 import { renderReport } from './bireport.js';
-import { shareReport, scheduleReport, savedCopies } from './reports.js';
+import { shareReport, scheduleReport, savedCopies, dataModelFilter } from './reports.js';
 import { BI_TITLE } from './biassistant.js';
 
 const TYPE = { kpi: 'KPI card', line_chart: 'Line chart', bar_chart: 'Bar chart', stacked_bar_chart: 'Stacked bar chart', donut_chart: 'Donut chart',
@@ -108,6 +108,9 @@ export async function biReportView(root, id, def) {
     cleanup();
     let spec = JSON.parse(JSON.stringify(data.spec));
     let results = data.results;
+    const added = new Set();                              // answers added in the editor (the server copies their queries)
+    let seq = 0;
+    const newId = t => { let id; do { id = `u_${t.replace('_chart', '')}_${++seq}`; } while (spec.sections.some(x => x.components.some(c => c.component_id === id))); return id; };
     const contractOf = c => results[c.data?.result_id]?.contract;
     const preview = h('div', {});
     const notes = h('div', {});
@@ -116,7 +119,7 @@ export async function biReportView(root, id, def) {
     const reorder = s => s.components.forEach((c, i) => { c.layout = { ...c.layout, order: i }; });
 
     async function showPreview() {
-      const out = await api('POST', `/api/bi/reports/${id}/preview`, { spec });
+      const out = await api('POST', `/api/bi/reports/${id}/preview`, { spec, result_ids: [...added] });
       results = out.results;
       fill(notes, out.errors.length ? h('div', { class: 'banner bad small' }, h('b', {}, 'These parts would be removed when saving: '), h('ul', {}, out.errors.map(e => h('li', {}, e)))) : null);
       current?.destroy();
@@ -146,13 +149,146 @@ export async function biReportView(root, id, def) {
         it.source === 'computed' ? null : h('button', { class: 'btn sm ghost', title: 'Remove this statement', onclick: () => { c.items.splice(j, 1); drawList(); } }, '✕')))) : null;
       const computedNote = c.component_id.startsWith('computed_') ? h('div', { class: 'small dim' }, 'Recalculated from the data every time the report opens. Remove the whole block with ✕ if you do not want it.') : null;
       const text = c.type === 'section_heading' ? h('textarea', { style: 'min-height:44px', 'aria-label': 'Heading text', oninput: e => { c.text = e.target.value; } }, c.text || '') : null;
+      const si = spec.sections.indexOf(s);
+      const moveTo = spec.sections.length > 1 ? select([['', 'Move to…'], ...spec.sections.map((x, n) => [String(n), x.title || `Section ${n + 1}`]).filter(([n]) => Number(n) !== si)], '', v => {
+        if (v === '') return;
+        s.components.splice(i, 1); reorder(s);
+        const to = spec.sections[Number(v)]; to.components.push(c); reorder(to); drawList();
+      }, { 'aria-label': 'Move to another section', class: 'inline' }) : null;
+      const details = c.type === 'kpi' ? kpiDetails(c) : null;
       return h('div', { class: 'bi-edit-comp' }, h('div', { class: 'row wrap' },
         h('b', { class: 'small', style: 'min-width:110px' }, TYPE[c.type]), title, typeSel, span, fmt,
         h('span', { class: 'spacer' }),
+        ['kpi', 'line_chart', 'bar_chart', 'donut_chart', 'stacked_bar_chart', 'table'].includes(c.type)
+          ? h('button', { class: 'btn sm', title: 'Change what it shows', onclick: () => editPart(s, c) }, '✎ Edit…') : null, moveTo,
         h('button', { class: 'btn sm ghost', title: 'Move up', 'aria-label': 'Move up', onclick: () => { move(s.components, i, -1); reorder(s); drawList(); } }, '↑'),
         h('button', { class: 'btn sm ghost', title: 'Move down', 'aria-label': 'Move down', onclick: () => { move(s.components, i, 1); reorder(s); drawList(); } }, '↓'),
         h('button', { class: 'btn sm ghost danger', title: 'Remove', 'aria-label': 'Remove', onclick: () => { s.components.splice(i, 1); reorder(s); drawList(); } }, '✕')),
-        k ? h('div', { class: 'small dim' }, 'From “', k.question, '”') : null, computedNote, text, items);
+        k ? h('div', { class: 'small dim' }, 'From “', k.question, '”') : null, computedNote, text, details, items);
+    }
+
+    // what a KPI card shows under its figure; all on by default
+    const DETAILS = [['period', 'Period date'], ['change', 'Change vs previous period'], ['definition', 'Definition'], ['source', 'Source line'], ['notes', 'Cautions and blanks']];
+    function kpiDetails(c) {
+      const hidden = new Set(c.format?.hide || []);
+      const set = (k, on) => { on ? hidden.delete(k) : hidden.add(k); c.format = { ...c.format, hide: [...hidden] }; if (!hidden.size) delete c.format.hide; };
+      return h('div', { class: 'row wrap kpi-details', style: 'gap:2px 14px' }, h('span', { class: 'small dim' }, 'Show on the card:'),
+        DETAILS.map(([k, label]) => check(label, !hidden.has(k), on => set(k, on))),
+        h('button', { class: 'btn sm ghost', title: 'Use these choices on every KPI card of the report', onclick: () => {
+          spec.sections.forEach(x => x.components.forEach(o => { if (o.type === 'kpi') { o.format = { ...o.format, hide: [...hidden] }; if (!hidden.size) delete o.format.hide; } }));
+          drawList(); toast('Applied to every KPI card');
+        } }, 'Apply to all KPI cards'));
+    }
+
+    // ---- add or change a part: a KPI card, chart, table, text or heading, from an answer in the report or a new one
+    const PART = [['kpi', 'KPI card'], ['line_chart', 'Line chart (over time)'], ['bar_chart', 'Bar chart'], ['donut_chart', 'Donut chart (share of a total)'],
+      ['table', 'Table'], ['text_insight', 'Text (observation or recommendation)'], ['section_heading', 'Heading']];
+    async function pickAnswer() {
+      return new Promise(resolve => {
+        const dm = dataModelFilter(() => load());
+        const q = h('input', { type: 'search', placeholder: 'Search your questions…' });
+        const list = h('div', { class: 'card flush', style: 'max-height:46vh;overflow:auto' });
+        let rows = [];
+        const load = () => fill(list, rows.filter(r => dm.matches(r) && (!q.value || r.question.toLowerCase().includes(q.value.toLowerCase()))).slice(0, 150)
+          .map(r => h('button', { class: 'item', type: 'button', style: 'display:block;width:100%;text-align:left;background:none;border:0;cursor:pointer', onclick: () => { close?.(); resolve(r); } },
+            h('b', {}, r.question), h('div', { class: 'small dim' }, `${r.connection_name} · ${r.row_count} rows`))));
+        q.addEventListener('input', load);
+        let close;
+        modal('Add an answer from your chats', h('div', { class: 'stack' }, h('div', { class: 'row wrap', style: 'gap:8px;align-items:flex-end' }, dm.el, h('div', { style: 'flex:1;min-width:200px' }, q)), list), {
+          wide: true, actions: c => { close = c; return [h('button', { class: 'btn', onclick: () => { c(); resolve(null); } }, 'Cancel')]; } });
+        api('GET', '/api/chat/history').then(all => { rows = all.filter(r => r.status === 'success'); load(); }).catch(fail);
+      });
+    }
+
+    function editPart(s, c) {
+      const isNew = !c;
+      const part = c ? JSON.parse(JSON.stringify(c)) : { type: 'kpi', title: '', data: {}, layout: { column_span: 3, order: s.components.length }, format: {} };
+      const body = h('div', { class: 'stack' });
+      const answers = () => Object.entries(results).map(([rid, r]) => [rid, r.contract.question]);
+      const cols = () => results[part.data?.result_id]?.contract.columns || [];
+      const nums = () => cols().filter(m => ['currency', 'percentage', 'quantity', 'number'].includes(m.semantic_type)).map(m => [m.name, m.label || m.name]);
+      const dims = () => cols().filter(m => ['category', 'identifier', 'time'].includes(m.semantic_type)).map(m => [m.name, m.label || m.name]);
+      const times = () => cols().filter(m => m.semantic_type === 'time').map(m => [m.name, m.label || m.name]);
+      const pickOne = (label, options, key, hint) => field(label, select(options.length ? options : [['', 'None in this answer']], part.data[key] || options[0]?.[0] || '', v => { part.data[key] = v; }), hint);
+      const pickMany = (label, options, get, put) => field(label, h('div', { class: 'row wrap', style: 'gap:2px 12px' }, options.map(([n, l]) => check(l, get().includes(n), on => put(on ? [...get(), n] : get().filter(x => x !== n))))));
+      function draw() {
+        const t = part.type, answerSel = select([...answers(), ['__new', '＋ Another answer from my chats…']], part.data.result_id || answers()[0]?.[0] || '', async v => {
+          if (v === '__new') {
+            const r = await pickAnswer();
+            if (!r) return draw();
+            const rid = `r${r.id}`;
+            if (!results[rid]) { added.add(rid); const out = await api('POST', `/api/bi/reports/${id}/preview`, { spec, result_ids: [...added] }).catch(fail); if (out) results = out.results; }
+            if (!results[rid]) { toast('That answer cannot be used: it could not be run with your access.', true); return draw(); }
+            part.data = { result_id: rid };
+          } else part.data = { result_id: v };
+          draw();
+        });
+        if (!part.data.result_id && answers().length) part.data.result_id = answers()[0][0];
+        const needsAnswer = !['section_heading', 'text_insight'].includes(t);
+        const parts = [];
+        if (t === 'kpi') {
+          if (!part.data.value_column) part.data.value_column = nums()[0]?.[0];
+          parts.push(pickOne('Figure', nums(), 'value_column'),
+            field('How to get one number', select([['latest', 'Latest period'], ['sum', 'Total of all rows'], ['avg', 'Average of the rows'], ['min', 'Lowest'], ['max', 'Highest'], ['count', 'Number of rows'], ['none', 'The value (one-row answers)']],
+              part.data.aggregation || (times().length ? 'latest' : 'sum'), v => { part.data.aggregation = v; }), 'totals are refused for rates and for “top N” lists when saving'),
+            times().length ? check('Compare with the previous period', part.data.comparison === 'previous_period', on => { if (on) part.data.comparison = 'previous_period'; else delete part.data.comparison; }) : null);
+          part.data.aggregation = part.data.aggregation || (times().length ? 'latest' : 'sum');
+        } else if (t === 'line_chart' || t === 'bar_chart') {
+          const xs = t === 'line_chart' ? times() : dims();
+          if (!part.data.x_column) part.data.x_column = xs[0]?.[0];
+          if (!part.data.series?.length) part.data.series = nums().slice(0, 1).map(([n]) => ({ column: n, label: '' }));
+          parts.push(pickOne(t === 'line_chart' ? 'Along the bottom (time)' : 'Bars for each', xs, 'x_column'),
+            pickMany('Figures', nums(), () => part.data.series.map(x => x.column), v => { part.data.series = v.map(n => ({ column: n, label: '' })); }));
+          if (t === 'bar_chart') parts.push(h('div', { class: 'grid2' },
+            field('Direction', select([['vertical', 'Vertical bars'], ['horizontal', 'Horizontal bars']], part.data.orientation || 'vertical', v => { part.data.orientation = v; })),
+            field('Order', select([['none', 'As in the answer'], ['desc', 'Largest first'], ['asc', 'Smallest first']], part.data.sort || 'none', v => { part.data.sort = v; }))));
+        } else if (t === 'donut_chart') {
+          if (!part.data.category_column) part.data.category_column = dims()[0]?.[0];
+          if (!part.data.value_column) part.data.value_column = nums()[0]?.[0];
+          parts.push(pickOne('Slices for each', dims(), 'category_column', 'at most 8'), pickOne('Size of each slice', nums(), 'value_column', 'an amount that adds up'));
+        } else if (t === 'table') {
+          if (!part.data.columns?.length) part.data.columns = cols().map(m => m.name);
+          parts.push(pickMany('Columns', cols().map(m => [m.name, m.label || m.name]), () => part.data.columns, v => { part.data.columns = cols().map(m => m.name).filter(n => v.includes(n)); }),
+            h('div', { class: 'grid2' }, field('Rows to show', h('input', { type: 'number', min: 1, max: 500, value: part.data.max_rows || 25, oninput: e => { part.data.max_rows = Math.max(1, Math.min(500, Number(e.target.value) || 25)); } })),
+              h('div', { style: 'padding-top:24px' }, check('Total row', !!part.data.total_row, on => { part.data.total_row = on; }))));
+        } else if (t === 'text_insight') {
+          parts.push(field('Kind', select([['interpretation', 'Observation'], ['recommendation', 'Recommendation']], part.kind || 'interpretation', v => { part.kind = v; })),
+            field('Text', h('textarea', { style: 'min-height:80px', oninput: e => { part.text = e.target.value; } }, part.text || ''), 'figures in it are checked against each reader’s own data'),
+            field('Based on', select(answers(), part.evidence?.[0] || answers()[0]?.[0] || '', v => { part.evidence = [v]; })));
+        } else if (t === 'section_heading') {
+          parts.push(field('Text under the heading', h('textarea', { style: 'min-height:60px', oninput: e => { part.text = e.target.value; } }, part.text || '')));
+        }
+        fill(body,
+          h('div', { class: 'grid2' }, field('Kind of part', select(PART, t, v => {
+            part.type = v; const rid = part.data?.result_id; part.data = rid ? { result_id: rid } : {};
+            part.layout.column_span = v === 'kpi' ? 3 : v === 'donut_chart' ? 6 : 12; draw();
+          }, isNew ? {} : { disabled: true })), field('Title', h('input', { type: 'text', value: part.title || '', placeholder: t === 'text_insight' ? 'optional' : '', oninput: e => { part.title = e.target.value; } }))),
+          needsAnswer ? field('From the answer', answerSel) : null,
+          ...parts,
+          field('Width', select([[3, '¼ of the page'], [4, '⅓'], [6, '½'], [8, '⅔'], [12, 'Full width']], part.layout.column_span, v => { part.layout.column_span = Number(v); })));
+      }
+      draw();
+      modal(isNew ? `Add to “${s.title || 'section'}”` : `Edit ${TYPE[part.type]}`, body, {
+        wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
+          if (part.type === 'text_insight') {
+            if (!(part.text || '').trim()) return toast('Write the text first.', true);
+            part.kind = part.kind || 'interpretation'; part.evidence = part.evidence?.length ? part.evidence : [answers()[0]?.[0]].filter(Boolean); part.source = 'user'; delete part.items;
+            if (!part.evidence.length) return toast('The report needs at least one answer for a text to be based on.', true);
+          }
+          if (part.type === 'section_heading' && !(part.title || '').trim()) return toast('Give the heading a title.', true);
+          if (part.type !== 'text_insight' && part.type !== 'section_heading') {
+            if (!part.data.result_id) return toast('Choose the answer it shows.', true);
+            delete part.kind; delete part.text;
+          } else if (part.type === 'section_heading') { delete part.data; }
+          if (isNew && part.type === 'kpi') {                     // a new card shows the same details as the report's other cards
+            const other = spec.sections.flatMap(x => x.components).find(o => o.type === 'kpi');
+            if (other?.format?.hide?.length) part.format = { ...part.format, hide: [...other.format.hide] };
+          }
+          if (isNew) { part.component_id = newId(part.type); s.components.push(part); }
+          else s.components[s.components.indexOf(c)] = part;
+          reorder(s); close(); drawList(); await showPreview();
+          toast(notes.textContent ? 'Added - see the notes above the preview' : (isNew ? 'Added - review it in the preview, then save' : 'Changed - review it, then save'));
+        }) }, isNew ? 'Add' : 'Apply')] });
     }
 
     function drawList() {
@@ -163,10 +299,15 @@ export async function biReportView(root, id, def) {
             spec.sections[si] = out.section; drawList(); await showPreview();
             toast(out.errors.length || out.warnings.length ? `New section — ${out.errors.length + out.warnings.length} note(s) from the checks` : 'New section ready — review it, then save');
           }) }, '✨ Regenerate'),
+          h('button', { class: 'btn sm', title: 'Add a KPI card, chart, table, text or heading to this section', onclick: () => editPart(s, null) }, '＋ Add'),
           h('button', { class: 'btn sm ghost', 'aria-label': 'Move section up', onclick: () => { move(spec.sections, si, -1); drawList(); } }, '↑'),
           h('button', { class: 'btn sm ghost', 'aria-label': 'Move section down', onclick: () => { move(spec.sections, si, 1); drawList(); } }, '↓'),
           h('button', { class: 'btn sm ghost danger', 'aria-label': 'Remove section', onclick: () => { spec.sections.splice(si, 1); drawList(); } }, '✕')),
-        s.components.length ? s.components.map((c, i) => componentRow(s, c, i)) : h('div', { class: 'small dim' }, 'Empty section — it is left out when saved.'))));
+        s.components.length ? s.components.map((c, i) => componentRow(s, c, i)) : h('div', { class: 'small dim' }, 'Empty section — add parts with ＋ Add, or it is left out when saved.'))),
+        h('button', { class: 'btn', onclick: () => {
+          let n = 1; while (spec.sections.some(x => x.section_id === `u_section_${n}`)) n++;
+          spec.sections.push({ section_id: `u_section_${n}`, title: 'New section', description: '', components: [], role: 'main' }); drawList();
+        } }, '＋ Add section'));
     }
 
     const title = h('input', { type: 'text', value: spec.title, 'aria-label': 'Report title', oninput: e => { spec.title = e.target.value; } });
@@ -174,7 +315,7 @@ export async function biReportView(root, id, def) {
     const audience = h('input', { type: 'text', value: spec.audience || '', 'aria-label': 'Audience', oninput: e => { spec.audience = e.target.value; } });
     const note = h('input', { type: 'text', placeholder: 'What changed (optional, shown in Versions)' });
     const save = h('button', { class: 'btn primary', onclick: () => busy(save, async () => {
-      data = await api('PUT', `/api/bi/reports/${id}`, { spec, note: note.value });
+      data = await api('PUT', `/api/bi/reports/${id}`, { spec, note: note.value, result_ids: [...added] });
       toast(`Saved as version ${data.report.version}`); view();
     }) }, 'Save as new version');
     drawList();
@@ -182,7 +323,7 @@ export async function biReportView(root, id, def) {
       h('button', { class: 'btn', onclick: view }, 'Cancel'), h('button', { class: 'btn', onclick: e => busy(e.target, showPreview) }, '👁 Preview changes'), save),
     h('div', { class: 'bi-editor' },
       h('div', { class: 'stack' }, h('div', { class: 'card stack' }, field('Title', title), h('div', { class: 'grid2' }, field('Description', desc), field('Audience', audience)), field('Version note', note)),
-        h('p', { class: 'small muted', style: 'margin:0' }, 'Chart types offer only what the data supports. Statements you edit are marked as edited. Every change is checked again by the server when you preview or save.'),
+        h('p', { class: 'small muted', style: 'margin:0' }, '＋ Add puts a KPI card, chart, table, text or heading into a section - from an answer in the report or another one from your chats. ✎ Edit… changes what a part shows; Move to… puts it in another section; the width sets how parts share a row. Chart types offer only what the data supports. Every change is checked again by the server when you preview or save.'),
         list),
       h('div', { class: 'stack' }, h('h3', { style: 'margin:0' }, 'Preview'), notes, preview)));
     showPreview().catch(fail);

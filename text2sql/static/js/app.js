@@ -26,7 +26,7 @@ const allowed = r => !r.roles || r.roles.includes(state.me.role);
 async function boot() {
   try { state.me = await api('GET', '/api/auth/me'); }
   catch { state.me = null; return fill(app, loginView(boot)); }
-  document.title = state.me.app_name;
+  document.title = state.me.app_full_name || state.me.app_name;
   if (state.me.requirements.length || state.me.scope !== 'full') return fill(app, setupView(boot));
   shell();
 }
@@ -57,7 +57,7 @@ function shell() {
   const co = state.me.company;
   const company = co ? h('div', { class: 'company', title: co.name },
     co.has_logo ? h('img', { src: `/api/company/logo?v=${state.logoVersion || 0}`, alt: co.name + ' logo' }) : null, h('span', {}, co.name)) : null;
-  const nav = h('nav', { class: 'nav' }, h('div', { class: 'brand' }, h('i', {}, '▮▮'), state.me.app_name), company,
+  const nav = h('nav', { class: 'nav' }, h('div', { class: 'brand' }, h('i', {}, '▮▮'), h('span', {}, state.me.app_name, state.me.app_tagline ? h('small', { class: 'brand-tag' }, state.me.app_tagline) : null)), company,
     ROUTES.filter(r => allowed(r) && !r.hidden).map(r => r.sect ? h('div', { class: 'sect' }, r.sect) : h('a', { href: '#/' + r.path, 'data-path': r.path }, h('span', {}, r.icon), r.label)),
     h('div', { class: 'who' }, h('a', { href: '#/account', 'data-path': 'account', style: 'padding:4px 0' }, h('div', {}, h('b', {}, state.me.name || state.me.email), h('div', { class: 'dim' }, state.me.role))),
       h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { class: 'btn sm', onclick: toggleTheme, title: 'Switch light / dark theme' }, '◐ Theme'),

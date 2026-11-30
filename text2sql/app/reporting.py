@@ -826,7 +826,7 @@ def email_context(db, report: Report, sender, person: User | None, address: str,
             "report_title": report.title, "report_link": link,
             "owner_name": (owner.name or owner.email) if owner else "", "owner_email": owner.email if owner else "",
             "sender_name": (sender.from_name or sender.label) if sender else "", "sender_email": sender.from_email if sender else "",
-            "company": company.name if company else "", "app_name": config.APP_NAME}
+            "company": company.name if company else "", "app_name": config.APP_FULL_NAME}
 
 
 def fill_template(text: str, values: dict) -> str:
@@ -855,7 +855,7 @@ def make_snapshot(db, report: Report, trigger: str, send: bool) -> ReportSnapsho
     try:
         if not owner or not owner.is_active:
             raise RuntimeError("The report's owner account is disabled.")
-        if report.kind == "bi":                    # AI based Business Intelligence Assistant: its own PDF, same rules
+        if report.kind == "bi":                    # AI Powered BI Assistant: its own PDF, same rules
             from .routers import bi as bi_router
             pdf, notes = bi_router.report_pdf(db, owner, report)
             if trigger == "schedule":

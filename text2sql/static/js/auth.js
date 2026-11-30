@@ -2,7 +2,7 @@
 import { h, fill, api, busy, field, state, toast } from './core.js';
 
 const shell = (...kids) => h('div', { class: 'auth' }, h('div', { class: 'card stack' },
-  h('div', { class: 'brand' }, h('i', {}, '▮▮'), state.me?.app_name || 'AskData'), ...kids));
+  h('div', { class: 'brand' }, h('i', {}, '▮▮'), h('span', {}, state.me?.app_name || 'AskData', h('small', { class: 'brand-tag' }, state.me?.app_tagline || 'An AI Powered BI Assistant'))), ...kids));
 
 export function loginView(onDone) {
   const root = h('div', {});

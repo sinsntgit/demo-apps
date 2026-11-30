@@ -1,4 +1,4 @@
-"""PDF of a report of the AI based Business Intelligence Assistant (step 4), built on the server from the same payload the
+"""PDF of a report of the AI Powered BI Assistant (step 4), built on the server from the same payload the
 screen shows (re-run for the viewer). Uses the designer reports' chart drawing (`reporting.chart_panels` / `draw_panel`, which
 mirror the browser's chart rules) and fonts. Every page: report title and period in the header; generation time, data
 freshness and page numbers in the footer. KPI rows and section headings are never split from what follows; table headings
@@ -75,6 +75,10 @@ def _meta(res: dict, name: str) -> dict:
 def kpi_text(c: dict, res: dict, value: dict) -> dict:
     """A KPI card's texts (PDF and PowerPoint): label, value, change against the previous period, caution, blanks."""
     v = value or {}
+    hide = set((c.get("format") or {}).get("hide") or [])
+    if hide:                                              # details the report's editor chose to leave off this card
+        v = {**v, "previous": {} if "change" in hide else v.get("previous"), "caution": None if "notes" in hide else v.get("caution"),
+             "blanks": 0 if "notes" in hide else v.get("blanks")}
     m = _meta(res, c["data"]["value_column"])
     cur = m.get("currency") or (res.get("contract") or {}).get("reporting_context", {}).get("currency")
     prev = v.get("previous") or {}
@@ -264,6 +268,10 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
     def kpi_height(c, w):
         """The card's height for its content (a caution can take several lines), so nothing spills out of the box."""
         v = values.get(c["component_id"]) or {}
+        hide = set((c.get("format") or {}).get("hide") or [])
+        if hide:
+            v = {**v, "previous": {} if "change" in hide else v.get("previous"), "caution": None if "notes" in hide else v.get("caution"),
+                 "blanks": 0 if "notes" in hide else v.get("blanks")}
         h = 6 + text_h(c.get("title") or "x", 8.5, w - 6) + 9
         if (v.get("previous") or {}).get("change_pct") is not None:
             h += text_h("▲ 100% vs 2025-01-01", 7.5, w - 6)
@@ -439,7 +447,7 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
         para(pdf.l_margin, W, f"Data model{'s' if len(names) > 1 else ''}: {', '.join(names)}. Period {period or 'as in each answer'}. Re-run on {refreshed} with the access of {viewer}.", 8.5, "", 70, 1)
         room(14)
         para(pdf.l_margin, W, "How to read this report", 11, "B", 25, 1)
-    para(pdf.l_margin, W, f"Made with the AI based Business Intelligence Assistant. Every figure was computed by AskData from the data, re-run on {refreshed} with the access of {viewer}; the AI "
+    para(pdf.l_margin, W, f"Made with AskData - An AI Powered BI Assistant. Every figure was computed from the data, re-run on {refreshed} with the access of {viewer}; the AI "
          "wrote no numbers. Statements are marked as computed from the data, written by the AI, or edited by a person.", 8.5, "", 70, 1.5)
     if sample:
         para(pdf.l_margin, W, "•  " + ILLUSTRATIVE, 8.5, "", 70, 1)

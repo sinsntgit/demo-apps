@@ -70,9 +70,9 @@ def _get(db, user, report_id, edit=False, owner=False) -> Report:
 
 
 def _designer_only(r: Report):
-    """Reports made by the AI based Business Intelligence Assistant have their own API (/api/bi/reports)."""
+    """Reports made by the AI Powered BI Assistant have their own API (/api/bi/reports)."""
     if r.kind == "bi":
-        raise HTTPException(400, "This report was made by the AI based Business Intelligence Assistant; open it from Reports. "
+        raise HTTPException(400, "This report was made by the AI Powered BI Assistant; open it from Reports. "
                                  "Its PDF, PowerPoint and table exports are under ⬇ Export there.")
 
 

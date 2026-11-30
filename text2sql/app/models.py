@@ -243,7 +243,7 @@ class Report(Base):
     next_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)   # UTC
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
-    # AI based Business Intelligence Assistant: kind "bi" = a report specification 1.0 (spec) over stored queries (sources:
+    # AI Powered BI Assistant: kind "bi" = a report specification 1.0 (spec) over stored queries (sources:
     # {result_id: {run_id, connection_id, question, sql, plan}} copied on the server from the owner's answers); NULL = designer report
     kind: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     spec: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
@@ -252,7 +252,7 @@ class Report(Base):
 
 
 class ReportVersion(Base):
-    """Every saved version of an AI based Business Intelligence Assistant report: restorable, never changed."""
+    """Every saved version of an AI Powered BI Assistant report: restorable, never changed."""
     __tablename__ = "report_versions"
     id: Mapped[int] = mapped_column(primary_key=True)
     report_id: Mapped[int] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"), index=True)
@@ -265,7 +265,7 @@ class ReportVersion(Base):
 
 
 class ReportRefresh(Base):
-    """A manual refresh of an AI based Business Intelligence Assistant report: what failed and what changed at the source."""
+    """A manual refresh of an AI Powered BI Assistant report: what failed and what changed at the source."""
     __tablename__ = "report_refreshes"
     id: Mapped[int] = mapped_column(primary_key=True)
     report_id: Mapped[int] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"), index=True)

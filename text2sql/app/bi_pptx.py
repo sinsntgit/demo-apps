@@ -1,4 +1,4 @@
-"""A report of the AI based Business Intelligence Assistant as a PowerPoint deck (16:9), on the same design and company
+"""A report of the AI Powered BI Assistant as a PowerPoint deck (16:9), on the same design and company
 template as the report designer's decks (pptx_export.Deck). Built from the same payload as the screen and the PDF - the
 viewer's own refreshed figures - with the PDF's formatting (bi_pdf.kpi_text / table_cells / chart_cfg), so the three agree.
 
@@ -44,7 +44,7 @@ class BIDeck(Deck):
         head = " · ".join(x for x in ("Illustrative data" if self.sample else "", f"Period {self.period}" if self.period else "") if x)
         rendered = {"title": spec.get("title") or "Report", "description": spec.get("description") or "", "viewer": viewer,
                     "refreshed_at": payload.get("refreshed_at", ""), "header_text": head,
-                    "footer_text": "AI based Business Intelligence Assistant" + (" · illustrative data" if self.sample else "")}
+                    "footer_text": "AI Powered BI Assistant" + (" · illustrative data" if self.sample else "")}
         if logo:
             rendered["logo"] = str(logo)
         self.outline = []
@@ -278,7 +278,7 @@ class BIDeck(Deck):
     def notes_slide(self):
         s = self.content_slide("Notes and caveats")
         refreshed = (self.payload.get("refreshed_at") or "")[:16].replace("T", " ")
-        notes = [f"Made with the AI based Business Intelligence Assistant. Every figure was computed by AskData from the data, re-run on "
+        notes = [f"Made with AskData - An AI Powered BI Assistant. Every figure was computed from the data, re-run on "
                  f"{refreshed} UTC with the access of {self.r['viewer']}; the AI wrote no numbers. Statements are marked as computed from "
                  "the data, written by the AI, or edited by a person."]
         if self.sample:

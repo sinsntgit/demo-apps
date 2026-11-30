@@ -295,7 +295,7 @@ function settingsTab(el) {
       h('div', { class: 'card stack' }, h('h2', {}, 'Predictive analysis'),
         bool('predictive_enabled', 'Allow predictive questions (forecast, prediction, segmentation, key drivers, anomalies)', 'Users still choose it per question with “Use predictive capability” on the Ask page. The statistics run on this server; the AI model only names the method and never sees the data.'),
         h('div', { class: 'grid2' }, field('Rows a predictive question may read', num('analysis_max_rows'), 'models need history; normal answers keep the smaller limit above'))),
-      h('div', { class: 'card stack' }, h('h2', {}, 'AI based Business Intelligence Assistant'),
+      h('div', { class: 'card stack' }, h('h2', {}, 'AI Powered BI Assistant'),
         bool('bi_ai_sees_totals', 'Let the AI see small totals when it writes reports', 'Off by default: the AI then sees only the questions, column names and row counts, and every figure is computed here. When on, it also sees totals, the first and last period of a trend and the top 5 of each breakdown — never individual rows — so it can write richer observations. Every figure it writes is checked against the data; each report generated this way is recorded in the audit log.')),
       h('div', { class: 'card stack' }, h('h2', {}, 'Business measures'),
         bool('measure_four_eyes', 'A measure must be approved by someone other than the person who last changed it', 'Off by default, so a company with a single steward can approve its own definitions (each approval records who approved it). Turn on when two people should check every KPI definition.')),
@@ -374,7 +374,9 @@ function accessTab(el) {
       h('div', {}, h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, 'Data filters'), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: () => editFilter(c, null, data) }, '＋ Add filter')),
         c.filters.length ? h('div', { class: 'tbl-wrap', style: 'margin-top:8px;max-height:none' }, h('table', { class: 'tbl' },
           h('thead', {}, h('tr', {}, ['Table', 'Only rows where', 'Applies to', 'Note', ''].map(t => h('th', {}, t)))),
-          h('tbody', {}, c.filters.map(f => h('tr', {}, h('td', { class: 'mono' }, f.table_name), h('td', { class: 'mono' }, f.condition), h('td', {}, f.applies_to, f.enabled ? null : h('span', { class: 'badge bad', style: 'margin-left:6px' }, 'off')),
+          h('tbody', {}, c.filters.map(f => h('tr', {}, h('td', { class: 'mono' }, f.table_name), h('td', {}, h('span', { class: 'mono' }, f.condition),
+            (f.also_narrows || []).length ? h('div', { class: 'small dim', title: 'These tables refer to the filtered one (a confirmed or suggested join, or a column named like its key), so their rows are narrowed too' },
+              'Also narrows: ', f.also_narrows.join(', ')) : null), h('td', {}, f.applies_to, f.enabled ? null : h('span', { class: 'badge bad', style: 'margin-left:6px' }, 'off')),
             h('td', { class: 'small' }, f.description), h('td', { class: 'right nowrap' }, h('button', { class: 'btn sm', onclick: () => editFilter(c, f, data) }, 'Edit'), ' ',
               h('button', { class: 'btn sm danger', onclick: async () => { if (await confirmDialog('Delete data filter?', `${f.table_name}: ${f.condition} — the people it applied to will see all rows again.`, 'Delete')) { await api('DELETE', `/api/admin/filters/${f.id}`).catch(fail); draw(); } } }, 'Delete')))))))
           : h('p', { class: 'small dim', style: 'margin:6px 0 0' }, 'No filters: everyone with access sees all rows.')));
@@ -393,7 +395,7 @@ function accessTab(el) {
     const on = check('Filter is active', f ? f.enabled : true);
     modal(f ? 'Edit data filter' : `Add data filter — ${c.name}`, h('div', { class: 'stack' },
       h('datalist', { id: 'filter-tables' }, c.tables.map(t => h('option', { value: t }))),
-      field('Table', table, 'the filter applies wherever this table is used'), field('Only show rows where', cond, 'a condition on that table’s columns — what you would write after WHERE'),
+      field('Table', table, 'the filter applies wherever this table is used, and to tables that refer to it (invoices of the filtered customers, their lines, …)'), field('Only show rows where', cond, 'a condition on that table’s columns — what you would write after WHERE'),
       h('div', { class: 'small dim' }, 'Examples: ', h('span', { class: 'mono' }, "region = 'North'"), ' · ', h('span', { class: 'mono' }, "country IN ('IN', 'AE')"), ' · ', h('span', { class: 'mono' }, 'sales_rep_email = {user_email}'),
         h('br'), 'Placeholders filled in with the signed-in person’s details: ', h('span', { class: 'mono' }, data.placeholders.join('  ')), '.'),
       field('Applies to', who), field('Note', note), on,

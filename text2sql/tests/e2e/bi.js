@@ -85,10 +85,10 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await page.locator('#bi-host .bi-section').first().screenshot({ path: `${OUT}/bi-preview-phone.png` });
   });
 
-  await step('AI based Business Intelligence Assistant: pick answers, generate, preview', async () => {
+  await step('AI Powered BI Assistant: pick answers, generate, preview', async () => {
     await page.setViewportSize({ width: 1320, height: 900 });
     await page.goto(B + '#/reports'); await page.reload();
-    await page.click('button:has-text("AI based Business Intelligence Assistant")');
+    await page.click('button:has-text("AI Powered BI Assistant")');
     await page.waitForSelector('.modal .bi-pick-row'); await page.locator('.modal label.field', { hasText: 'Layout' }).locator('select').selectOption('standard');
     for (const q of ['revenue by region', 'revenue by month']) await page.locator('.modal .bi-pick-row', { has: page.locator(`.bi-pick-q:text-is("${q}")`) }).first().locator('input').check();
     await page.fill('.modal input[placeholder^="e.g. Sales, Profitability"]', 'Retail sales review');
@@ -113,7 +113,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
   });
 
   await step('a made-up figure from the AI is removed and the removal is shown', async () => {
-    await page.click('button:has-text("AI based Business Intelligence Assistant")'); await page.waitForSelector('.modal .bi-pick-row'); await page.locator('.modal label.field', { hasText: 'Layout' }).locator('select').selectOption('standard');
+    await page.click('button:has-text("AI Powered BI Assistant")'); await page.waitForSelector('.modal .bi-pick-row'); await page.locator('.modal label.field', { hasText: 'Layout' }).locator('select').selectOption('standard');
     for (const q of ['revenue by region', 'revenue by month']) await page.locator('.modal .bi-pick-row', { has: page.locator(`.bi-pick-q:text-is("${q}")`) }).first().locator('input').check();
     await page.fill('.modal input[placeholder^="e.g. Sales, Profitability"]', 'Fabricate and inject test');
     await page.click('.modal footer .primary'); await page.waitForSelector('.modal .bi-report', { timeout: 30000 });
@@ -319,6 +319,60 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     if (!(await dl.suggestedFilename()).endsWith('.pptx')) throw new Error('download');
   });
 
+  await step('edit an AI report: KPI card details, add a KPI and a section, move a part; the data model filter in the picker', async () => {
+    await page.goto(B + '#/reports'); await page.reload();
+    await page.locator('a, .item, tr', { hasText: 'CFO review' }).first().click();
+    await page.waitForSelector('.bi-report.executive');
+    await page.click('.page-head button:has-text("Edit")'); await page.waitForSelector('.bi-edit-comp');
+    const kpiRow = page.locator('.bi-edit-comp', { has: page.locator('.kpi-details') }).first();
+    await kpiRow.locator('label.check:has-text("Source line")').click();
+    await kpiRow.locator('label.check:has-text("Definition")').click();
+    await kpiRow.locator('button:has-text("Apply to all KPI cards")').click(); await page.waitForSelector('.toast:has-text("Applied to every KPI card")');
+    const byInput = async (sel, value) => page.evaluate(([sel, value]) => [...document.querySelectorAll(sel)].findIndex(el => [...el.querySelectorAll('input')].some(i => i.value === value)), [sel, value]);
+    const sec = page.locator('.bi-editor .card.stack').nth(await byInput('.bi-editor .card.stack', 'Sales trend and mix'));
+    await sec.locator('button:text-is("＋ Add")').click();
+    const m = page.locator('.modal');
+    await m.locator('label.field', { hasText: 'From the answer' }).locator('select').selectOption({ label: 'What is sales by product category?' });
+    await m.locator('label.field', { hasText: 'How to get one number' }).locator('select').selectOption('sum');
+    await m.locator('label.field', { hasText: 'Title' }).first().locator('input').fill('Net sales, all categories');
+    await page.setViewportSize({ width: 1320, height: 1100 }); await page.waitForTimeout(300);
+    await m.screenshot({ path: `${OUT}/bi-edit-add-part.png` });
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await m.locator('footer button:text-is("Add")').click();
+    await page.waitForFunction(() => [...document.querySelectorAll('.bi-edit-comp input')].some(i => i.value === 'Net sales, all categories'));
+    const bars = page.locator('.bi-edit-comp').nth(await byInput('.bi-edit-comp', 'Net sales by category'));
+    await bars.locator('select[aria-label="Move to another section"]').selectOption({ label: 'Customer and product profitability' });
+    await page.click('.bi-editor button:has-text("＋ Add section")');
+    await page.waitForFunction(() => [...document.querySelectorAll('.bi-editor input[aria-label="Section title"]')].some(i => i.value === 'New section'));
+    await page.locator('.bi-editor input[aria-label="Section title"]').last().fill('Notes from finance');
+    const ns = page.locator('.bi-editor .card.stack').last();
+    await ns.locator('button:text-is("＋ Add")').click();
+    await m.locator('label.field', { hasText: 'Kind of part' }).locator('select').selectOption('text_insight');
+    await m.locator('label.field', { hasText: 'Text' }).last().locator('textarea').fill('Collections need attention before the quarter close.');
+    await m.locator('footer button:text-is("Add")').click();
+    await page.waitForSelector('.bi-edit-comp:has-text("Insight")');
+    await page.setViewportSize({ width: 1320, height: 1800 }); await page.waitForTimeout(500);
+    await page.screenshot({ path: `${OUT}/bi-edit-report.png`, clip: { x: 0, y: 0, width: 1320, height: 1800 } });
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await page.click('.page-head button:has-text("Save as new version")'); await page.waitForSelector('.toast:has-text("Saved as version")');
+    await page.waitForSelector('.bi-report .bi-kpi');
+    const kpis = await page.locator('.bi-report .bi-kpi').allInnerTexts();
+    if (!kpis.some(k => k.includes('Net sales, all categories'))) throw new Error('added KPI missing');
+    if (kpis.some(k => k.includes('Source:') || k.includes('definition v'))) throw new Error('hidden details still shown: ' + kpis.map(k => k.replace(/\n/g, ' | ')).join(' // '));
+    const prof = page.locator('.bi-report > section.bi-section', { has: page.locator('h2:text-is("Customer and product profitability")') });
+    if (!(await prof.innerText()).includes('Net sales by category')) throw new Error('chart not moved');
+    if (!(await page.locator('.bi-report > section.bi-section', { has: page.locator('h2:text-is("Notes from finance")') }).innerText()).includes('quarter close')) throw new Error('new section');
+    // the picker can be narrowed to one data model
+    await page.goto(B + '#/reports'); await page.reload();
+    await page.click('button:has-text("AI Powered BI Assistant"), button:has-text("AI Powered BI Assistant")'); await page.waitForSelector('.modal .bi-pick-row');
+    await page.locator('.modal select[aria-label="Data model"]').selectOption('Sample: FMCG distribution');
+    const shown = await page.locator('.modal .bi-pick-row .small').allTextContents();
+    if (!shown.length || !shown.every(t => t.startsWith('Sample: FMCG distribution'))) throw new Error('filter: ' + shown.slice(0, 3));
+    await page.locator('.modal').screenshot({ path: `${OUT}/bi-pick-data-model.png` });
+    await page.locator('.modal select[aria-label="Data model"]').selectOption('');
+    await page.click('.modal button[aria-label="Close"]');
+  });
+
   await step('report industries: the library, an edit, the data model setting and a report arranged by industry', async () => {
     await call('PUT', '/api/admin/settings', { rate_limit_per_min: 120 });      // this suite generates many reports within a minute
     await page.goto(B + '#/admin/industries'); await page.reload(); await page.waitForSelector('table.ind-list tbody tr');
@@ -361,7 +415,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
 
   await step('admin settings: the totals switch, off by default', async () => {
     await page.goto(B + '#/admin/settings'); await page.reload();
-    const card = page.locator('.card', { has: page.locator('h2:text-is("AI based Business Intelligence Assistant")') });
+    const card = page.locator('.card', { has: page.locator('h2:text-is("AI Powered BI Assistant")') });
     if (await card.locator('input[type=checkbox]').isChecked()) throw new Error('on by default');
     await card.screenshot({ path: `${OUT}/bi-settings.png` });
   });

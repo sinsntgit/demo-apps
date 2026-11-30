@@ -228,7 +228,7 @@ def set_sample_industries():
 def add_samples(company_id: int):
     """The bundled samples a company gets (each once - a deleted sample does not come back): SAP, CRM, the
     combined SAP + CRM model with its customer-number match confirmed, and the FMCG distribution sample (illustrative, INR)
-    for the AI based Business Intelligence Assistant's pilot report."""
+    for the AI Powered BI Assistant's pilot report."""
     add_sample_model("sap_training.json", company_id)
     add_sample_model("fmcg_training.json", company_id)
     upgrade_sample_data("fmcg_training.json", company_id)
@@ -609,7 +609,7 @@ async def lifespan(_: FastAPI):
         stop.set()
 
 
-app = FastAPI(title=f"{config.APP_NAME} - Text-to-SQL platform", lifespan=lifespan, docs_url=None,
+app = FastAPI(title=config.APP_FULL_NAME, lifespan=lifespan, docs_url=None,
               openapi_url="/api/openapi.json", redoc_url=None)
 
 

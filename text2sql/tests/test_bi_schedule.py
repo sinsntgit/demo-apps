@@ -1,4 +1,4 @@
-"""AI based Business Intelligence Assistant: scheduled emails and PowerPoint.
+"""AI Powered BI Assistant: scheduled emails and PowerPoint.
 
 The rules: an AI report is scheduled through the same Schedule window as designer reports; each run saves the owner's PDF
 as a saved copy and keeps the run in the refresh history; every recipient with an account gets a PDF made with *their*

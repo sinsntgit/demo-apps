@@ -1,4 +1,4 @@
-"""AI based Business Intelligence Assistant (step 2): turns selected answers into a validated report.
+"""AI Powered BI Assistant (step 2): turns selected answers into a validated report.
 
 Privacy boundary for reports (alongside engine.build_prompt): `model_view` is the ONLY place report content for the AI is
 assembled. Two modes, chosen per company by an administrator (setting `bi_ai_sees_totals`, off by default):
@@ -237,8 +237,9 @@ def _prepare(raw, contracts: dict, opts: dict) -> dict:
     return raw
 
 
-def _check_statements(spec: dict, allowed: list[float]) -> list[str]:
-    """Remove AI-written statements whose figures match nothing the AI was given."""
+def _check_statements(spec: dict, allowed: list[float], sources: tuple = ("ai",)) -> list[str]:
+    """Remove statements written by these sources (the AI; also people, for filtered viewers) whose figures match nothing
+    the data gives."""
     notes = []
     for s in spec.get("sections", []):
         keep = []
@@ -246,7 +247,7 @@ def _check_statements(spec: dict, allowed: list[float]) -> list[str]:
             if "items" in c:
                 good = []
                 for it in c["items"]:
-                    bad = unchecked_figures(it["text"], allowed) if it.get("source") == "ai" else []
+                    bad = unchecked_figures(it["text"], allowed) if it.get("source") in sources else []
                     if bad:
                         notes.append(f"{c['component_id']}: removed an AI statement with a figure that does not match the data ({', '.join(bad[:3])}).")
                     else:

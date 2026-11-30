@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import csv
 import io
 
@@ -502,8 +503,8 @@ def test_sender(sender_id: int, body: TestMailIn, request: Request, admin: User 
     x = _my_sender(db, admin, sender_id)
     to = [a.strip() for a in body.to.replace(";", ",").split(",") if "@" in a]
     try:
-        how = mailer.send(db, x, to, f"{config.APP_NAME} test email",
-                          f"This is a test message from {config.APP_NAME}, sent from the sender \"{x.label}\".\n\n"
+        how = mailer.send(db, x, to, f"{config.APP_FULL_NAME} test email",
+                          f"This is a test message from {config.APP_FULL_NAME}, sent from the sender \"{x.label}\".\n\n"
                           "If you received it, scheduled reports can be emailed from this address.", context="test",
                           company_id=admin.company_id)
         out = {"ok": True, "simulated": how == "simulated",
@@ -664,8 +665,17 @@ def access_overview(admin: User = Depends(admin_only), db: Session = Depends(get
     all_groups = list(db.scalars(select(UserGroup).where(UserGroup.company_id == admin.company_id).order_by(UserGroup.name)))
     group_names = {g.id: g.name for g in all_groups}
     filters: dict = {}
+    conns = {c.id: c for c in db.scalars(select(Connection).where(Connection.company_id == admin.company_id))}
+    probe = SimpleNamespace(id=0, email="", name="", role="analyst")
     for f in db.scalars(select(DataFilter).order_by(DataFilter.table_name, DataFilter.id)):
-        filters.setdefault(f.connection_id, []).append(_filter(f, names, group_names))
+        if f.connection_id not in conns:
+            continue
+        dto = _filter(f, names, group_names)
+        try:                                     # the tables it also narrows because they refer to the filtered one
+            dto["also_narrows"] = sorted({x.table_name for x in rowfilter.linked_filters(db, conns[f.connection_id], [f], probe)})
+        except Exception:
+            dto["also_narrows"] = []
+        filters.setdefault(f.connection_id, []).append(dto)
     return {
         "users": [{"id": u.id, "name": u.name or u.email, "email": u.email, "role": u.role, "is_active": u.is_active}
                   for u in users.values()],

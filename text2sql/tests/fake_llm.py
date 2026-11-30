@@ -177,7 +177,7 @@ def plan(user: str) -> dict:
 
 
 def _bi(system: str, user: str) -> dict:
-    """Stand-in for the AI based Business Intelligence Assistant: a plan, then a specification built from the column
+    """Stand-in for the AI Powered BI Assistant: a plan, then a specification built from the column
     metadata it was given. The report title steers deliberate mistakes the platform must catch."""
     req = json.loads(user.split("\n\nThe plan to follow:")[0])
     views, title = req["selected_results"], (req.get("report_title") or "Business review")

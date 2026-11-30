@@ -125,16 +125,23 @@ def _currency(r: QueryRun) -> str:
 
 
 def shaped(dto: dict, user: User) -> dict:
-    """What this person may see of an answer: a "results only" user gets no SQL, no Python code and nothing of
-    what was sent to the AI model - enforced here, not just hidden in the browser."""
+    """What this person may see of an answer: a "results only" user gets no SQL, no Python code, nothing of what was sent
+    to the AI model, no AI model name or answer source, no query explanation and no measure definitions - enforced here, not
+    just hidden in the browser."""
     if sees_sql(user):
         return dto
     ctx = dto.get("context") or {}
     dto.update(generated_sql="", final_sql="", technical=False, context={"filters": ctx.get("filters") or []}, attempts=0, plan=None)
+    # results only: the figures and what they cover - not which AI model wrote the query, how, from what, or the technical
+    # definitions behind the columns (they name tables and fields)
+    dto.update(model_label="", answer_source=None, measures=[], input_tokens=0, output_tokens=0, cost=0, llm_ms=0, db_ms=0)
+    if dto.get("status") != "clarification":       # a clarifying question is for the person; an explanation of the SQL is not
+        dto["explanation"] = ""
     calc = dto.get("calculation")
     if calc:                                       # conditions that could only be shown as SQL are counted, not shown
         hidden = sum(1 for k in ("asked", "definition") for c in calc[k] if c.get("sql"))
-        dto["calculation"] = {**calc, "asked": [c for c in calc["asked"] if not c.get("sql")],
+        dto["calculation"] = {**{k: v for k, v in calc.items() if k not in ("source", "model", "measures", "exclusions")},
+                              "asked": [c for c in calc["asked"] if not c.get("sql")], "measures": [], "exclusions": [],
                               "definition": [c for c in calc["definition"] if not c.get("sql")], "other_conditions": calc["other_conditions"] + hidden}
     a = dto.get("analysis")
     if isinstance(a, dict) and isinstance(a.get("result"), dict):

@@ -26,6 +26,7 @@ SPANS = (3, 4, 6, 8, 12)                 # of a 12-column grid
 NUMBER_STYLES = ("plain", "compact", "currency", "percent")
 DATE_STYLES = ("day", "month", "quarter", "year")
 AGGREGATIONS = ("none", "sum", "avg", "min", "max", "count", "latest")
+KPI_DETAILS = ("period", "change", "definition", "source", "notes")    # what a KPI card shows under its figure (all by default)
 KINDS = ("fact", "interpretation", "recommendation")
 MAX_SERIES, MAX_DONUT, MAX_TABLE_ROWS = 8, 8, 500
 ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -416,7 +417,11 @@ def _component_inner(c, where: str, results: dict, r: Report, seen: set, all_ids
     fmt = c.get("format") if isinstance(c.get("format"), dict) else {}
     out["format"] = {}
     if fmt:
-        fmt = _drop_unknown(fmt, {"number_style", "decimals", "currency", "date_style"}, where, r)
+        fmt = _drop_unknown(fmt, {"number_style", "decimals", "currency", "date_style", "hide"}, where, r)
+        if fmt.get("hide") is not None:                   # KPI card details left off: period, change, definition, source, notes
+            hide = [x for x in fmt["hide"] if x in KPI_DETAILS] if isinstance(fmt["hide"], list) else []
+            if hide:
+                out["format"]["hide"] = sorted(set(hide))
         if fmt.get("number_style") is not None:
             if fmt["number_style"] not in NUMBER_STYLES:
                 r.err(where, f"number_style must be one of {', '.join(NUMBER_STYLES)} - removed.")

@@ -1,4 +1,4 @@
-"""AI based Business Intelligence Assistant (step 2): plan -> specification -> validation, with the stand-in model.
+"""AI Powered BI Assistant (step 2): plan -> specification -> validation, with the stand-in model.
 
 The rules: in the default mode the AI sees names and counts, never values; with the opt-in it sees small computed figures,
 never rows; an AI statement with a figure that does not match the data is removed; unsafe or invalid components are removed

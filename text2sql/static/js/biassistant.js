@@ -1,9 +1,10 @@
-// AI based Business Intelligence Assistant (step 2): pick answered questions, generate a report with the AI, preview it.
+// AI Powered BI Assistant (step 2): pick answered questions, generate a report with the AI, preview it.
 // Every figure is computed on the server; the preview shows what the checks removed and what the AI was given.
 import { h, fill, api, busy, fail, toast, modal, field, select, fmtTime, state } from './core.js';
 import { renderReport } from './bireport.js';
+import { dataModelFilter } from './reports.js';
 
-export const BI_TITLE = 'AI based Business Intelligence Assistant';
+export const BI_TITLE = 'AI Powered BI Assistant';
 
 export async function openAssistant(preselected = []) {
   const [hist, opts, models] = await Promise.all([api('GET', '/api/chat/history'), api('GET', '/api/bi/options'), api('GET', '/api/models')]);
@@ -12,9 +13,10 @@ export async function openAssistant(preselected = []) {
   const list = h('div', { class: 'bi-pick' });
   const q = h('input', { type: 'search', placeholder: 'Filter your answered questions…' });
   const count = h('span', { class: 'small dim' });
+  const dmFilter = dataModelFilter(() => draw());
   const draw = () => {
     const f = q.value.trim().toLowerCase();
-    const rows = ok.filter(r => !f || r.question.toLowerCase().includes(f) || (r.connection_name || '').toLowerCase().includes(f)).slice(0, 150);
+    const rows = ok.filter(r => dmFilter.matches(r) && (!f || r.question.toLowerCase().includes(f) || (r.connection_name || '').toLowerCase().includes(f))).slice(0, 150);
     fill(list, rows.length ? rows.map(r => h('label', { class: 'bi-pick-row' },
       h('input', { type: 'checkbox', checked: picked.has(String(r.id)), onchange: e => { e.target.checked ? picked.add(String(r.id)) : picked.delete(String(r.id)); count.textContent = `${picked.size} selected`; } }),
       h('span', { class: 'bi-pick-q' }, r.question), h('span', { class: 'small dim' }, `${r.connection_name} · ${r.row_count} rows · ${fmtTime(r.created_at)}`)))
@@ -35,7 +37,7 @@ export async function openAssistant(preselected = []) {
     : 'The AI sees only each question, its column names and meanings and row counts — no figures. Every number in the report is computed here, from your data, with your access.';
   modal(BI_TITLE, h('div', { class: 'stack' },
     h('p', { class: 'muted', style: 'margin:0' }, 'Pick two or more answered questions. The assistant groups them into a management report with KPI cards, charts, tables and observations; every figure is checked against your data.'),
-    h('div', { class: 'row' }, q, count), list,
+    h('div', { class: 'row wrap', style: 'gap:8px;align-items:flex-end' }, dmFilter.el, h('div', { style: 'flex:1;min-width:220px' }, q), count), list,
     h('div', { class: 'grid2' }, field('Report title', title, 'optional — the assistant proposes one'), field('Audience', audience)),
     h('div', { class: 'grid2' }, field('Template', template, 'a starting point; only what your answers support is used'), field('AI model', model)),
     h('div', { class: 'grid2' }, field('Layout', layout, 'the executive review puts each answer where a reader of that industry looks for it, once, and moves full tables to an appendix'),

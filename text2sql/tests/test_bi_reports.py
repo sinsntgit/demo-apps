@@ -1,4 +1,4 @@
-"""AI based Business Intelligence Assistant, step 3: saved reports.
+"""AI Powered BI Assistant, step 3: saved reports.
 
 The rules: a report's queries are copied on the server from the saver's own answers (never from the browser); every viewer
 gets them re-run with their own access; only editors save, every save is checked and becomes a version, earlier versions can
@@ -127,7 +127,7 @@ def test_designer_actions_refuse_ai_reports_and_companies_stay_apart(saved):
     c, rid = saved["client"], saved["id"]
     for method, path in (("get", f"/api/reports/{rid}/pdf"), ("get", f"/api/reports/{rid}/render"), ("get", f"/api/reports/{rid}/pptx")):
         r = getattr(c, method)(path)
-        assert r.status_code == 400 and "AI based Business Intelligence Assistant" in r.json()["detail"], path
+        assert r.status_code == 400 and "AI Powered BI Assistant" in r.json()["detail"], path
     r = c.put(f"/api/reports/{rid}", headers=H, json={"title": "x", "components": []})
     assert r.status_code == 400
     from tests.test_tenancy import _sign_in

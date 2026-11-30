@@ -13,16 +13,16 @@ export async function reportsView(root, arg) {
     const r = await api('POST', '/api/reports', { title: 'Untitled report', components: [] });
     sessionStorage.setItem('t2s-edit-report', r.id); location.hash = `#/reports/${r.id}`;
   }) }, '＋ New report');
-  const assistant = h('button', { class: 'btn', onclick: () => busy(assistant, async () => (await import('./biassistant.js')).openAssistant()) }, '✨ AI based Business Intelligence Assistant');
+  const assistant = h('button', { class: 'btn', onclick: () => busy(assistant, async () => (await import('./biassistant.js')).openAssistant()) }, '✨ AI Powered BI Assistant');
   fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Reports'), h('span', { class: 'spacer' }), assistant, create),
     h('p', { class: 'muted', style: 'max-width:760px' }, 'A report combines results from any of your chats with your own headings and text. It stores the queries, not the numbers — every time it is opened it is refreshed with the latest data, for the person looking at it.'), body));
   const list = await api('GET', '/api/reports');
   fill(body, list.length ? list.map(r => h('a', { class: 'card report-card', href: `#/reports/${r.id}` },
-    h('div', { class: 'row wrap' }, h('h2', { style: 'margin:0' }, r.title), r.kind === 'bi' ? h('span', { class: 'badge info', title: 'Made with the AI based Business Intelligence Assistant' }, `✨ AI report · v${r.version || 1}`) : null,
+    h('div', { class: 'row wrap' }, h('h2', { style: 'margin:0' }, r.title), r.kind === 'bi' ? h('span', { class: 'badge info', title: 'Made with the AI Powered BI Assistant' }, `✨ AI report · v${r.version || 1}`) : null,
       r.mine ? null : h('span', { class: 'badge info' }, `shared by ${r.owner}`),
       r.scheduled ? h('span', { class: 'badge good' }, '🕒 scheduled') : null, r.can_edit && !r.mine ? h('span', { class: 'badge' }, 'can edit') : null),
     r.description ? h('div', { class: 'muted', style: 'margin-top:4px' }, r.description) : null,
-    h('div', { class: 'small dim', style: 'margin-top:4px' }, (r.kind === 'bi' ? 'AI based Business Intelligence Assistant' : `${r.results} result${r.results === 1 ? '' : 's'}`) + ` · updated ${ago(r.updated_at)}` + (r.next_run_at ? ` · next run ${fmtTime(r.next_run_at)}` : ''))))
+    h('div', { class: 'small dim', style: 'margin-top:4px' }, (r.kind === 'bi' ? 'AI Powered BI Assistant' : `${r.results} result${r.results === 1 ? '' : 's'}`) + ` · updated ${ago(r.updated_at)}` + (r.next_run_at ? ` · next run ${fmtTime(r.next_run_at)}` : ''))))
     : h('div', { class: 'empty' }, 'No reports yet. Create one here, or use Export → “Add to a report” on any result in a chat.'));
 }
 
@@ -200,14 +200,16 @@ async function openReport(root, id) {
     const picked = new Map();
     const list = h('div', { class: 'card flush', style: 'max-height:50vh;overflow:auto' });
     const search = h('input', { type: 'search', placeholder: 'Search your questions…' });
+    const model = dataModelFilter(() => load().catch(fail));
     const load = async () => {
-      const rows = (await api('GET', '/api/chat/history?q=' + encodeURIComponent(search.value))).filter(r => r.status === 'success');
+      const rows = (await api('GET', '/api/chat/history?q=' + encodeURIComponent(search.value))).filter(r => r.status === 'success' && model.matches(r));
       fill(list, rows.length ? rows.map(r => h('label', { class: 'item check' }, h('input', { type: 'checkbox', checked: picked.has(r.id), onchange: e => e.target.checked ? picked.set(r.id, r) : picked.delete(r.id) }),
         h('span', {}, h('b', {}, r.question), h('div', { class: 'small dim' }, `${r.connection_name} · ${fmtNum(r.row_count)} rows · ${fmtTime(r.created_at)}`))))
         : h('div', { class: 'empty small' }, 'No answered questions found. Ask something on the Ask page first.'));
     };
     let t; search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => load().catch(fail), 250); });
-    modal('Add results from your chats', h('div', { class: 'stack' }, h('p', { class: 'muted small' }, 'Tick as many as you like, from any chat and any data model. Each keeps its chart, table and summary.'), search, list), {
+    modal('Add results from your chats', h('div', { class: 'stack' }, h('p', { class: 'muted small' }, 'Tick as many as you like, from any chat and any data model. Each keeps its chart, table and summary.'),
+      h('div', { class: 'row wrap', style: 'gap:8px' }, model.el, h('div', { style: 'flex:1;min-width:220px' }, search)), list), {
       wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: () => {
         if (!picked.size) return toast('Tick at least one result.', true);
         done([...picked.values()].map(r => ({ id: uid(), type: 'result', width: 6, run_id: r.id, title: r.question, question: r.question, show_chart: true, show_table: true, show_summary: true, table_rows: 25, chart: {} })));
@@ -224,7 +226,7 @@ async function openReport(root, id) {
   if (editFirst && def.can_edit) edit(); else await view();
 }
 
-// Share a report (designer or AI based Business Intelligence Assistant): people, roles, groups - to view or to edit.
+// Share a report (designer or AI Powered BI Assistant): people, roles, groups - to view or to edit.
 export async function shareReport(id, def) {
   const people = await api('GET', '/api/reports/people').catch(fail);
   if (!people) return;
@@ -340,4 +342,20 @@ export async function savedCopies(id, def) {
       h('td', { class: 'small' }, s.emailed_to.join(', ') || '–'), h('td', { class: 'small' }, s.status === 'ok' ? s.note : h('span', { class: 'badge bad' }, s.note || 'failed')),
       h('td', { class: 'right' }, s.status === 'ok' ? h('a', { class: 'btn sm', href: `/api/reports/${id}/snapshots/${s.id}/pdf` }, '⬇ PDF') : null))))))
     : h('div', { class: 'empty' }, 'No saved copies yet. They are created by the schedule, or with “Run now” in the Schedule window.'), { wide: true });
+}
+
+/** A "Data model" dropdown for lists of answers: All data models, or one of those the person can use. Remembered per browser. */
+export function dataModelFilter(onChange) {
+  let value = '';
+  try { value = localStorage.getItem('pick-data-model') || ''; } catch { /* storage may be off */ }
+  const sel = select([['', 'All data models']], '', v => { value = v; try { localStorage.setItem('pick-data-model', v); } catch { /* ignore */ } onChange(); },
+    { 'aria-label': 'Data model', class: 'pick-model' });
+  api('GET', '/api/connections').then(conns => {
+    const names = conns.map(c => c.name).sort((a, b) => a.localeCompare(b));
+    if (value && !names.includes(value)) value = '';
+    fill(sel, h('option', { value: '' }, 'All data models'), ...names.map(n => h('option', { value: n }, n)));
+    sel.value = value;
+    if (value) onChange();
+  }).catch(() => {});
+  return { el: h('label', { class: 'field', style: 'margin:0;min-width:240px' }, h('span', {}, 'Data model'), sel), matches: r => !value || r.connection_name === value };
 }

@@ -1,4 +1,4 @@
-"""AI based Business Intelligence Assistant, step 5: the FMCG distribution pilot and hardening.
+"""AI Powered BI Assistant, step 5: the FMCG distribution pilot and hardening.
 
 The rules: the bundled FMCG sample (invented, illustrative data in rupees) answers the pilot's six questions correctly -
 checked against a separate calculation straight from the CSV files; the "Sales, Profitability and Receivables Review" is

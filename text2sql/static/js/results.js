@@ -101,7 +101,7 @@ export function calculationPanel(calc, run) {
       row('Rows in the result', fmtNum(calc.rows), calc.truncated ? h('span', { class: 'dim' }, ' — row limit reached, totals cover only these rows') : ''),
       calc.plan_steps ? row('Steps', `${calc.plan_steps} data models read, then combined on this server`) : null,
       src ? row('Answer from', src.label || src.kind, src.example ? h('span', { class: 'dim' }, ` — “${src.example}”`) : '') : null,
-      row('AI model', calc.model || '—'),
+      'model' in calc ? row('AI model', calc.model || '—') : null,
       row('Answer number', `#${calc.run_id}`, h('span', { class: 'dim' }, ` · ${when(calc.asked_at)}`)))));
 }
 
@@ -256,7 +256,7 @@ function exportPDF(run, cfg) {
     y += gap;
   };
   para(run.question, 15, 'bold');
-  para(`${state.me?.app_name || 'AskData'} · ${new Date(run.created_at + 'Z').toLocaleString()} · ${run.model_label} · ${run.row_count} rows${run.truncated ? ' (row limit reached)' : ''}`, 9, 'normal', 110, 'helvetica', 10);
+  para(`${state.me?.app_full_name || state.me?.app_name || 'AskData'} · ${new Date(run.created_at + 'Z').toLocaleString()} · ${run.model_label} · ${run.row_count} rows${run.truncated ? ' (row limit reached)' : ''}`, 9, 'normal', 110, 'helvetica', 10);
   if (run.summary) {
     para('Summary', 11, 'bold');
     para(run.summary.headline, 10);
@@ -587,7 +587,7 @@ export function runCard(run, ctx = {}) {
       run.status === 'success' ? `${run.db_ms} ms to run` : null, run.attempts > 1 ? (run.status === 'success' ? `auto-corrected ×${run.attempts - 1}` : `${run.attempts - 1} repair attempt(s) failed`) : null,
       run.edited ? 'edited by you' : null].filter(Boolean).join(' · '));
     const plan = run.plan;
-    sec.append(h('div', { class: 'sec-head' }, h('h3', {}, !tech ? 'How this was answered' : plan ? `Plan · ${plan.steps.length} step${plan.steps.length === 1 ? '' : 's'} + combine` : 'SQL'), meta, h('span', { class: 'spacer' }),
+    sec.append(h('div', { class: 'sec-head' }, h('h3', {}, !tech ? 'Is this answer right?' : plan ? `Plan · ${plan.steps.length} step${plan.steps.length === 1 ? '' : 's'} + combine` : 'SQL'), meta, h('span', { class: 'spacer' }),
       tech ? h('button', { class: 'btn sm ghost', onclick: () => navigator.clipboard?.writeText(run.final_sql).then(() => toast(plan ? 'Plan copied' : 'SQL copied')) }, 'Copy') : null,
       ctx.readonly || !tech ? null : h('button', { class: 'btn sm' + (editing ? ' active' : ''), onclick: () => { editing = !editing; drafts = null; draw(); } }, editing ? 'Cancel edit' : plan ? '✎ Edit plan' : '✎ Edit SQL')));
     if (plan && tech) {

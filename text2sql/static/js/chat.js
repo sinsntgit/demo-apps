@@ -250,7 +250,7 @@ export async function chatView(root, convId) {
 }
 
 export async function historyView(root) {
-  // History is also the query library of the AI based Business Intelligence Assistant: tick answered questions, then
+  // History is also the query library of the AI Powered BI Assistant: tick answered questions, then
   // "Generate report". Only questions that ran successfully can be ticked; the others say why not.
   const body = h('div', {});
   const search = h('input', { type: 'search', placeholder: 'Search your questions and SQL…', style: 'max-width:360px' });
@@ -290,6 +290,6 @@ export async function historyView(root) {
   };
   let t; search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => load().catch(fail), 250); });
   fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'History'), h('span', { class: 'spacer' }), search, clear, gen),
-    h('p', { class: 'muted', style: 'max-width:760px;margin-top:0' }, 'Your questions and answers. Tick answered questions and press ✨ Generate report to have the AI based Business Intelligence Assistant turn them into a management report.'), body));
+    h('p', { class: 'muted', style: 'max-width:760px;margin-top:0' }, 'Your questions and answers. Tick answered questions and press ✨ Generate report to have the AI Powered BI Assistant turn them into a management report.'), body));
   await load();
 }

@@ -35,14 +35,24 @@ def test_a_demo_stand_in_is_labelled_on_every_answer(admin):
         c.delete(f"/api/admin/models/{demo['id']}", headers=H)
 
 
-def test_results_only_people_see_the_label(admin):
+def test_results_only_people_get_results_without_technical_details(admin):
+    """Owner's decision: a person set to "results only" sees the figures and what they cover - not which AI model wrote the
+    query, where the answer came from, how long it took, the explanation of the query, or the measure definitions."""
     from tests.test_reports import _login
     c, conn, model = admin
     v, vid = _login(c, "source-resultsonly@test.local")
     row = next(u for u in c.get("/api/admin/users").json() if u["id"] == vid)
     c.put(f"/api/admin/users/{vid}", headers=H, json={**row, "show_sql": False})
-    run = ask(v, _fmcg(c)["id"], model, "What is monthly net sales?")["run"]
-    assert run["final_sql"] == "" and run["answer_source"]["kind"] == "verified"
+    run = ask(v, _fmcg(c)["id"], model, "What is net sales and gross margin by channel?")["run"]
+    assert run["status"] == "success" and run["rows"] and run["final_sql"] == ""
+    assert run["answer_source"] is None and run["model_label"] == "" and run["explanation"] == "" and run["measures"] == []
+    assert run["llm_ms"] == 0 and run["cost"] == 0
+    calc = run["calculation"]
+    assert "model" not in calc and "source" not in calc and calc["measures"] == [] and calc["exclusions"] == []
+    assert calc["period"] and calc["run_id"] == run["id"]                                       # what the figures cover stays
+    again = c.get(f"/api/chat/conversations/{run['conversation_id']}").json()                     # the owner sees it all
+    mine = ask(c, _fmcg(c)["id"], model, "What is net sales and gross margin by channel?")["run"]
+    assert mine["answer_source"] and mine["model_label"] and mine["measures"] and again
 
 
 def test_fmcg_sample_relationships_and_entities(admin):

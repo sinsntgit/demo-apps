@@ -1,4 +1,4 @@
-"""AI based Business Intelligence Assistant, step 4: refresh with change reporting and history; PDF and table exports.
+"""AI Powered BI Assistant, step 4: refresh with change reporting and history; PDF and table exports.
 
 The rules: a refresh re-runs every answer for the viewer and says plainly what failed or changed at the source, without
 changing the saved layout; every refresh is kept; the PDF and the tables hold the viewer's own figures and say how fresh
@@ -78,7 +78,7 @@ def test_pdf_has_the_viewers_figures_period_freshness_and_caveats(rep):
         assert r.status_code == 200 and r.content[:4] == b"%PDF" and "Export-review.pdf" in r.headers["content-disposition"]
         text = _pdf_text(r.content)
         for want in ("Export review", "Live data, refreshed", "Period 2024-01-01", "Notes and caveats", "Page 1 of", "Key figures (computed from the data)",
-                     "Generated", "AI based Business Intelligence Assistant", "the AI", "£856,702.39", "Source: “revenue by region”"):
+                     "Generated", "AI Powered BI Assistant", "the AI", "£856,702.39", "Source: “revenue by region”"):
             assert want in text, want
         v, vid = _login(c, "bi-pdf-viewer@test.local", name="Pia Viewer")
         c.put(f"/api/reports/{rid}/shares", headers=H, json={"shares": [{"scope": "user", "user_id": vid, "can_edit": False}]})
