@@ -1,0 +1,41 @@
+customer_id,customer_name,segment,region,payment_terms_days
+MC001,Nova Motors 1,OEM,North,45
+MC002,Tejas Motors 2,OEM,West,45
+MC003,Prakash Motors 3,OEM,South,45
+MC004,Vega Motors 4,OEM,South,45
+MC005,Shakti Motors 5,OEM,East,45
+MC006,Tejas Motors 6,OEM,South,45
+MC007,Orion Motors 7,OEM,East,45
+MC008,Tejas Motors 8,OEM,South,45
+MC009,Tejas Motors 9,OEM,West,45
+MC010,Nova Motors 10,OEM,East,45
+MC011,Prakash Motors 11,OEM,North,45
+MC012,Prakash Motors 12,OEM,North,45
+MC013,Ganesh Auto Spares 13,Aftermarket,East,30
+MC014,Balaji Auto Spares 14,Aftermarket,East,30
+MC015,Metro Auto Spares 15,Aftermarket,West,30
+MC016,Royal Auto Spares 16,Aftermarket,South,30
+MC017,Metro Auto Spares 17,Aftermarket,West,30
+MC018,Balaji Auto Spares 18,Aftermarket,North,30
+MC019,Sai Auto Spares 19,Aftermarket,South,30
+MC020,Ganesh Auto Spares 20,Aftermarket,North,30
+MC021,Ganesh Auto Spares 21,Aftermarket,South,30
+MC022,Royal Auto Spares 22,Aftermarket,West,30
+MC023,Sai Auto Spares 23,Aftermarket,West,30
+MC024,Royal Auto Spares 24,Aftermarket,North,30
+MC025,Balaji Auto Spares 25,Aftermarket,East,30
+MC026,Metro Auto Spares 26,Aftermarket,South,30
+MC027,Balaji Auto Spares 27,Aftermarket,East,30
+MC028,Metro Auto Spares 28,Aftermarket,South,30
+MC029,Ganesh Auto Spares 29,Aftermarket,North,30
+MC030,Royal Auto Spares 30,Aftermarket,South,30
+MC031,Balaji Auto Spares 31,Aftermarket,South,30
+MC032,Ganesh Auto Spares 32,Aftermarket,North,30
+MC033,Sai Auto Spares 33,Aftermarket,East,30
+MC034,Metro Auto Spares 34,Aftermarket,South,30
+MC035,Gulf Auto Trading 35,Export,East,60
+MC036,Delta Auto Trading 36,Export,North,60
+MC037,Gulf Auto Trading 37,Export,East,60
+MC038,Kenya Auto Trading 38,Export,East,60
+MC039,Kenya Auto Trading 39,Export,East,60
+MC040,Gulf Auto Trading 40,Export,South,60

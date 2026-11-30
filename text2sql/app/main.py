@@ -140,6 +140,76 @@ def bootstrap():
 
 
 SAMPLE_INDUSTRIES = {"Sample: FMCG distribution": "distribution", "Sample: Retail sales": "retail"}
+INDUSTRY_SAMPLES = ("manufacturing_training.json", "insurance_training.json", "logistics_training.json", "saas_training.json",
+                    "healthcare_training.json")
+
+
+def add_sample_report(spec_file: str, company_id: int):
+    """A ready-made executive report for an industry sample (its "sample_report" block): the sample's report questions are
+    answered with their verified SQL in a chat of the company's first administrator, then arranged for the industry and saved as
+    an AI-assistant report - without calling any AI model, so it works before one is set up. Once per company; a deleted
+    report does not come back."""
+    import json
+    from . import bi, bi_ai, bi_layout, engine, industries
+    from .deps import get_settings
+    from .models import Conversation, QueryRun, Report, Setting, User
+    from .routers.analytics import SAMPLE_LABEL
+    from .routers.bi import _remember_columns, _store_version
+    spec = json.loads((config.BASE_DIR / "sample_data" / spec_file).read_text(encoding="utf-8"))
+    rep = spec.get("sample_report")
+    if not rep:
+        return
+    flag = _sample_flag("report:" + spec_file, company_id)
+    with SessionLocal() as db:
+        if db.get(Setting, flag):
+            return
+        conn = db.scalar(select(Connection).where(Connection.company_id == company_id, Connection.name == spec["name"]))
+        owner = db.scalar(select(User).where(User.company_id == company_id, User.role == "admin", User.is_active.is_(True)).order_by(User.id))
+        if conn is None or not conn.schema_json or owner is None:
+            return                                       # not there (yet): try again on the next start
+        sql_of = {e["question"]: e["sql"] for e in spec["examples"]}
+        cfg = get_settings(db, company_id)
+        conv = Conversation(user_id=owner.id, connection_id=conn.id, title=f"{rep['title']} - sample questions")
+        db.add(conv)
+        db.flush()
+        contracts, data, sources = {}, {}, {}
+        try:
+            for q in spec["pilot_questions"]:
+                res = engine.run_sql(db, conn, sql_of[q], cfg, owner)
+                run = QueryRun(conversation_id=conv.id, user_id=owner.id, connection_id=conn.id, company_id=company_id,
+                               model_label=SAMPLE_LABEL, question=q, generated_sql=sql_of[q], final_sql=sql_of[q],
+                               explanation="Answered with the sample's verified SQL.", attempts=1)
+                engine._finish(run, res, {**cfg, "store_results": False}, None)
+                db.add(run)
+                db.flush()
+                run.context = {"source": engine.answer_source(db, conn, run)}
+                rid = f"r{run.id}"
+                contracts[rid] = bi.contract(db, run, conn, res["columns"], res["rows"], res["truncated"], True, len(res.get("filters") or []))
+                data[rid] = {"columns": res["columns"], "rows": res["rows"], "meta": contracts[rid]["columns"]}
+                sources[rid] = {"run_id": run.id, "connection_id": conn.id, "question": q, "sql": sql_of[q], "plan": None}
+            base = {"schema_version": bi.SPEC_VERSION, "title": rep["title"], "description": f"Sample report on {spec['name']} - invented data.",
+                    "audience": rep.get("audience", ""), "source_result_ids": list(contracts), "sections": []}
+            ind = industries.get(db, company_id, conn.industry)
+            out, errors, _ = bi.validate(bi_layout.executive(base, contracts, rep.get("audience", ""), ind), contracts)
+            out = bi_ai.computed_narrative(out, contracts, data, bi.resolve(out, data))
+            out, errors2, _ = bi.validate(out, contracts)
+            if errors or errors2:
+                raise RuntimeError("; ".join((errors + errors2)[:3]))
+        except Exception as e:                           # never block start-up because of a sample
+            db.rollback()
+            log.warning("Sample report for %s was not made: %s", spec["name"], e)
+            db.add(Setting(key=flag, value={"v": False, "error": str(e)[:300]}))
+            db.commit()
+            return
+        _remember_columns(sources, contracts)
+        r = Report(company_id=company_id, owner_id=owner.id, title=out["title"][:300], description=out.get("description", ""),
+                   components=[], kind="bi", sources=sources, version=0)
+        db.add(r)
+        db.flush()
+        _store_version(db, owner, r, out, "Sample report, made from the sample's verified questions")
+        db.add(Setting(key=flag, value={"v": True, "report_id": r.id}))
+        db.commit()
+        log.info("Added sample report %s to company #%s", r.title, company_id)
 
 
 def set_sample_industries():
@@ -167,6 +237,10 @@ def add_samples(company_id: int):
     add_sample_model("crm_training.json", company_id)
     add_combined_sample(company_id)
     add_combined_training(company_id)
+    for f in INDUSTRY_SAMPLES:                            # the industry samples: data, training, measures and a sample report
+        add_sample_model(f, company_id)
+        add_sample_measures(f, company_id)
+        add_sample_report(f, company_id)
 
 
 COMBINED_SAMPLE = "Sample: SAP + CRM"

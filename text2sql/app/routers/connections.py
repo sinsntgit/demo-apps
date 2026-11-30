@@ -211,6 +211,39 @@ def sync_schema(conn_id: int, request: Request, user: User = Depends(steward_up)
     return {"tables": len(schema["tables"]), "columns": sum(len(t["columns"]) for t in schema["tables"])}
 
 
+_SAMPLE_QUESTIONS: dict | None = None
+
+
+def _bundled_questions() -> dict:
+    """{sample data model name: its sample questions}, from the bundled training files (read once)."""
+    global _SAMPLE_QUESTIONS
+    if _SAMPLE_QUESTIONS is None:
+        import json
+        _SAMPLE_QUESTIONS = {}
+        for p in (config.BASE_DIR / "sample_data").glob("*_training.json"):
+            try:
+                spec = json.loads(p.read_text(encoding="utf-8"))
+            except ValueError:
+                continue
+            qs = spec.get("sample_questions") or spec.get("pilot_questions") or []
+            if qs:
+                _SAMPLE_QUESTIONS[spec["name"]] = qs
+    return _SAMPLE_QUESTIONS
+
+
+@router.get("/{conn_id}/sample-questions")
+def sample_questions(conn_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Questions to try on the Ask page: a bundled sample's own list, else the data model's latest approved examples.
+    Question text only - never SQL."""
+    conn = get_connection(db, user, conn_id)                     # access and company checked
+    qs = _bundled_questions().get(conn.name)
+    if not qs:
+        qs = list(db.scalars(select(TrainingItem.question).where(TrainingItem.connection_id == conn.id, TrainingItem.kind == "sql_pair",
+                                                                  TrainingItem.status == "approved", TrainingItem.question != "")
+                             .order_by(TrainingItem.id.desc()).limit(8)))
+    return {"questions": qs[:10]}
+
+
 @router.get("/{conn_id}/schema")
 def schema(conn_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     c = get_connection(db, user, conn_id)

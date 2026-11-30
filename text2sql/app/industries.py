@@ -63,12 +63,12 @@ BUILT_IN = {
     ]},
     "logistics": {"name": "Logistics", "kpi_title": "Operations KPIs", "kpi_words": ["shipments", "on time", "otd", "revenue", "utilisation", "utilization"], "sections": [
         _s("volume", "Shipments and volume", ["shipment", "consignment", "parcel", "volume", "tonnage", "load", "trip", "order", "lane",
-                                              "route"], fallback=True),
+                                              "route", "revenue", "freight revenue"], fallback=True),
         _s("service", "On-time delivery and service", ["on time", "on_time", "otd", "otif", "delay", "late", "sla", "transit", "delivery time",
                                                        "eta", "pod", "damage", "complaint"], ["operations", "leadership", "sales"]),
         _s("fleet", "Fleet and capacity", ["vehicle", "fleet", "truck", "utilisation", "utilization", "capacity", "driver", "km", "mileage",
                                            "fuel", "idle", "maintenance"], ["operations", "finance"]),
-        _s("costs", "Costs and profitability", _PROFIT + ["freight", "per km", "per shipment", "rate"], ["finance", "leadership"]),
+        _s("costs", "Costs and profitability", _PROFIT + ["per km", "per shipment", "fuel", "toll"], ["finance", "leadership"]),
         _s("receivables", "Receivables and collections", _RECEIVABLES, ["finance"], list_totals=True),
     ]},
     "saas": {"name": "Software / SaaS", "kpi_title": "SaaS KPIs", "kpi_words": ["mrr", "arr", "churn", "nrr", "net revenue retention", "customers"], "sections": [
@@ -162,21 +162,25 @@ def get(db, company_id: int | None, key: str | None) -> dict:
 
 
 def _match(words: list[str], text: str) -> int:
-    return sum(1 for w in words if re.search(r"(?<![a-z])" + re.escape(w.strip()).replace(r"\ ", r"[\s_-]+").replace(r"\-", r"[\s_-]+"), text))
+    return sum(len(w.split()) for w in words if re.search(r"(?<![a-z])" + re.escape(w.strip()).replace(r"\ ", r"[\s_-]+").replace(r"\-", r"[\s_-]+"), text))
 
 
 def section_of(industry: dict, contract: dict) -> dict:
     """The section an answer belongs in: the one whose words it matches most - what is measured (the question before "by",
-    "per"…, and the figure columns) counts twice, what it is broken down by once; earlier sections win ties - else the one
-    that takes everything else."""
+    "per"…, and the answer's main figure) counts twice, other figures and what it is broken down by once; a phrase counts once
+    per word; earlier sections win ties - else the one that takes everything else."""
     question = (contract.get("question") or "").lower()
     parts = re.split(r"\s(?:by|per|for each|across|in each)\s", question + " ", maxsplit=1)
     subject, rest = parts[0], " ".join(parts[1:])
-    figures = " ".join(c["name"] for c in contract["columns"] if c.get("semantic_type") in ("currency", "quantity", "number", "percentage")).lower()
+    from .bi_layout import _main_measure
+    main = (_main_measure(contract) or {}).get("name", "") if contract["columns"] and "semantic_type" in contract["columns"][0] else ""
+    figures = " ".join(c["name"] for c in contract["columns"] if c.get("semantic_type") in ("currency", "quantity", "number", "percentage")
+                       and c["name"] != main).lower()
     others = " ".join(c["name"] for c in contract["columns"] if c.get("semantic_type") not in ("currency", "quantity", "number", "percentage")).lower()
     best, score = None, 0
     for s in industry["sections"]:                      # what is measured counts twice, what it is broken down by once
-        n = 2 * _match(s["words"], subject) + _match(s["words"], rest) + 2 * _match(s["words"], figures) + _match(s["words"], others)
+        n = 2 * _match(s["words"], subject) + _match(s["words"], rest) + 2 * _match(s["words"], main.lower()) + _match(s["words"], figures) \
+            + _match(s["words"], others)
         if n > score:
             best, score = s, n
     return best or next((s for s in industry["sections"] if s.get("fallback")), industry["sections"][0])

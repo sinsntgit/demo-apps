@@ -66,6 +66,30 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     if (!(await page.locator('.q').last().innerText()).includes('without the condition: channel is Modern Trade')) throw new Error('follow-up not asked');
   });
 
+  await step('industry samples: questions to try on the Ask page, and a ready-made report for each', async () => {
+    const mfg = (await call('GET', '/api/connections')).find(c => c.name === 'Sample: Manufacturing');
+    if (!mfg || mfg.industry !== 'manufacturing') throw new Error('manufacturing sample missing');
+    await page.goto(B + '#/ask'); await page.reload(); await page.waitForSelector('.composer textarea');
+    await page.selectOption('.ask-bar select >> nth=0', String(mfg.id));
+    await page.waitForSelector('.try-these .chip');
+    const chips = await page.locator('.try-these .chip').allTextContents();
+    if (chips.length < 9 || !chips.includes('What is OEE by production line?')) throw new Error('chips: ' + chips.join('|'));
+    await page.locator('.empty').screenshot({ path: `${OUT}/ask-try-these.png` });
+    await page.locator('.try-these .chip:text-is("What is OEE by production line?")').click();
+    await page.waitForSelector('.run .answer .headline');
+    if (!(await page.locator('.run .answer').innerText()).includes('for each of 4 lines')) throw new Error('answer');
+    await page.goto(B + '#/reports'); await page.reload();
+    for (const t of ['Plant and business review', 'Underwriting review', 'Logistics operations review', 'SaaS business review', 'Hospital performance review'])
+      await page.waitForSelector(`text=${t}`);
+    await page.click('text=Hospital performance review');
+    await page.waitForSelector('.bi-report.executive section.bi-section h2');
+    const heads = await page.locator('.bi-report > section.bi-section > h2').allTextContents();
+    for (const want of ['Executive summary', 'Hospital KPIs', 'Patient volume', 'Capacity and occupancy']) if (!heads.includes(want)) throw new Error('heads ' + heads.join('|'));
+    await page.setViewportSize({ width: 1320, height: 2200 }); await page.waitForTimeout(900);
+    await page.screenshot({ path: `${OUT}/sample-report-healthcare.png`, clip: { x: 0, y: 0, width: 1320, height: 2200 } });
+    await page.setViewportSize({ width: 1320, height: 1000 });
+  });
+
   console.log('console errors:', errors.length ? errors.join(' | ') : 'none');
   await browser.close();
 })();

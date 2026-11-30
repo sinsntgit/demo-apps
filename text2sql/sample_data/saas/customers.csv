@@ -1,0 +1,326 @@
+customer_id,company_name,segment,region,customer_since,acquisition_source
+SC0001,Quanta Tech 1,Mid-market,South,2025-04-18,Paid ads
+SC0002,Cobalt Labs 2,SMB,East,2025-05-01,Paid ads
+SC0003,Monsoon Finserv 3,Mid-market,North,2025-04-18,Partner
+SC0004,Nimbus Tech 4,SMB,North,2025-04-26,Webinar
+SC0005,Saffron Labs 5,Enterprise,South,2025-04-15,Referral
+SC0006,Pixel Retail 6,Enterprise,West,2025-04-23,Partner
+SC0007,Monsoon Retail 7,SMB,South,2025-04-28,Paid ads
+SC0008,Quanta Retail 8,SMB,South,2025-05-04,Organic search
+SC0009,Cobalt Health 9,SMB,East,2025-05-11,Referral
+SC0010,Saffron Finserv 10,SMB,West,2025-04-16,Webinar
+SC0011,Pixel Retail 11,SMB,North,2025-04-20,Organic search
+SC0012,Quanta Health 12,SMB,South,2025-05-20,Paid ads
+SC0013,Monsoon Foods 13,Mid-market,South,2025-06-08,Referral
+SC0014,Harbor Retail 14,SMB,North,2025-05-23,Webinar
+SC0015,Quanta Tech 15,SMB,North,2025-06-10,Referral
+SC0016,Nimbus Finserv 16,Enterprise,East,2025-06-03,Referral
+SC0017,Zenith Foods 17,Mid-market,South,2025-05-27,Organic search
+SC0018,Quanta Finserv 18,SMB,South,2025-05-29,Referral
+SC0019,Cobalt Health 19,SMB,West,2025-06-16,Referral
+SC0020,Saffron Tech 20,SMB,North,2025-07-09,Webinar
+SC0021,Pixel Labs 21,SMB,East,2025-07-08,Paid ads
+SC0022,Nimbus Health 22,Enterprise,West,2025-06-16,Webinar
+SC0023,Pixel Labs 23,Mid-market,East,2025-06-16,Paid ads
+SC0024,Monsoon Labs 24,SMB,North,2025-06-28,Referral
+SC0025,Quanta Tech 25,SMB,North,2025-06-20,Partner
+SC0026,Harbor Finserv 26,Enterprise,South,2025-06-18,Organic search
+SC0027,Nimbus Finserv 27,Enterprise,North,2025-07-11,Organic search
+SC0028,Harbor Foods 28,SMB,East,2025-06-28,Referral
+SC0029,Cobalt Foods 29,Enterprise,East,2025-07-09,Webinar
+SC0030,Monsoon Retail 30,SMB,North,2025-06-17,Organic search
+SC0031,Quanta Foods 31,SMB,East,2025-06-19,Organic search
+SC0032,Monsoon Retail 32,SMB,East,2025-07-12,Organic search
+SC0033,Quanta Finserv 33,SMB,West,2025-06-20,Organic search
+SC0034,Pixel Finserv 34,SMB,East,2025-06-26,Referral
+SC0035,Harbor Labs 35,SMB,West,2025-07-07,Paid ads
+SC0036,Nimbus Retail 36,SMB,North,2025-06-26,Paid ads
+SC0037,Quanta Foods 37,SMB,East,2025-07-17,Partner
+SC0038,Cobalt Labs 38,SMB,West,2025-08-09,Paid ads
+SC0039,Pixel Retail 39,Mid-market,North,2025-07-23,Paid ads
+SC0040,Monsoon Foods 40,SMB,East,2025-07-17,Organic search
+SC0041,Harbor Foods 41,SMB,West,2025-07-30,Organic search
+SC0042,Quanta Retail 42,Mid-market,West,2025-07-22,Webinar
+SC0043,Pixel Retail 43,SMB,East,2025-08-05,Organic search
+SC0044,Monsoon Labs 44,Enterprise,West,2025-08-03,Organic search
+SC0045,Monsoon Foods 45,Mid-market,South,2025-07-30,Referral
+SC0046,Nimbus Retail 46,SMB,East,2025-07-16,Paid ads
+SC0047,Zenith Foods 47,SMB,East,2025-08-05,Paid ads
+SC0048,Cobalt Finserv 48,SMB,West,2025-07-28,Referral
+SC0049,Harbor Finserv 49,SMB,South,2025-07-20,Organic search
+SC0050,Saffron Labs 50,Mid-market,South,2025-08-10,Partner
+SC0051,Pixel Foods 51,SMB,South,2025-08-10,Paid ads
+SC0052,Harbor Tech 52,SMB,East,2025-07-28,Paid ads
+SC0053,Quanta Health 53,SMB,East,2025-07-27,Referral
+SC0054,Harbor Tech 54,SMB,West,2025-07-20,Organic search
+SC0055,Harbor Labs 55,Enterprise,West,2025-07-22,Webinar
+SC0056,Harbor Retail 56,Mid-market,South,2025-07-31,Paid ads
+SC0057,Nimbus Health 57,SMB,South,2025-07-30,Organic search
+SC0058,Harbor Foods 58,SMB,East,2025-09-06,Webinar
+SC0059,Harbor Foods 59,SMB,North,2025-09-02,Organic search
+SC0060,Quanta Finserv 60,Mid-market,North,2025-09-04,Webinar
+SC0061,Zenith Health 61,Enterprise,East,2025-09-04,Referral
+SC0062,Saffron Finserv 62,SMB,East,2025-08-23,Webinar
+SC0063,Pixel Labs 63,SMB,West,2025-08-20,Referral
+SC0064,Saffron Labs 64,SMB,North,2025-08-26,Organic search
+SC0065,Cobalt Foods 65,SMB,East,2025-09-06,Paid ads
+SC0066,Nimbus Finserv 66,SMB,North,2025-08-16,Partner
+SC0067,Nimbus Foods 67,Mid-market,South,2025-08-30,Referral
+SC0068,Pixel Tech 68,Mid-market,South,2025-09-07,Organic search
+SC0069,Cobalt Labs 69,Mid-market,East,2025-08-30,Partner
+SC0070,Nimbus Foods 70,Mid-market,East,2025-08-20,Paid ads
+SC0071,Nimbus Labs 71,Enterprise,West,2025-09-05,Referral
+SC0072,Saffron Retail 72,Mid-market,North,2025-09-22,Referral
+SC0073,Zenith Health 73,Enterprise,East,2025-09-23,Webinar
+SC0074,Zenith Foods 74,Mid-market,South,2025-09-23,Organic search
+SC0075,Pixel Labs 75,Mid-market,West,2025-10-08,Webinar
+SC0076,Nimbus Foods 76,SMB,South,2025-10-12,Paid ads
+SC0077,Zenith Health 77,SMB,North,2025-09-23,Webinar
+SC0078,Cobalt Tech 78,SMB,North,2025-09-30,Webinar
+SC0079,Nimbus Tech 79,SMB,East,2025-09-23,Referral
+SC0080,Nimbus Tech 80,SMB,North,2025-09-22,Paid ads
+SC0081,Pixel Foods 81,Enterprise,North,2025-10-06,Webinar
+SC0082,Monsoon Foods 82,SMB,North,2025-09-29,Webinar
+SC0083,Monsoon Foods 83,SMB,North,2025-10-04,Organic search
+SC0084,Zenith Tech 84,SMB,North,2025-10-11,Organic search
+SC0085,Cobalt Tech 85,Mid-market,North,2025-10-07,Paid ads
+SC0086,Harbor Foods 86,SMB,East,2025-11-02,Referral
+SC0087,Saffron Health 87,Mid-market,South,2025-10-20,Referral
+SC0088,Saffron Retail 88,SMB,North,2025-10-28,Paid ads
+SC0089,Pixel Retail 89,SMB,West,2025-10-22,Paid ads
+SC0090,Nimbus Foods 90,Mid-market,South,2025-10-21,Organic search
+SC0091,Nimbus Retail 91,Enterprise,South,2025-11-04,Partner
+SC0092,Pixel Finserv 92,SMB,North,2025-10-22,Referral
+SC0093,Saffron Finserv 93,Mid-market,South,2025-10-23,Organic search
+SC0094,Harbor Retail 94,SMB,North,2025-10-24,Organic search
+SC0095,Nimbus Retail 95,SMB,South,2025-11-02,Webinar
+SC0096,Zenith Foods 96,SMB,West,2025-10-18,Referral
+SC0097,Monsoon Health 97,Enterprise,South,2025-10-15,Paid ads
+SC0098,Quanta Labs 98,Mid-market,East,2025-10-25,Referral
+SC0099,Saffron Health 99,SMB,South,2025-10-17,Paid ads
+SC0100,Saffron Retail 100,Enterprise,West,2025-10-25,Referral
+SC0101,Cobalt Finserv 101,SMB,West,2025-10-17,Partner
+SC0102,Harbor Health 102,Enterprise,North,2025-10-31,Referral
+SC0103,Monsoon Labs 103,SMB,South,2025-11-07,Paid ads
+SC0104,Cobalt Foods 104,SMB,West,2025-11-15,Organic search
+SC0105,Saffron Finserv 105,SMB,West,2025-11-30,Webinar
+SC0106,Zenith Labs 106,Mid-market,North,2025-11-26,Organic search
+SC0107,Pixel Health 107,SMB,South,2025-12-07,Paid ads
+SC0108,Nimbus Labs 108,Enterprise,East,2025-12-03,Partner
+SC0109,Nimbus Foods 109,Mid-market,South,2025-12-08,Organic search
+SC0110,Nimbus Tech 110,SMB,East,2025-12-03,Organic search
+SC0111,Zenith Labs 111,Mid-market,North,2025-12-11,Organic search
+SC0112,Monsoon Foods 112,SMB,East,2025-12-11,Organic search
+SC0113,Quanta Tech 113,SMB,South,2025-11-22,Referral
+SC0114,Quanta Finserv 114,Mid-market,East,2025-12-03,Organic search
+SC0115,Zenith Labs 115,SMB,West,2025-12-03,Organic search
+SC0116,Nimbus Health 116,SMB,North,2025-11-26,Webinar
+SC0117,Zenith Tech 117,SMB,West,2025-11-27,Paid ads
+SC0118,Saffron Labs 118,Mid-market,South,2025-11-29,Organic search
+SC0119,Pixel Health 119,Mid-market,South,2025-12-03,Referral
+SC0120,Saffron Finserv 120,SMB,East,2025-12-12,Partner
+SC0121,Quanta Tech 121,SMB,North,2025-12-03,Webinar
+SC0122,Zenith Labs 122,SMB,North,2025-11-29,Paid ads
+SC0123,Saffron Health 123,SMB,West,2026-01-06,Referral
+SC0124,Zenith Finserv 124,SMB,North,2025-12-29,Partner
+SC0125,Cobalt Foods 125,SMB,South,2025-12-31,Organic search
+SC0126,Saffron Foods 126,SMB,West,2025-12-25,Partner
+SC0127,Pixel Tech 127,Enterprise,East,2025-12-31,Partner
+SC0128,Pixel Health 128,Mid-market,North,2025-12-31,Organic search
+SC0129,Monsoon Finserv 129,Mid-market,West,2026-01-02,Paid ads
+SC0130,Cobalt Finserv 130,SMB,East,2025-12-19,Partner
+SC0131,Pixel Finserv 131,SMB,East,2026-01-03,Organic search
+SC0132,Saffron Health 132,SMB,West,2026-01-05,Partner
+SC0133,Nimbus Retail 133,Mid-market,East,2026-01-01,Organic search
+SC0134,Nimbus Finserv 134,Mid-market,East,2025-12-25,Organic search
+SC0135,Zenith Tech 135,SMB,North,2026-01-06,Referral
+SC0136,Nimbus Health 136,SMB,South,2025-12-22,Referral
+SC0137,Monsoon Finserv 137,Enterprise,East,2026-02-03,Organic search
+SC0138,Quanta Labs 138,SMB,North,2026-01-20,Referral
+SC0139,Nimbus Labs 139,SMB,West,2026-01-30,Organic search
+SC0140,Cobalt Health 140,SMB,West,2026-02-07,Partner
+SC0141,Cobalt Foods 141,Mid-market,North,2026-01-22,Referral
+SC0142,Harbor Labs 142,Mid-market,West,2026-01-28,Referral
+SC0143,Saffron Retail 143,SMB,East,2026-01-22,Webinar
+SC0144,Pixel Retail 144,SMB,North,2026-01-15,Partner
+SC0145,Harbor Tech 145,Mid-market,South,2026-01-29,Paid ads
+SC0146,Zenith Retail 146,Mid-market,South,2026-01-30,Organic search
+SC0147,Saffron Finserv 147,SMB,North,2026-02-08,Partner
+SC0148,Pixel Retail 148,SMB,South,2026-02-11,Organic search
+SC0149,Monsoon Finserv 149,SMB,East,2026-01-27,Paid ads
+SC0150,Nimbus Retail 150,SMB,East,2026-02-03,Referral
+SC0151,Saffron Finserv 151,Mid-market,West,2026-01-18,Paid ads
+SC0152,Cobalt Labs 152,SMB,East,2026-01-28,Paid ads
+SC0153,Harbor Retail 153,Mid-market,South,2026-02-06,Referral
+SC0154,Zenith Tech 154,Mid-market,East,2026-01-18,Organic search
+SC0155,Cobalt Tech 155,Enterprise,West,2026-01-30,Referral
+SC0156,Quanta Labs 156,SMB,West,2026-02-08,Organic search
+SC0157,Zenith Retail 157,Mid-market,North,2026-02-04,Referral
+SC0158,Nimbus Retail 158,Mid-market,East,2026-01-22,Webinar
+SC0159,Quanta Retail 159,SMB,East,2026-03-06,Organic search
+SC0160,Cobalt Labs 160,Mid-market,West,2026-03-06,Referral
+SC0161,Zenith Foods 161,SMB,West,2026-02-23,Partner
+SC0162,Cobalt Labs 162,SMB,West,2026-03-09,Referral
+SC0163,Monsoon Tech 163,SMB,South,2026-02-23,Partner
+SC0164,Pixel Health 164,Enterprise,North,2026-02-18,Webinar
+SC0165,Monsoon Retail 165,SMB,East,2026-03-07,Organic search
+SC0166,Pixel Tech 166,Enterprise,East,2026-02-21,Organic search
+SC0167,Cobalt Foods 167,Enterprise,West,2026-03-05,Partner
+SC0168,Nimbus Retail 168,SMB,West,2026-02-27,Paid ads
+SC0169,Monsoon Retail 169,SMB,North,2026-03-13,Webinar
+SC0170,Nimbus Finserv 170,SMB,East,2026-02-26,Organic search
+SC0171,Harbor Retail 171,SMB,East,2026-02-24,Referral
+SC0172,Harbor Finserv 172,SMB,East,2026-02-23,Webinar
+SC0173,Quanta Finserv 173,Mid-market,North,2026-03-12,Webinar
+SC0174,Nimbus Retail 174,SMB,South,2026-03-06,Organic search
+SC0175,Saffron Foods 175,SMB,South,2026-03-14,Referral
+SC0176,Saffron Tech 176,SMB,South,2026-03-14,Organic search
+SC0177,Zenith Retail 177,SMB,South,2026-03-02,Referral
+SC0178,Nimbus Finserv 178,SMB,North,2026-03-22,Paid ads
+SC0179,Pixel Foods 179,SMB,West,2026-04-06,Organic search
+SC0180,Pixel Retail 180,Mid-market,South,2026-04-04,Referral
+SC0181,Cobalt Labs 181,Enterprise,South,2026-04-07,Partner
+SC0182,Harbor Labs 182,SMB,East,2026-03-20,Organic search
+SC0183,Zenith Foods 183,Mid-market,West,2026-04-01,Paid ads
+SC0184,Cobalt Foods 184,Mid-market,East,2026-04-05,Organic search
+SC0185,Zenith Health 185,SMB,South,2026-03-24,Webinar
+SC0186,Monsoon Tech 186,Mid-market,East,2026-03-26,Referral
+SC0187,Pixel Labs 187,Mid-market,East,2026-03-28,Organic search
+SC0188,Cobalt Tech 188,Mid-market,West,2026-03-27,Organic search
+SC0189,Nimbus Health 189,Mid-market,North,2026-03-20,Webinar
+SC0190,Pixel Retail 190,SMB,East,2026-04-05,Paid ads
+SC0191,Nimbus Foods 191,Mid-market,North,2026-04-02,Paid ads
+SC0192,Monsoon Health 192,SMB,East,2026-04-07,Organic search
+SC0193,Cobalt Tech 193,SMB,East,2026-04-01,Paid ads
+SC0194,Pixel Retail 194,SMB,North,2026-04-10,Webinar
+SC0195,Monsoon Labs 195,SMB,North,2026-03-30,Organic search
+SC0196,Quanta Health 196,SMB,West,2026-04-03,Referral
+SC0197,Zenith Retail 197,SMB,East,2026-04-20,Organic search
+SC0198,Cobalt Retail 198,SMB,South,2026-04-27,Webinar
+SC0199,Saffron Labs 199,Mid-market,West,2026-04-24,Webinar
+SC0200,Monsoon Tech 200,Enterprise,West,2026-05-02,Referral
+SC0201,Monsoon Finserv 201,Mid-market,North,2026-05-08,Webinar
+SC0202,Quanta Health 202,SMB,North,2026-05-05,Referral
+SC0203,Zenith Labs 203,SMB,North,2026-04-17,Paid ads
+SC0204,Monsoon Labs 204,Enterprise,South,2026-05-03,Webinar
+SC0205,Saffron Tech 205,Mid-market,South,2026-04-27,Referral
+SC0206,Saffron Tech 206,SMB,West,2026-05-07,Referral
+SC0207,Zenith Retail 207,SMB,East,2026-05-02,Organic search
+SC0208,Harbor Retail 208,Mid-market,West,2026-05-12,Webinar
+SC0209,Zenith Tech 209,SMB,West,2026-05-09,Partner
+SC0210,Nimbus Tech 210,SMB,East,2026-05-12,Partner
+SC0211,Nimbus Finserv 211,SMB,East,2026-05-11,Paid ads
+SC0212,Zenith Labs 212,SMB,South,2026-04-29,Webinar
+SC0213,Nimbus Foods 213,Mid-market,South,2026-04-30,Paid ads
+SC0214,Harbor Foods 214,Mid-market,West,2026-06-03,Referral
+SC0215,Zenith Retail 215,SMB,East,2026-05-22,Organic search
+SC0216,Cobalt Finserv 216,SMB,West,2026-06-04,Referral
+SC0217,Nimbus Health 217,Mid-market,South,2026-05-20,Organic search
+SC0218,Cobalt Tech 218,SMB,West,2026-06-09,Referral
+SC0219,Saffron Tech 219,SMB,East,2026-06-06,Partner
+SC0220,Saffron Finserv 220,SMB,South,2026-06-05,Partner
+SC0221,Zenith Labs 221,Mid-market,South,2026-05-28,Partner
+SC0222,Saffron Health 222,SMB,North,2026-05-15,Webinar
+SC0223,Harbor Finserv 223,SMB,West,2026-05-18,Paid ads
+SC0224,Saffron Health 224,SMB,North,2026-06-05,Referral
+SC0225,Monsoon Labs 225,SMB,East,2026-05-18,Referral
+SC0226,Zenith Retail 226,SMB,West,2026-05-17,Webinar
+SC0227,Saffron Retail 227,Enterprise,West,2026-05-24,Webinar
+SC0228,Saffron Health 228,Mid-market,North,2026-05-27,Paid ads
+SC0229,Harbor Retail 229,SMB,East,2026-05-20,Partner
+SC0230,Quanta Labs 230,Mid-market,North,2026-06-29,Paid ads
+SC0231,Nimbus Foods 231,SMB,East,2026-06-19,Organic search
+SC0232,Monsoon Foods 232,Enterprise,East,2026-07-12,Webinar
+SC0233,Nimbus Labs 233,SMB,North,2026-06-22,Organic search
+SC0234,Nimbus Finserv 234,Mid-market,West,2026-06-27,Referral
+SC0235,Harbor Finserv 235,Mid-market,South,2026-06-30,Paid ads
+SC0236,Saffron Retail 236,SMB,West,2026-07-08,Paid ads
+SC0237,Pixel Foods 237,SMB,South,2026-06-19,Referral
+SC0238,Cobalt Foods 238,SMB,North,2026-06-16,Paid ads
+SC0239,Saffron Foods 239,Mid-market,North,2026-07-07,Webinar
+SC0240,Cobalt Foods 240,SMB,East,2026-07-12,Paid ads
+SC0241,Harbor Labs 241,Mid-market,South,2026-07-08,Referral
+SC0242,Nimbus Labs 242,Mid-market,East,2026-07-01,Referral
+SC0243,Harbor Foods 243,SMB,North,2026-06-18,Webinar
+SC0244,Cobalt Retail 244,SMB,North,2026-07-10,Referral
+SC0245,Cobalt Retail 245,Mid-market,North,2026-06-29,Organic search
+SC0246,Quanta Tech 246,SMB,South,2026-07-11,Partner
+SC0247,Cobalt Labs 247,Mid-market,South,2026-07-08,Partner
+SC0248,Harbor Retail 248,Enterprise,North,2026-06-20,Organic search
+SC0249,Harbor Foods 249,Mid-market,East,2026-06-28,Referral
+SC0250,Zenith Retail 250,Mid-market,North,2026-06-30,Partner
+SC0251,Saffron Labs 251,SMB,South,2026-07-12,Partner
+SC0252,Monsoon Finserv 252,Mid-market,West,2026-07-09,Referral
+SC0253,Saffron Health 253,Mid-market,East,2026-06-20,Referral
+SC0254,Saffron Health 254,SMB,South,2026-06-23,Organic search
+SC0255,Zenith Health 255,SMB,West,2026-06-19,Organic search
+SC0256,Pixel Retail 256,SMB,North,2026-06-27,Webinar
+SC0257,Pixel Retail 257,SMB,West,2026-08-07,Webinar
+SC0258,Harbor Health 258,SMB,East,2026-07-28,Paid ads
+SC0259,Saffron Tech 259,SMB,West,2026-07-28,Partner
+SC0260,Harbor Health 260,SMB,West,2026-07-23,Webinar
+SC0261,Harbor Tech 261,SMB,West,2026-07-22,Webinar
+SC0262,Monsoon Tech 262,SMB,South,2026-07-16,Referral
+SC0263,Zenith Labs 263,SMB,North,2026-07-21,Webinar
+SC0264,Saffron Foods 264,SMB,North,2026-08-01,Organic search
+SC0265,Cobalt Foods 265,SMB,East,2026-08-08,Referral
+SC0266,Nimbus Health 266,SMB,West,2026-08-07,Paid ads
+SC0267,Zenith Finserv 267,Mid-market,East,2026-08-10,Organic search
+SC0268,Pixel Finserv 268,Enterprise,East,2026-08-06,Organic search
+SC0269,Harbor Health 269,SMB,West,2026-08-07,Paid ads
+SC0270,Pixel Retail 270,SMB,West,2026-08-11,Referral
+SC0271,Saffron Tech 271,Mid-market,West,2026-07-29,Webinar
+SC0272,Cobalt Labs 272,SMB,West,2026-07-23,Paid ads
+SC0273,Cobalt Labs 273,Mid-market,West,2026-07-27,Partner
+SC0274,Pixel Retail 274,Mid-market,West,2026-07-19,Partner
+SC0275,Pixel Finserv 275,SMB,North,2026-08-04,Referral
+SC0276,Pixel Health 276,Enterprise,West,2026-08-03,Webinar
+SC0277,Cobalt Health 277,Mid-market,North,2026-08-06,Organic search
+SC0278,Cobalt Retail 278,Mid-market,West,2026-08-10,Organic search
+SC0279,Harbor Retail 279,SMB,West,2026-07-17,Referral
+SC0280,Saffron Tech 280,SMB,West,2026-09-10,Paid ads
+SC0281,Monsoon Finserv 281,Mid-market,West,2026-09-09,Referral
+SC0282,Saffron Finserv 282,SMB,West,2026-08-21,Referral
+SC0283,Harbor Retail 283,Mid-market,South,2026-09-01,Organic search
+SC0284,Quanta Labs 284,SMB,West,2026-08-15,Paid ads
+SC0285,Pixel Tech 285,SMB,East,2026-08-24,Organic search
+SC0286,Saffron Retail 286,SMB,South,2026-08-16,Partner
+SC0287,Quanta Finserv 287,SMB,North,2026-09-04,Organic search
+SC0288,Monsoon Tech 288,SMB,North,2026-08-27,Organic search
+SC0289,Nimbus Foods 289,SMB,South,2026-08-15,Webinar
+SC0290,Harbor Foods 290,Mid-market,South,2026-08-21,Organic search
+SC0291,Saffron Retail 291,SMB,South,2026-08-27,Organic search
+SC0292,Monsoon Foods 292,Mid-market,West,2026-08-29,Paid ads
+SC0293,Pixel Retail 293,Mid-market,South,2026-08-17,Organic search
+SC0294,Harbor Health 294,Mid-market,East,2026-08-29,Organic search
+SC0295,Zenith Labs 295,Mid-market,North,2026-08-26,Organic search
+SC0296,Cobalt Retail 296,SMB,West,2026-08-30,Partner
+SC0297,Quanta Finserv 297,SMB,West,2026-08-24,Webinar
+SC0298,Harbor Labs 298,SMB,East,2026-09-08,Paid ads
+SC0299,Quanta Retail 299,SMB,South,2026-08-28,Paid ads
+SC0300,Saffron Foods 300,Mid-market,West,2026-08-19,Referral
+SC0301,Cobalt Tech 301,SMB,West,2026-10-01,Referral
+SC0302,Zenith Labs 302,SMB,East,2026-09-19,Organic search
+SC0303,Cobalt Foods 303,SMB,South,2026-09-18,Paid ads
+SC0304,Pixel Finserv 304,SMB,South,2026-09-21,Organic search
+SC0305,Nimbus Retail 305,SMB,North,2026-10-06,Paid ads
+SC0306,Monsoon Retail 306,SMB,East,2026-09-19,Paid ads
+SC0307,Pixel Retail 307,Mid-market,West,2026-09-28,Referral
+SC0308,Pixel Foods 308,SMB,North,2026-10-04,Organic search
+SC0309,Saffron Retail 309,SMB,West,2026-09-23,Referral
+SC0310,Monsoon Tech 310,SMB,East,2026-10-07,Organic search
+SC0311,Cobalt Tech 311,SMB,East,2026-09-29,Organic search
+SC0312,Monsoon Labs 312,SMB,North,2026-10-03,Organic search
+SC0313,Zenith Labs 313,SMB,North,2026-10-04,Referral
+SC0314,Quanta Tech 314,Mid-market,West,2026-10-06,Organic search
+SC0315,Harbor Foods 315,Mid-market,East,2026-09-30,Webinar
+SC0316,Monsoon Retail 316,SMB,East,2026-10-31,Referral
+SC0317,Saffron Finserv 317,Enterprise,South,2026-10-20,Organic search
+SC0318,Harbor Tech 318,SMB,East,2026-10-31,Webinar
+SC0319,Harbor Retail 319,SMB,East,2026-10-29,Organic search
+SC0320,Monsoon Health 320,Mid-market,East,2026-10-31,Organic search
+SC0321,Saffron Tech 321,Mid-market,North,2026-10-31,Paid ads
+SC0322,Pixel Tech 322,Mid-market,North,2026-10-24,Referral
+SC0323,Pixel Health 323,Mid-market,South,2026-10-31,Organic search
+SC0324,Quanta Retail 324,Mid-market,West,2026-10-29,Organic search
+SC0325,Cobalt Retail 325,Enterprise,East,2026-10-20,Organic search

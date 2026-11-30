@@ -1,0 +1,249 @@
+{
+ "name": "Sample: Manufacturing",
+ "currency": "INR",
+ "industry": "manufacturing",
+ "description": "Illustrative, invented data: an auto-components maker in India with two plants (Pune, Chennai), 14 machines on four lines, daily production with downtime and scrap, OEM, aftermarket and export customers, sales orders, invoices and month-end inventory, April 2025 to October 2026, amounts in Indian rupees.",
+ "folder": "manufacturing",
+ "dictionary": [
+  {
+   "title": "Tables and fields",
+   "content": "products: one row per finished product. sku (key), product_name, product_family (Brake systems, Steering parts, Engine mounts, Filters, Gaskets and seals), standard_cost (INR per unit), list_price (INR per unit).\nmachines: one row per machine. machine_id (key), machine_name, line (production line), plant (Pune or Chennai), ideal_units_per_minute (rated speed).\nproduction: one row per machine, shift and day. production_date, machine_id (-> machines), shift (Day or Night), sku (-> products), planned_minutes (480 a shift), run_minutes (planned minus downtime), downtime_minutes, units_produced (all units made, good and scrapped), units_scrapped.\ncustomers: one row per customer. customer_id (key), customer_name, segment (OEM, Aftermarket, Export), region, payment_terms_days.\nsales_orders: one row per order line. order_no (key), order_date, customer_id (-> customers), sku (-> products), quantity, unit_price (INR), net_amount (quantity x unit_price, before GST), status (Shipped, Open or Cancelled - only Shipped orders are sales), ship_date.\ninvoices: one row per invoice of a shipped order. invoice_no (key), order_no (-> sales_orders), customer_id, invoice_date (= ship date), due_date, amount (INR before GST), paid_amount (paid as of 31 Oct 2026), paid_date.\ninventory: one row per item at each month-end. snapshot_date (month-end), item_code (a sku or a raw material RM01-RM06), item_type (Finished goods or Raw material), quantity_on_hand, unit_cost (INR)."
+  }
+ ],
+ "documentation": [
+  {
+   "title": "Illustrative data",
+   "content": "This is a demonstration data model. Every name and figure is invented and illustrative; it describes no real business. Amounts are in Indian rupees (INR); the as-of date is 31 October 2026."
+  },
+  {
+   "title": "OEE (overall equipment effectiveness)",
+   "content": "OEE = availability x performance x quality. Availability = run minutes / planned minutes; performance = units produced / (run minutes x the machine's ideal units per minute); quality = good units / units produced, where good units = units produced - units scrapped. Each part is a ratio of totals over the period, never an average of daily percentages."
+  },
+  {
+   "title": "Scrap rate",
+   "content": "Scrap rate = units scrapped / units produced, as a percentage of totals. Line C (pressing) has had higher scrap since June 2026."
+  },
+  {
+   "title": "Net sales and gross margin",
+   "content": "Net sales are shipped orders (status Shipped), invoiced on the ship date, before GST. Gross profit = net amount - quantity x standard cost. Cancelled and open orders are not sales."
+  },
+  {
+   "title": "Receivables",
+   "content": "Outstanding = invoice amount - paid amount, as of 31 October 2026. Days overdue = days from the due date to 31 October 2026."
+  }
+ ],
+ "examples": [
+  {
+   "question": "What is monthly production output?",
+   "sql": "SELECT DATE_TRUNC('month', production_date) AS month, SUM(units_produced) AS units_produced, SUM(units_produced - units_scrapped) AS good_units\nFROM production\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is the scrap rate by product family?",
+   "sql": "SELECT p.product_family, SUM(pr.units_produced) AS units_produced, SUM(pr.units_scrapped) AS units_scrapped,\n       ROUND(100.0 * SUM(pr.units_scrapped) / SUM(pr.units_produced), 2) AS scrap_rate_pct\nFROM production pr\nJOIN products p ON p.sku = pr.sku\nGROUP BY 1\nORDER BY scrap_rate_pct DESC"
+  },
+  {
+   "question": "What is OEE by production line?",
+   "sql": "SELECT m.line,\n       ROUND(100.0 * SUM(p.run_minutes) / SUM(p.planned_minutes), 1) AS availability_pct,\n       ROUND(100.0 * SUM(p.units_produced) / SUM(p.run_minutes * m.ideal_units_per_minute), 1) AS performance_pct,\n       ROUND(100.0 * SUM(p.units_produced - p.units_scrapped) / SUM(p.units_produced), 1) AS quality_pct,\n       ROUND(100.0 * SUM(p.run_minutes) / SUM(p.planned_minutes) * SUM(p.units_produced) / SUM(p.run_minutes * m.ideal_units_per_minute)\n             * SUM(p.units_produced - p.units_scrapped) / SUM(p.units_produced), 1) AS oee_pct\nFROM production p\nJOIN machines m ON m.machine_id = p.machine_id\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is monthly net sales?",
+   "sql": "SELECT DATE_TRUNC('month', invoice_date) AS month, ROUND(SUM(amount), 2) AS net_sales\nFROM invoices\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is gross margin by product family?",
+   "sql": "SELECT p.product_family, ROUND(SUM(o.net_amount), 2) AS net_sales,\n       ROUND(SUM(o.net_amount - o.quantity * p.standard_cost), 2) AS gross_profit,\n       ROUND(100 * SUM(o.net_amount - o.quantity * p.standard_cost) / SUM(o.net_amount), 1) AS gross_margin_pct\nFROM sales_orders o\nJOIN products p ON p.sku = o.sku\nWHERE o.status = 'Shipped'\nGROUP BY 1\nORDER BY gross_profit DESC"
+  },
+  {
+   "question": "What is outstanding receivables by ageing bucket?",
+   "sql": "WITH items AS (\n  SELECT i.amount - i.paid_amount AS amount, DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT CASE WHEN days_overdue <= 0 THEN 'Not yet due' WHEN days_overdue <= 30 THEN '1-30 days' WHEN days_overdue <= 60 THEN '31-60 days'\n            WHEN days_overdue <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS ageing_bucket,\n       ROUND(SUM(amount), 2) AS outstanding, COUNT(*) AS invoices\nFROM items\nWHERE amount > 0.5\nGROUP BY 1\nORDER BY MIN(days_overdue)"
+  },
+  {
+   "question": "Which machines had the most downtime?",
+   "sql": "SELECT m.machine_name, m.line, ROUND(SUM(p.downtime_minutes) / 60.0, 1) AS downtime_hours,\n       ROUND(100.0 * SUM(p.downtime_minutes) / SUM(p.planned_minutes), 1) AS downtime_pct\nFROM production p\nJOIN machines m ON m.machine_id = p.machine_id\nGROUP BY 1, 2\nORDER BY downtime_hours DESC\nLIMIT 10"
+  },
+  {
+   "question": "What is net sales by customer segment?",
+   "sql": "SELECT c.segment, ROUND(SUM(i.amount), 2) AS net_sales, COUNT(DISTINCT i.customer_id) AS customers\nFROM invoices i\nJOIN customers c ON c.customer_id = i.customer_id\nGROUP BY 1\nORDER BY net_sales DESC"
+  },
+  {
+   "question": "What is the inventory value by item type at the latest month-end?",
+   "sql": "SELECT item_type, ROUND(SUM(quantity_on_hand * unit_cost), 2) AS inventory_value, COUNT(*) AS items\nFROM inventory\nWHERE snapshot_date = (SELECT MAX(snapshot_date) FROM inventory)\nGROUP BY 1\nORDER BY inventory_value DESC"
+  },
+  {
+   "question": "Which customers have the largest overdue balances?",
+   "sql": "SELECT c.customer_name, c.segment, ROUND(SUM(i.amount - i.paid_amount), 2) AS overdue_amount, COUNT(*) AS overdue_invoices\nFROM invoices i\nJOIN customers c ON c.customer_id = i.customer_id\nWHERE i.due_date < DATE '2026-10-31' AND i.amount - i.paid_amount > 0.5\nGROUP BY 1, 2\nORDER BY overdue_amount DESC\nLIMIT 10"
+  }
+ ],
+ "pilot_questions": [
+  "What is monthly production output?",
+  "What is the scrap rate by product family?",
+  "What is OEE by production line?",
+  "What is monthly net sales?",
+  "What is gross margin by product family?",
+  "What is outstanding receivables by ageing bucket?"
+ ],
+ "sample_questions": [
+  "What is monthly production output?",
+  "What is the scrap rate by product family?",
+  "What is OEE by production line?",
+  "What is monthly net sales?",
+  "What is gross margin by product family?",
+  "What is outstanding receivables by ageing bucket?",
+  "Which machines had the most downtime?",
+  "What is net sales by customer segment?",
+  "What is the inventory value by item type at the latest month-end?",
+  "Which customers have the largest overdue balances?"
+ ],
+ "measures": [
+  {
+   "key": "units_produced",
+   "name": "Units produced",
+   "unit": "quantity",
+   "aggregation": "additive",
+   "formula": "All units made, good and scrapped.",
+   "sql_expression": "SUM(production.units_produced)",
+   "columns": [
+    "units_produced"
+   ],
+   "source_fields": [
+    "production.units_produced"
+   ],
+   "grain": "machine shift",
+   "date_basis": "production date",
+   "exclusions": "",
+   "assumptions": [],
+   "owner": "Operations"
+  },
+  {
+   "key": "scrap_rate_pct",
+   "name": "Scrap rate %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 x units scrapped / units produced, as a ratio of totals - never an average of daily rates.",
+   "sql_expression": "100.0 * SUM(production.units_scrapped) / NULLIF(SUM(production.units_produced), 0)",
+   "columns": [
+    "scrap_rate_pct"
+   ],
+   "source_fields": [
+    "production.units_scrapped",
+    "production.units_produced"
+   ],
+   "grain": "machine shift",
+   "date_basis": "production date",
+   "exclusions": "",
+   "assumptions": [
+    {
+     "text": "Should rework that is later passed count as scrap?",
+     "status": "open"
+    }
+   ],
+   "owner": "Quality"
+  },
+  {
+   "key": "oee_pct",
+   "name": "OEE %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "Availability x performance x quality, each a ratio of totals: run/planned minutes, units/(run minutes x ideal rate), good/all units.",
+   "sql_expression": "100.0 * SUM(run_minutes)/SUM(planned_minutes) * SUM(units_produced)/SUM(run_minutes * ideal_units_per_minute) * SUM(units_produced - units_scrapped)/SUM(units_produced)",
+   "columns": [
+    "oee_pct"
+   ],
+   "source_fields": [
+    "production.run_minutes",
+    "production.planned_minutes",
+    "production.units_produced",
+    "production.units_scrapped",
+    "machines.ideal_units_per_minute"
+   ],
+   "grain": "machine shift",
+   "date_basis": "production date",
+   "exclusions": "Sundays (no production planned).",
+   "assumptions": [
+    {
+     "text": "Is planned maintenance excluded from planned minutes?",
+     "status": "open"
+    }
+   ],
+   "owner": "Operations"
+  },
+  {
+   "key": "net_sales",
+   "name": "Net sales",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "Invoices of shipped orders, before GST.",
+   "sql_expression": "SUM(invoices.amount)",
+   "columns": [
+    "net_sales"
+   ],
+   "source_fields": [
+    "invoices.amount"
+   ],
+   "grain": "invoice",
+   "date_basis": "invoice date",
+   "exclusions": "Open and cancelled orders.",
+   "assumptions": [],
+   "owner": "Finance"
+  },
+  {
+   "key": "gross_margin_pct",
+   "name": "Gross margin %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 x (net amount - quantity x standard cost) / net amount for shipped orders, as a ratio of totals.",
+   "sql_expression": "100 * SUM(net_amount - quantity * standard_cost) / NULLIF(SUM(net_amount), 0)",
+   "columns": [
+    "gross_margin_pct"
+   ],
+   "source_fields": [
+    "sales_orders.net_amount",
+    "sales_orders.quantity",
+    "products.standard_cost"
+   ],
+   "grain": "order line",
+   "date_basis": "order date",
+   "exclusions": "",
+   "assumptions": [
+    {
+     "text": "Standard cost, not actual cost: are variances posted separately?",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "outstanding",
+   "name": "Outstanding receivables",
+   "unit": "currency",
+   "aggregation": "semi_additive",
+   "formula": "Invoice amounts not yet paid as of the as-of date (31 Oct 2026). A balance: it can be added up across customers or buckets, never across dates.",
+   "sql_expression": "SUM(invoices.amount - invoices.paid_amount) for unpaid invoices",
+   "columns": [
+    "outstanding",
+    "outstanding_amount",
+    "overdue_amount"
+   ],
+   "source_fields": [
+    "invoices.amount",
+    "invoices.paid_amount",
+    "invoices.due_date"
+   ],
+   "grain": "invoice",
+   "date_basis": "as-of date",
+   "exclusions": "Paid invoices; balances under ₹0.50.",
+   "assumptions": [
+    {
+     "text": "Are part-payments allocated to the oldest invoice first?",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  }
+ ],
+ "sample_report": {
+  "title": "Plant and business review",
+  "audience": "CFO"
+ },
+ "data_version": 1
+}

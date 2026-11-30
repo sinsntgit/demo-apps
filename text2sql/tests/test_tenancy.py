@@ -44,11 +44,13 @@ def test_companies_are_isolated(two, fake_llm):
     assert not beta.get("/api/auth/me").json()["is_platform_admin"]
     assert beta.get("/api/admin/companies").status_code == 403
     listed = {c["name"]: c for c in a.get("/api/admin/companies").json()}
-    assert listed["Beta Ltd"]["users"] == 2 and listed["Beta Ltd"]["data_models"] == 5     # retail, SAP, FMCG, CRM, SAP + CRM
+    assert listed["Beta Ltd"]["users"] == 2 and listed["Beta Ltd"]["data_models"] == 10    # retail, SAP, FMCG, CRM, SAP + CRM + 5 industries
 
     # data models: the sample names exist in both companies; each sees only its own
     mine = beta.get("/api/connections").json()
-    assert sorted(c["name"] for c in mine) == ["Sample: CRM", "Sample: FMCG distribution", "Sample: Retail sales", "Sample: SAP + CRM", "Sample: SAP Sales & Finance"]
+    assert sorted(c["name"] for c in mine) == sorted(["Sample: CRM", "Sample: FMCG distribution", "Sample: Retail sales", "Sample: SAP + CRM",
+                                                      "Sample: SAP Sales & Finance", "Sample: Manufacturing", "Sample: Insurance",
+                                                      "Sample: Logistics", "Sample: SaaS", "Sample: Healthcare"])
     assert conn1 not in [c["id"] for c in mine]
     for call in (lambda: beta.get(f"/api/connections/{conn1}/schema"), lambda: beta.get(f"/api/training/{conn1}"),
                  lambda: beta.post("/api/chat/ask", headers=H, json={"connection_id": conn1, "question": "revenue by region"}),

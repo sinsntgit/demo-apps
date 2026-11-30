@@ -164,6 +164,7 @@ export async function chatView(root, convId) {
 
   function welcome() {
     if (conv) return;
+    fill(tryThese);                                                             // the previous data model's questions go
     const c = active.find(x => x.id === connId);
     const warn = !active.length ? 'No data model is available to you yet. Ask an administrator to connect a database.'
       : !models.length ? 'No AI model is enabled yet. An administrator can add one under Admin → Models.'
@@ -171,8 +172,18 @@ export async function chatView(root, convId) {
       : !c.table_count ? 'This data model has no schema yet. A steward needs to open Data models and press “Sync schema”.' : null;
     fill(inner, h('div', { class: 'empty' }, h('h1', { style: 'margin-bottom:8px' }, 'What would you like to know?'),
       warn ? h('div', { class: 'banner warn', style: 'max-width:520px;margin:12px auto' }, warn)
-        : h('p', {}, `Asking `, h('b', {}, c.name), c.description ? ` — ${c.description}` : '', h('br'), h('span', { class: 'small dim' }, `${c.table_count} tables · ${c.db_label}` + (c.members ? ` — ${c.members.map(m => `${m.name} (${m.alias})`).join(' + ')}; each step runs on its own data model and the results are combined here` : '')))));
+        : h('p', {}, `Asking `, h('b', {}, c.name), c.description ? ` — ${c.description}` : '', h('br'), h('span', { class: 'small dim' }, `${c.table_count} tables · ${c.db_label}` + (c.members ? ` — ${c.members.map(m => `${m.name} (${m.alias})`).join(' + ')}; each step runs on its own data model and the results are combined here` : ''))),
+      warn ? null : tryThese));
+    if (warn) return;
+    const id = c.id;
+    api('GET', `/api/connections/${id}/sample-questions`).then(r => {
+      if (conv || connId !== id || !r.questions.length) return;                 // the person moved on meanwhile
+      fill(tryThese, h('div', { class: 'small dim', style: 'margin:14px 0 6px' }, 'Try one of these:'),
+        h('div', { class: 'chips try-these', style: 'justify-content:center;max-width:760px;margin:0 auto' },
+          r.questions.map(q => h('button', { class: 'chip', type: 'button', onclick: () => ask(q) }, q))));
+    }).catch(() => {});
   }
+  const tryThese = h('div', {});
 
   function newChat() {
     conv = null; history.replaceState(null, '', '#/ask'); fill(inner); drawList(); welcome(); setMode(); input.focus();

@@ -297,7 +297,9 @@ def _facts(uses: dict, contracts: dict, data: dict, facts: list, per: int = 2):
         d = data.get(rid)
         if not d:
             continue
-        cols, rows = [dict(c) for c in d["columns"]], d["rows"]
+        meta = {m["name"]: m for m in contracts[rid]["columns"]}
+        cols = [{**c, "additive": meta[c["name"]]["additive"]} if c["name"] in meta and "additive" in meta[c["name"]] else dict(c) for c in d["columns"]]
+        rows = d["rows"]
         if per == 1:                       # executive: speak about the figure the question asks for
             from . import bi_layout
             main = bi_layout._main_measure(contracts[rid])
@@ -319,6 +321,10 @@ def _facts(uses: dict, contracts: dict, data: dict, facts: list, per: int = 2):
                 facts.append({"text": text[:600], "kind": "fact", "evidence": comps, "source": "computed"})
 
 
+_WORSE_WHEN_UP = re.compile(r"(?<![a-z])(churn|cost|scrap|reject|defect|downtime|overdue|outstanding|claim|loss|readmission|denial|denied|late(?![a-z])|"
+                            r"delay|complaint|return|write.?off|bad.?debt|cancel|lapse|expense|pending|backlog|stock.?out|out of stock)", re.I)
+
+
 def _with_flags(spec: dict, values: dict, facts: list) -> dict:
     flags = []
     for s in spec.get("sections", []):
@@ -326,14 +332,20 @@ def _with_flags(spec: dict, values: dict, facts: list) -> dict:
             v = values.get(c["component_id"]) or {}
             title = c.get("title") or c["component_id"]
             prev = v.get("previous") or {}
+            when = str(prev.get("period") or "").replace(" 00:00:00", "")
+            worse_up = bool(_WORSE_WHEN_UP.search(str((c.get("data") or {}).get("value_column") or "") + " " + title))
+            change = prev.get("change_pct")
             if v.get("caution"):
-                flags.append({"text": f"Check that {v.get('period')} is complete before comparing {title} with earlier periods.",
+                flags.append({"text": f"Check that {str(v.get('period') or '').replace(' 00:00:00', '')} is complete before comparing {title} with earlier periods.",
                               "kind": "recommendation", "evidence": [c["component_id"]], "source": "computed"})
-            elif prev.get("change_pct") is not None and prev["change_pct"] <= -10:
-                flags.append({"text": f"Look into the fall in {title}: {prev['change_pct']}% against {prev['period']}.",
+            elif change is not None and worse_up and change >= 10:          # churn, cost, scrap, overdue...: a rise is the concern
+                flags.append({"text": f"Look into the rise in {title}: +{change}% against {when}.",
                               "kind": "recommendation", "evidence": [c["component_id"]], "source": "computed"})
-            elif prev.get("change_pct") is not None and prev["change_pct"] >= 20:
-                flags.append({"text": f"Find out what drove the rise in {title} (+{prev['change_pct']}% against {prev['period']}) and whether it will last.",
+            elif change is not None and not worse_up and change <= -10:
+                flags.append({"text": f"Look into the fall in {title}: {change}% against {when}.",
+                              "kind": "recommendation", "evidence": [c["component_id"]], "source": "computed"})
+            elif change is not None and not worse_up and change >= 20:
+                flags.append({"text": f"Find out what drove the rise in {title} (+{change}% against {when}) and whether it will last.",
                               "kind": "recommendation", "evidence": [c["component_id"]], "source": "computed"})
     comps = []
     executive = spec.get("layout") == "executive"

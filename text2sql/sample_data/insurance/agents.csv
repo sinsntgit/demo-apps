@@ -1,0 +1,41 @@
+agent_id,agent_name,channel,branch,region
+AG001,Deepa Chopra,Agent,Indore,West
+AG002,Diya Banerjee,Agent,Bengaluru,South
+AG003,Neha Joshi,Agent,Mumbai,West
+AG004,Diya Rao,Agent,Guwahati,East
+AG005,Ritu Banerjee,Agent,Hyderabad,South
+AG006,Kabir Menon,Agent,Indore,West
+AG007,Sneha Rao,Agent,Jaipur,North
+AG008,Rahul Chopra,Agent,Ahmedabad,West
+AG009,Shalini Nair,Agent,Delhi,North
+AG010,Nikhil Das,Agent,Delhi,North
+AG011,Diya Mehta,Agent,Bengaluru,South
+AG012,Kabir Rao,Agent,Bhubaneswar,East
+AG013,Saanvi Singh,Agent,Ahmedabad,West
+AG014,Kavya Singh,Agent,Hyderabad,South
+AG015,Zoya Rao,Agent,Ahmedabad,West
+AG016,Amit Mehta,Agent,Chandigarh,North
+AG017,Sneha Verma,Agent,Ahmedabad,West
+AG018,Priya Nair,Agent,Bhubaneswar,East
+AG019,Manish Kulkarni,Agent,Kolkata,East
+AG020,Pooja Khan,Agent,Bengaluru,South
+AG021,Suresh Pillai,Agent,Chandigarh,North
+AG022,Ishaan Singh,Agent,Bhubaneswar,East
+AG023,Ritu Shetty,Agent,Guwahati,East
+AG024,Deepa Gupta,Agent,Bhubaneswar,East
+AG025,Kabir Joshi,Agent,Mumbai,West
+AG026,Ananya Kulkarni,Agent,Chandigarh,North
+AG027,Farhan Shetty,Agent,Pune,West
+AG028,Rahul Patel,Agent,Lucknow,North
+AG029,Secure Insurance Brokers 29,Broker,Bengaluru,South
+AG030,Prime Insurance Brokers 30,Broker,Chandigarh,North
+AG031,Trust Insurance Brokers 31,Broker,Lucknow,North
+AG032,Shield Insurance Brokers 32,Broker,Chandigarh,North
+AG033,Secure Insurance Brokers 33,Broker,Ahmedabad,West
+AG034,Prime Insurance Brokers 34,Broker,Pune,West
+AG035,Prime Insurance Brokers 35,Broker,Chennai,South
+AG036,Shield Insurance Brokers 36,Broker,Chandigarh,North
+AG037,Shield Insurance Brokers 37,Broker,Mumbai,West
+AG038,Secure Insurance Brokers 38,Broker,Bengaluru,South
+AG039,Secure Insurance Brokers 39,Broker,Ahmedabad,West
+AG040,Prime Insurance Brokers 40,Broker,Indore,West

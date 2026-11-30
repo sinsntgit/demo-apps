@@ -74,7 +74,8 @@ def _lbl(v) -> str:
 
 
 def _nice(name: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).replace("_", " ")).strip().lower()
+    out = re.sub(r"\s+", " ", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).replace("_", " ")).strip().lower()
+    return re.sub(r"\b(pct|percent)\b", "%", out)          # gross_margin_pct -> "gross margin %"
 
 
 def _plural(word: str, n: int) -> str:

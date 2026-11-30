@@ -1,0 +1,9 @@
+department_id,department_name,beds
+D01,Cardiology,40
+D02,Orthopaedics,35
+D03,General Medicine,60
+D04,Obstetrics and Gynaecology,30
+D05,Paediatrics,25
+D06,Oncology,20
+D07,Neurology,18
+D08,General Surgery,32

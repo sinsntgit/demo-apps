@@ -1,0 +1,213 @@
+{
+ "name": "Sample: Insurance",
+ "currency": "INR",
+ "industry": "insurance",
+ "description": "Illustrative, invented data: a general insurer in India - motor, health, property and travel policies sold through agents, brokers, bancassurance and online, with claims and monthly expenses, April 2025 to October 2026, amounts in Indian rupees.",
+ "folder": "insurance",
+ "dictionary": [
+  {
+   "title": "Tables and fields",
+   "content": "agents: one row per agent or broker. agent_id (key), agent_name, channel (Agent or Broker), branch (city), region.\npolicies: one row per policy. policy_no (key), product_line (Motor, Health, Property, Travel), channel (Agent, Broker, Bancassurance, Online), agent_id (-> agents; blank for bancassurance and online), branch, start_date, end_date, premium (gross written premium, INR), sum_insured, status (Active, Expired or Cancelled - cancelled policies earn no premium), is_renewal (Yes/No).\nclaims: one row per claim. claim_no (key), policy_no (-> policies), product_line, loss_date, reported_date, status (Open, Settled or Rejected), claimed_amount, paid_amount (settled claims), settled_date, reserve_amount (estimate still held for open claims).\nexpenses: one row per month and product line. month (first day), product_line, commission, operating_expense (INR)."
+  }
+ ],
+ "documentation": [
+  {
+   "title": "Illustrative data",
+   "content": "This is a demonstration data model. Every name and figure is invented and illustrative; it describes no real business. Amounts are in Indian rupees (INR); the as-of date is 31 October 2026."
+  },
+  {
+   "title": "Gross written premium (GWP)",
+   "content": "GWP = premium of policies that started in the period, excluding cancelled policies. This sample reports written premium, not earned premium."
+  },
+  {
+   "title": "Claims incurred and loss ratio",
+   "content": "Claims incurred = paid amount + reserve amount of claims that were not rejected. Loss ratio = claims incurred / GWP for the same product line (simplified: written, not earned premium). Health claims have risen since May 2026."
+  },
+  {
+   "title": "Combined ratio",
+   "content": "Combined ratio = (claims incurred + commission + operating expense) / GWP. Above 100% means an underwriting loss."
+  },
+  {
+   "title": "Open claims ageing",
+   "content": "Open claims are aged by days since they were reported, as of 31 October 2026; their reserve is the amount still expected to be paid."
+  }
+ ],
+ "examples": [
+  {
+   "question": "What is gross written premium by month?",
+   "sql": "SELECT DATE_TRUNC('month', start_date) AS month, ROUND(SUM(premium), 2) AS gross_written_premium, COUNT(*) AS policies\nFROM policies\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is gross written premium by channel?",
+   "sql": "SELECT channel, ROUND(SUM(premium), 2) AS gross_written_premium, COUNT(*) AS policies\nFROM policies\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY gross_written_premium DESC"
+  },
+  {
+   "question": "What are claims incurred by product line?",
+   "sql": "SELECT product_line, COUNT(*) AS claims, ROUND(SUM(paid_amount + reserve_amount), 2) AS claims_incurred\nFROM claims\nWHERE status <> 'Rejected'\nGROUP BY 1\nORDER BY claims_incurred DESC"
+  },
+  {
+   "question": "What is the loss ratio by product line?",
+   "sql": "WITH p AS (SELECT product_line, SUM(premium) AS gwp FROM policies WHERE status <> 'Cancelled' GROUP BY 1),\n     c AS (SELECT product_line, SUM(paid_amount + reserve_amount) AS incurred FROM claims WHERE status <> 'Rejected' GROUP BY 1)\nSELECT p.product_line, ROUND(p.gwp, 2) AS gross_written_premium, ROUND(COALESCE(c.incurred, 0), 2) AS claims_incurred,\n       ROUND(100 * COALESCE(c.incurred, 0) / p.gwp, 1) AS loss_ratio_pct\nFROM p\nLEFT JOIN c ON c.product_line = p.product_line\nORDER BY loss_ratio_pct DESC"
+  },
+  {
+   "question": "How old are the open claims?",
+   "sql": "WITH o AS (SELECT reserve_amount, DATE_DIFF('day', reported_date, DATE '2026-10-31') AS age_days FROM claims WHERE status = 'Open')\nSELECT CASE WHEN age_days <= 30 THEN '0-30 days' WHEN age_days <= 60 THEN '31-60 days' WHEN age_days <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS claim_age,\n       COUNT(*) AS open_claims, ROUND(SUM(reserve_amount), 2) AS open_reserve\nFROM o\nGROUP BY 1\nORDER BY MIN(age_days)"
+  },
+  {
+   "question": "Which agents wrote the most premium?",
+   "sql": "SELECT a.agent_name, a.channel, a.branch, ROUND(SUM(p.premium), 2) AS gross_written_premium, COUNT(*) AS policies\nFROM policies p\nJOIN agents a ON a.agent_id = p.agent_id\nWHERE p.status <> 'Cancelled'\nGROUP BY 1, 2, 3\nORDER BY gross_written_premium DESC\nLIMIT 10"
+  },
+  {
+   "question": "What is the combined ratio by product line?",
+   "sql": "WITH p AS (SELECT product_line, SUM(premium) AS gwp FROM policies WHERE status <> 'Cancelled' GROUP BY 1),\n     c AS (SELECT product_line, SUM(paid_amount + reserve_amount) AS incurred FROM claims WHERE status <> 'Rejected' GROUP BY 1),\n     e AS (SELECT product_line, SUM(commission + operating_expense) AS expenses FROM expenses GROUP BY 1)\nSELECT p.product_line, ROUND(100 * COALESCE(c.incurred, 0) / p.gwp, 1) AS loss_ratio_pct, ROUND(100 * COALESCE(e.expenses, 0) / p.gwp, 1) AS expense_ratio_pct,\n       ROUND(100 * (COALESCE(c.incurred, 0) + COALESCE(e.expenses, 0)) / p.gwp, 1) AS combined_ratio_pct\nFROM p\nLEFT JOIN c ON c.product_line = p.product_line\nLEFT JOIN e ON e.product_line = p.product_line\nORDER BY combined_ratio_pct DESC"
+  },
+  {
+   "question": "What share of policies were renewals each month?",
+   "sql": "SELECT DATE_TRUNC('month', start_date) AS month, COUNT(*) AS policies,\n       ROUND(100.0 * SUM(CASE WHEN is_renewal = 'Yes' THEN 1 ELSE 0 END) / COUNT(*), 1) AS renewal_share_pct\nFROM policies\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is the average claim settlement time by product line?",
+   "sql": "SELECT product_line, COUNT(*) AS settled_claims, ROUND(AVG(DATE_DIFF('day', reported_date, settled_date)), 1) AS avg_settlement_days\nFROM claims\nWHERE status = 'Settled'\nGROUP BY 1\nORDER BY avg_settlement_days DESC"
+  }
+ ],
+ "pilot_questions": [
+  "What is gross written premium by month?",
+  "What is gross written premium by channel?",
+  "What are claims incurred by product line?",
+  "What is the loss ratio by product line?",
+  "How old are the open claims?",
+  "Which agents wrote the most premium?"
+ ],
+ "sample_questions": [
+  "What is gross written premium by month?",
+  "What is gross written premium by channel?",
+  "What are claims incurred by product line?",
+  "What is the loss ratio by product line?",
+  "How old are the open claims?",
+  "Which agents wrote the most premium?",
+  "What is the combined ratio by product line?",
+  "What share of policies were renewals each month?",
+  "What is the average claim settlement time by product line?"
+ ],
+ "measures": [
+  {
+   "key": "gross_written_premium",
+   "name": "Gross written premium",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "Premium of policies starting in the period, excluding cancelled policies.",
+   "sql_expression": "SUM(policies.premium) where status <> 'Cancelled'",
+   "columns": [
+    "gross_written_premium",
+    "gwp"
+   ],
+   "source_fields": [
+    "policies.premium",
+    "policies.status"
+   ],
+   "grain": "policy",
+   "date_basis": "policy start date",
+   "exclusions": "Cancelled policies.",
+   "assumptions": [
+    {
+     "text": "Should the report use earned premium instead of written premium?",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "claims_incurred",
+   "name": "Claims incurred",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "Paid amount plus reserve of claims that were not rejected.",
+   "sql_expression": "SUM(claims.paid_amount + claims.reserve_amount) where status <> 'Rejected'",
+   "columns": [
+    "claims_incurred"
+   ],
+   "source_fields": [
+    "claims.paid_amount",
+    "claims.reserve_amount",
+    "claims.status"
+   ],
+   "grain": "claim",
+   "date_basis": "loss date",
+   "exclusions": "Rejected claims.",
+   "assumptions": [
+    {
+     "text": "IBNR (incurred but not reported) is not included.",
+     "status": "open"
+    }
+   ],
+   "owner": "Claims"
+  },
+  {
+   "key": "loss_ratio_pct",
+   "name": "Loss ratio %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 x claims incurred / gross written premium, as totals for the same product line.",
+   "sql_expression": "100 * SUM(paid_amount + reserve_amount) / SUM(premium)",
+   "columns": [
+    "loss_ratio_pct"
+   ],
+   "source_fields": [
+    "claims.paid_amount",
+    "claims.reserve_amount",
+    "policies.premium"
+   ],
+   "grain": "product line",
+   "date_basis": "",
+   "exclusions": "",
+   "assumptions": [],
+   "owner": "Finance"
+  },
+  {
+   "key": "combined_ratio_pct",
+   "name": "Combined ratio %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 x (claims incurred + commission + operating expense) / gross written premium.",
+   "sql_expression": "100 * (claims incurred + SUM(commission + operating_expense)) / SUM(premium)",
+   "columns": [
+    "combined_ratio_pct"
+   ],
+   "source_fields": [
+    "expenses.commission",
+    "expenses.operating_expense",
+    "policies.premium"
+   ],
+   "grain": "product line",
+   "date_basis": "",
+   "exclusions": "",
+   "assumptions": [],
+   "owner": "Finance"
+  },
+  {
+   "key": "open_reserve",
+   "name": "Open claims reserve",
+   "unit": "currency",
+   "aggregation": "semi_additive",
+   "formula": "Reserve held on open claims as of 31 Oct 2026. A balance: never added across dates.",
+   "sql_expression": "SUM(claims.reserve_amount) where status = 'Open'",
+   "columns": [
+    "open_reserve"
+   ],
+   "source_fields": [
+    "claims.reserve_amount",
+    "claims.status"
+   ],
+   "grain": "claim",
+   "date_basis": "as-of date",
+   "exclusions": "",
+   "assumptions": [],
+   "owner": "Claims"
+  }
+ ],
+ "sample_report": {
+  "title": "Underwriting review",
+  "audience": "CFO"
+ },
+ "data_version": 1
+}

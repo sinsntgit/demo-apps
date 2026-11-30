@@ -1,0 +1,232 @@
+{
+ "name": "Sample: Healthcare",
+ "currency": "INR",
+ "industry": "healthcare",
+ "description": "Illustrative, invented data: a multi-speciality hospital in India - eight departments with 260 beds, admissions and discharges, daily outpatient visits and insurance (TPA) claims, April 2025 to October 2026, amounts in Indian rupees.",
+ "folder": "healthcare",
+ "dictionary": [
+  {
+   "title": "Tables and fields",
+   "content": "departments: one row per department. department_id (key), department_name, beds.\nadmissions: one row per inpatient admission. admission_id (key), admit_date, discharge_date (blank while still admitted), department_id (-> departments), payer_type (Cash, Insurance (TPA), Government scheme, Corporate), payer_name (the TPA, for insurance), bill_amount (INR), readmitted_within_30_days (Yes/No), status (Admitted or Discharged).\nopd_visits: one row per department and day. visit_date, department_id (-> departments), visits (outpatient consultations), revenue (INR).\ntpa_claims: one row per insurance claim of a discharged patient. claim_id (key), admission_id (-> admissions), payer_name, submitted_date, claim_amount, approved_amount, settled_amount, status (Settled, Pending or Denied), settled_date."
+  }
+ ],
+ "documentation": [
+  {
+   "title": "Illustrative data",
+   "content": "This is a demonstration data model. Every name and figure is invented and illustrative; it describes no real business. Amounts are in Indian rupees (INR); the as-of date is 31 October 2026."
+  },
+  {
+   "title": "Bed occupancy",
+   "content": "Occupancy % = patient days / (beds x days). A patient day is counted for each midnight in hospital: admit date counts, discharge date does not. The sample's occupancy question uses October 2026."
+  },
+  {
+   "title": "Average length of stay (ALOS)",
+   "content": "ALOS = average days from admission to discharge, for discharged patients only."
+  },
+  {
+   "title": "Readmissions",
+   "content": "Readmission rate = admissions with readmitted_within_30_days = Yes / admissions, by the department of the first stay."
+  },
+  {
+   "title": "TPA claims",
+   "content": "Pending claims are aged by days since submission as of 31 October 2026. Denied claims are billed to the patient separately (not in this sample)."
+  }
+ ],
+ "examples": [
+  {
+   "question": "How many admissions each month?",
+   "sql": "SELECT DATE_TRUNC('month', admit_date) AS month, COUNT(*) AS admissions\nFROM admissions\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What was bed occupancy by department in October 2026?",
+   "sql": "WITH d AS (SELECT a.department_id,\n                  SUM(GREATEST(0, DATE_DIFF('day', GREATEST(a.admit_date, DATE '2026-10-01'),\n                                            LEAST(COALESCE(a.discharge_date, DATE '2026-11-01'), DATE '2026-11-01')))) AS patient_days\n           FROM admissions a GROUP BY 1)\nSELECT p.department_name, p.beds, COALESCE(d.patient_days, 0) AS patient_days_oct_2026,\n       ROUND(100.0 * COALESCE(d.patient_days, 0) / (p.beds * 31), 1) AS occupancy_pct\nFROM departments p\nLEFT JOIN d ON d.department_id = p.department_id\nORDER BY occupancy_pct DESC"
+  },
+  {
+   "question": "What is the average length of stay by department?",
+   "sql": "SELECT p.department_name, COUNT(*) AS discharges, ROUND(AVG(DATE_DIFF('day', a.admit_date, a.discharge_date)), 2) AS alos_days\nFROM admissions a\nJOIN departments p ON p.department_id = a.department_id\nWHERE a.status = 'Discharged'\nGROUP BY 1\nORDER BY alos_days DESC"
+  },
+  {
+   "question": "What is the 30-day readmission rate by department?",
+   "sql": "SELECT p.department_name, COUNT(*) AS admissions,\n       ROUND(100.0 * SUM(CASE WHEN a.readmitted_within_30_days = 'Yes' THEN 1 ELSE 0 END) / COUNT(*), 1) AS readmission_rate_pct\nFROM admissions a\nJOIN departments p ON p.department_id = a.department_id\nGROUP BY 1\nORDER BY readmission_rate_pct DESC"
+  },
+  {
+   "question": "What is inpatient revenue by payer type?",
+   "sql": "SELECT payer_type, ROUND(SUM(bill_amount), 2) AS revenue, COUNT(*) AS admissions\nFROM admissions\nGROUP BY 1\nORDER BY revenue DESC"
+  },
+  {
+   "question": "What is pending TPA claims by ageing bucket?",
+   "sql": "WITH p AS (SELECT claim_amount, DATE_DIFF('day', submitted_date, DATE '2026-10-31') AS age_days FROM tpa_claims WHERE status = 'Pending')\nSELECT CASE WHEN age_days <= 30 THEN '0-30 days' WHEN age_days <= 60 THEN '31-60 days' WHEN age_days <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS claim_age,\n       COUNT(*) AS pending_claims, ROUND(SUM(claim_amount), 2) AS pending_amount\nFROM p\nGROUP BY 1\nORDER BY MIN(age_days)"
+  },
+  {
+   "question": "Which TPAs have the most pending claims?",
+   "sql": "SELECT payer_name, COUNT(*) AS pending_claims, ROUND(SUM(claim_amount), 2) AS pending_amount\nFROM tpa_claims\nWHERE status = 'Pending'\nGROUP BY 1\nORDER BY pending_amount DESC"
+  },
+  {
+   "question": "What is outpatient revenue by department?",
+   "sql": "SELECT p.department_name, SUM(o.visits) AS visits, ROUND(SUM(o.revenue), 2) AS revenue\nFROM opd_visits o\nJOIN departments p ON p.department_id = o.department_id\nGROUP BY 1\nORDER BY revenue DESC"
+  },
+  {
+   "question": "What is the claim denial rate by TPA?",
+   "sql": "SELECT payer_name, COUNT(*) AS claims, ROUND(100.0 * SUM(CASE WHEN status = 'Denied' THEN 1 ELSE 0 END) / COUNT(*), 1) AS denial_rate_pct\nFROM tpa_claims\nGROUP BY 1\nORDER BY denial_rate_pct DESC"
+  }
+ ],
+ "pilot_questions": [
+  "How many admissions each month?",
+  "What was bed occupancy by department in October 2026?",
+  "What is the average length of stay by department?",
+  "What is the 30-day readmission rate by department?",
+  "What is inpatient revenue by payer type?",
+  "What is pending TPA claims by ageing bucket?"
+ ],
+ "sample_questions": [
+  "How many admissions each month?",
+  "What was bed occupancy by department in October 2026?",
+  "What is the average length of stay by department?",
+  "What is the 30-day readmission rate by department?",
+  "What is inpatient revenue by payer type?",
+  "What is pending TPA claims by ageing bucket?",
+  "Which TPAs have the most pending claims?",
+  "What is outpatient revenue by department?",
+  "What is the claim denial rate by TPA?"
+ ],
+ "measures": [
+  {
+   "key": "admissions",
+   "name": "Admissions",
+   "unit": "quantity",
+   "aggregation": "additive",
+   "formula": "Inpatient admissions by admit date.",
+   "sql_expression": "COUNT(*) FROM admissions",
+   "columns": [
+    "admissions"
+   ],
+   "source_fields": [
+    "admissions.admission_id"
+   ],
+   "grain": "admission",
+   "date_basis": "admit date",
+   "exclusions": "Day-care procedures are not admissions here.",
+   "assumptions": [],
+   "owner": "Operations"
+  },
+  {
+   "key": "occupancy_pct",
+   "name": "Bed occupancy %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 x patient days / (beds x days in the period). Admit day counts, discharge day does not.",
+   "sql_expression": "100.0 * patient days / (beds * days)",
+   "columns": [
+    "occupancy_pct"
+   ],
+   "source_fields": [
+    "admissions.admit_date",
+    "admissions.discharge_date",
+    "departments.beds"
+   ],
+   "grain": "department",
+   "date_basis": "calendar day",
+   "exclusions": "",
+   "assumptions": [
+    {
+     "text": "Are ICU beds counted with their department or separately?",
+     "status": "open"
+    }
+   ],
+   "owner": "Operations"
+  },
+  {
+   "key": "alos_days",
+   "name": "Average length of stay (days)",
+   "unit": "days",
+   "aggregation": "ratio",
+   "formula": "Total days from admission to discharge / discharges.",
+   "sql_expression": "AVG(DATE_DIFF('day', admit_date, discharge_date))",
+   "columns": [
+    "alos_days"
+   ],
+   "source_fields": [
+    "admissions.admit_date",
+    "admissions.discharge_date"
+   ],
+   "grain": "admission",
+   "date_basis": "discharge date",
+   "exclusions": "Patients still admitted.",
+   "assumptions": [],
+   "owner": "Operations"
+  },
+  {
+   "key": "readmission_rate_pct",
+   "name": "30-day readmission rate %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 x admissions readmitted within 30 days / admissions.",
+   "sql_expression": "100.0 * SUM(CASE WHEN readmitted_within_30_days = 'Yes' THEN 1 ELSE 0 END) / COUNT(*)",
+   "columns": [
+    "readmission_rate_pct"
+   ],
+   "source_fields": [
+    "admissions.readmitted_within_30_days"
+   ],
+   "grain": "admission",
+   "date_basis": "admit date",
+   "exclusions": "",
+   "assumptions": [
+    {
+     "text": "Planned readmissions (e.g. chemotherapy cycles) are counted too.",
+     "status": "open"
+    }
+   ],
+   "owner": "Quality"
+  },
+  {
+   "key": "revenue",
+   "name": "Inpatient revenue",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "Bill amounts of admissions.",
+   "sql_expression": "SUM(admissions.bill_amount)",
+   "columns": [
+    "revenue"
+   ],
+   "source_fields": [
+    "admissions.bill_amount"
+   ],
+   "grain": "admission",
+   "date_basis": "admit date",
+   "exclusions": "",
+   "assumptions": [
+    {
+     "text": "Bills are recognised on admission in this sample, not on discharge.",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "pending_amount",
+   "name": "Pending TPA claims",
+   "unit": "currency",
+   "aggregation": "semi_additive",
+   "formula": "Claim amounts still pending with insurers as of 31 Oct 2026.",
+   "sql_expression": "SUM(tpa_claims.claim_amount) where status = 'Pending'",
+   "columns": [
+    "pending_amount"
+   ],
+   "source_fields": [
+    "tpa_claims.claim_amount",
+    "tpa_claims.status"
+   ],
+   "grain": "claim",
+   "date_basis": "as-of date",
+   "exclusions": "",
+   "assumptions": [],
+   "owner": "Finance"
+  }
+ ],
+ "sample_report": {
+  "title": "Hospital performance review",
+  "audience": "CEO"
+ },
+ "data_version": 1
+}

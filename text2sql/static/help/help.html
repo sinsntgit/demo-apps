@@ -28,6 +28,9 @@
 <section id="asking" data-title="Asking questions">
 <h2>Asking questions</h2>
 <p>Type your question in the box at the bottom of the <b>Ask</b> page and press <kbd>Enter</kbd> (<kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line).</p>
+<h3>Questions to try</h3>
+<p>When a chat is empty, the Ask page shows <b>Try one of these</b> under the data model's description: questions that the data model answers well. For the bundled samples these are their own sample questions; for your data models, the most recent approved examples from Training. Click one to ask it.</p>
+<figure><img src="/static/help/img/ask-try-these.png" alt="The empty Ask page for Sample: Manufacturing with ten questions to try, such as What is OEE by production line?"><figcaption>Questions to try, for the selected data model.</figcaption></figure>
 <h3>Writing questions that work well</h3>
 <ul>
 <li><b>Say what you want measured and how to break it down.</b> “Total revenue by product category for 2025” is better than “sales info”.</li>
@@ -437,6 +440,18 @@
 <figure><img src="/static/help/img/bi-checks.png" alt="The checks panel listing two parts removed for unsafe text and two AI statements removed because their figure did not match the data"><figcaption>What the checks removed, and why.</figcaption></figure>
 <h3>What the AI sees</h3>
 <p>By default the AI sees only each question, its column names and meanings (date, category, amount, percentage…), the row counts and how many different values a column has — <b>no figures at all</b>. An administrator can switch on <b>Let the AI see small totals</b> (Admin → Settings → AI based Business Intelligence Assistant): the AI then also sees totals, the first and last period of a trend and the top 5 of each breakdown, so it can write richer observations — never individual rows, never hidden columns. Every report generated is recorded in the audit log with the mode it used.</p>
+<h3>Industry samples with ready-made reports</h3>
+<p>Five more sample data models show AskData in other industries. All their data is invented, in Indian rupees, from April 2025 to October 2026, with 31 October 2026 as the as-of date. Each comes with its own field dictionary, business notes, verified questions with SQL, approved measures (with their open decisions), questions to try on the Ask page, and a <b>ready-made executive report</b> under <b>Reports</b>, arranged for its industry:</p>
+<table>
+<tr><th>Data model</th><th>What is in it</th><th>Sample report</th></tr>
+<tr><td>Sample: Manufacturing</td><td>An auto-components maker: products, 14 machines on four lines, daily production with downtime and scrap, customers, sales orders, invoices, month-end inventory</td><td>Plant and business review (OEE, scrap, margins, receivables)</td></tr>
+<tr><td>Sample: Insurance</td><td>A general insurer: agents and brokers, motor/health/property/travel policies, claims, monthly expenses</td><td>Underwriting review (premium, claims, loss and combined ratios, open claims)</td></tr>
+<tr><td>Sample: Logistics</td><td>A road-freight company: customers, 60 vehicles, shipments on 12 lanes with promised and actual delivery, trip costs, invoices</td><td>Logistics operations review (volume, on-time delivery, fleet utilisation)</td></tr>
+<tr><td>Sample: SaaS</td><td>A B2B software company: trials, customers, month-end MRR snapshots, monthly usage, invoices</td><td>SaaS business review (MRR, churn, trial conversion, active users)</td></tr>
+<tr><td>Sample: Healthcare</td><td>A multi-speciality hospital: departments and beds, admissions, outpatient visits, insurance (TPA) claims</td><td>Hospital performance review (admissions, occupancy, length of stay, readmissions, pending claims)</td></tr>
+</table>
+<p>The reports are made when the samples are installed, from each sample's report questions answered with their verified SQL - no AI model is needed. They are owned by the company's first administrator, open like any report (refresh, export to PDF or PowerPoint, schedule, share), and their questions are in a chat called “… - sample questions”. These answers are not counted as questions on the Dashboard. Each sample, its measures and its report are added once; a deleted one does not come back. Some stories are built into the data to find: Line C's scrap rises from June 2026, health claims rise from May 2026, monsoon delays on the Delhi-Kolkata and Kolkata-Guwahati lanes, Starter-plan churn rises from May 2026, and Oncology and Cardiology have the highest readmissions.</p>
+<figure><img src="/static/help/img/sample-report-healthcare.png" alt="The Hospital performance review: findings, key figures in crore, admissions by month and bed occupancy by department"><figcaption>A ready-made sample report: Healthcare.</figcaption></figure>
 <h3>Try it: the FMCG pilot report</h3>
 <p>The <b>Sample: FMCG distribution</b> data model is set up for a <b>Sales, Profitability and Receivables Review</b>:</p>
 <ol>

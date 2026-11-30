@@ -34,7 +34,10 @@ def _main_measure(contract: dict) -> dict | None:
         return None
     words = set(re.findall(r"[a-z]+", contract.get("question", "").lower()))
     rank = {"currency": 0, "quantity": 1, "number": 2, "percentage": 3}
-    return max(cols, key=lambda c: (len(words & set(c["name"].lower().split("_"))), -rank[c["semantic_type"]], -cols.index(c)))
+
+    def named(c):                                       # its column name and, when it has one, its approved measure's name
+        return set(c["name"].lower().split("_")) | set(re.findall(r"[a-z]+", str((c.get("measure") or {}).get("name", "")).lower()))
+    return max(cols, key=lambda c: (len(words & named(c)), -rank[c["semantic_type"]], -cols.index(c)))
 
 
 def _dims(contract: dict) -> list[dict]:
@@ -85,8 +88,9 @@ def _parts(n: int, rid: str, k: dict, list_totals: bool = False) -> tuple[list[d
     # a ranking or a list: a short table, and a total only when the rows are everything
     amounts = [c for c in k["columns"] if c["semantic_type"] == "currency" and c.get("additive")]
     if complete and amounts and list_totals:            # a balance listed in full (outstanding, open claims, stock) adds up
-        kpis.append({"component_id": f"x_kpi_{n}_0", "type": "kpi", "title": f"Total {main['name'].replace('_', ' ')}",
-                     "data": {"result_id": rid, "value_column": main["name"], "aggregation": "sum"}, "layout": _layout(3, 0)})
+        amount = main if main in amounts else amounts[0]   # only ever an amount - never a ratio or a price
+        kpis.append({"component_id": f"x_kpi_{n}_0", "type": "kpi", "title": f"Total {amount['name'].replace('_', ' ')}",
+                     "data": {"result_id": rid, "value_column": amount["name"], "aggregation": "sum"}, "layout": _layout(3, 0)})
     visual.append({"component_id": f"x_table_{n}", "type": "table", "title": q,
                    "data": {"result_id": rid, "columns": [c["name"] for c in k["columns"]], "max_rows": TOP_ROWS},
                    "layout": _layout(12, 1)})

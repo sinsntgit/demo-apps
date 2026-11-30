@@ -12,10 +12,12 @@ from ..models import Connection, QueryRun, RephraseLog, TrainingItem, User
 from .chat import run_dto
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
+SAMPLE_LABEL = "Sample (verified SQL)"      # main.add_sample_report: answers made for a sample report, not questions people asked
 
 
 def _filtered(days: int, connection_id: int | None, model_id: int | None, user_id: int | None, company_id: int | None):
-    stmt = select(QueryRun).where(QueryRun.created_at >= now() - timedelta(days=days), QueryRun.company_id == company_id)
+    stmt = select(QueryRun).where(QueryRun.created_at >= now() - timedelta(days=days), QueryRun.company_id == company_id,
+                                  QueryRun.model_label != SAMPLE_LABEL)     # a sample report's answers were asked by nobody
     if connection_id:
         stmt = stmt.where(QueryRun.connection_id == connection_id)
     if model_id:

@@ -1,0 +1,219 @@
+{
+ "name": "Sample: Logistics",
+ "currency": "INR",
+ "industry": "logistics",
+ "description": "Illustrative, invented data: a road-freight company in India - 60 vehicles on 12 lanes, daily shipments with promised and actual delivery dates, trip costs, customers and invoices, April 2025 to October 2026, amounts in Indian rupees.",
+ "folder": "logistics",
+ "dictionary": [
+  {
+   "title": "Tables and fields",
+   "content": "customers: one row per shipper. customer_id (key), customer_name, industry, region, payment_terms_days.\nvehicles: one row per vehicle. vehicle_id (key), vehicle_type, capacity_tonnes, ownership (Own or Hired), home_depot.\nshipments: one row per shipment (a trip). shipment_id (key), booking_date, customer_id (-> customers), vehicle_id (-> vehicles), origin, destination, lane (origin-destination), distance_km, weight_tonnes, promised_date, delivered_date (blank until delivered), status (Delivered, In transit or Cancelled), freight_revenue (INR, before GST), fuel_cost, toll_cost, driver_cost.\ninvoices: one row per delivered shipment. invoice_no (key), shipment_id (-> shipments), customer_id, invoice_date (= delivery date), due_date, amount, paid_amount (as of 31 Oct 2026), paid_date."
+  }
+ ],
+ "documentation": [
+  {
+   "title": "Illustrative data",
+   "content": "This is a demonstration data model. Every name and figure is invented and illustrative; it describes no real business. Amounts are in Indian rupees (INR); the as-of date is 31 October 2026."
+  },
+  {
+   "title": "On-time delivery",
+   "content": "A delivered shipment is on time when delivered_date <= promised_date. On-time % = on-time deliveries / delivered shipments. The Delhi-Kolkata and Kolkata-Guwahati lanes run late in the monsoon (July-September)."
+  },
+  {
+   "title": "Fleet utilisation",
+   "content": "Utilisation % = total weight carried / total capacity of the vehicles used, over delivered and in-transit shipments."
+  },
+  {
+   "title": "Trip cost and margin",
+   "content": "Trip cost = fuel + toll + driver cost. Trip margin = freight revenue - trip cost. Cost per km = trip cost / distance. Diesel prices rose from March 2026."
+  },
+  {
+   "title": "Receivables",
+   "content": "Outstanding = invoice amount - paid amount as of 31 October 2026; days overdue from the due date."
+  }
+ ],
+ "examples": [
+  {
+   "question": "How many shipments and how much freight revenue each month?",
+   "sql": "SELECT DATE_TRUNC('month', booking_date) AS month, COUNT(*) AS shipments, ROUND(SUM(freight_revenue), 2) AS freight_revenue\nFROM shipments\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is on-time delivery % by lane?",
+   "sql": "SELECT lane, COUNT(*) AS delivered_shipments,\n       ROUND(100.0 * SUM(CASE WHEN delivered_date <= promised_date THEN 1 ELSE 0 END) / COUNT(*), 1) AS on_time_pct\nFROM shipments\nWHERE status = 'Delivered'\nGROUP BY 1\nORDER BY on_time_pct"
+  },
+  {
+   "question": "What is fleet utilisation by vehicle type?",
+   "sql": "SELECT v.vehicle_type, COUNT(*) AS shipments, ROUND(100.0 * SUM(s.weight_tonnes) / SUM(v.capacity_tonnes), 1) AS utilisation_pct\nFROM shipments s\nJOIN vehicles v ON v.vehicle_id = s.vehicle_id\nWHERE s.status <> 'Cancelled'\nGROUP BY 1\nORDER BY utilisation_pct DESC"
+  },
+  {
+   "question": "What is the cost per km by vehicle type?",
+   "sql": "SELECT v.vehicle_type, ROUND(SUM(s.fuel_cost + s.toll_cost + s.driver_cost), 2) AS trip_cost, SUM(s.distance_km) AS distance_km,\n       ROUND(SUM(s.fuel_cost + s.toll_cost + s.driver_cost) / SUM(s.distance_km), 2) AS cost_per_km\nFROM shipments s\nJOIN vehicles v ON v.vehicle_id = s.vehicle_id\nWHERE s.status <> 'Cancelled'\nGROUP BY 1\nORDER BY cost_per_km DESC"
+  },
+  {
+   "question": "Which customers bring the highest trip margin?",
+   "sql": "SELECT c.customer_name, c.industry, ROUND(SUM(s.freight_revenue), 2) AS freight_revenue,\n       ROUND(SUM(s.freight_revenue - s.fuel_cost - s.toll_cost - s.driver_cost), 2) AS trip_margin,\n       ROUND(100 * SUM(s.freight_revenue - s.fuel_cost - s.toll_cost - s.driver_cost) / SUM(s.freight_revenue), 1) AS margin_pct\nFROM shipments s\nJOIN customers c ON c.customer_id = s.customer_id\nWHERE s.status <> 'Cancelled'\nGROUP BY 1, 2\nORDER BY trip_margin DESC\nLIMIT 10"
+  },
+  {
+   "question": "What is outstanding receivables by ageing bucket?",
+   "sql": "WITH items AS (\n  SELECT i.amount - i.paid_amount AS amount, DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT CASE WHEN days_overdue <= 0 THEN 'Not yet due' WHEN days_overdue <= 30 THEN '1-30 days' WHEN days_overdue <= 60 THEN '31-60 days'\n            WHEN days_overdue <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS ageing_bucket,\n       ROUND(SUM(amount), 2) AS outstanding, COUNT(*) AS invoices\nFROM items\nWHERE amount > 0.5\nGROUP BY 1\nORDER BY MIN(days_overdue)"
+  },
+  {
+   "question": "Which lanes carry the most tonnage?",
+   "sql": "SELECT lane, ROUND(SUM(weight_tonnes), 1) AS tonnes, COUNT(*) AS shipments\nFROM shipments\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY tonnes DESC"
+  },
+  {
+   "question": "How many shipments are in transit?",
+   "sql": "SELECT COUNT(*) AS shipments_in_transit, ROUND(SUM(freight_revenue), 2) AS freight_revenue\nFROM shipments\nWHERE status = 'In transit'"
+  },
+  {
+   "question": "What is the monthly fuel cost per km?",
+   "sql": "SELECT DATE_TRUNC('month', booking_date) AS month, ROUND(SUM(fuel_cost) / SUM(distance_km), 2) AS fuel_cost_per_km\nFROM shipments\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY 1"
+  }
+ ],
+ "pilot_questions": [
+  "How many shipments and how much freight revenue each month?",
+  "What is on-time delivery % by lane?",
+  "What is fleet utilisation by vehicle type?",
+  "What is the cost per km by vehicle type?",
+  "Which customers bring the highest trip margin?",
+  "What is outstanding receivables by ageing bucket?"
+ ],
+ "sample_questions": [
+  "How many shipments and how much freight revenue each month?",
+  "What is on-time delivery % by lane?",
+  "What is fleet utilisation by vehicle type?",
+  "What is the cost per km by vehicle type?",
+  "Which customers bring the highest trip margin?",
+  "What is outstanding receivables by ageing bucket?",
+  "Which lanes carry the most tonnage?",
+  "How many shipments are in transit?",
+  "What is the monthly fuel cost per km?"
+ ],
+ "measures": [
+  {
+   "key": "freight_revenue",
+   "name": "Freight revenue",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "Freight charged on shipments that were not cancelled, before GST.",
+   "sql_expression": "SUM(shipments.freight_revenue) where status <> 'Cancelled'",
+   "columns": [
+    "freight_revenue"
+   ],
+   "source_fields": [
+    "shipments.freight_revenue"
+   ],
+   "grain": "shipment",
+   "date_basis": "booking date",
+   "exclusions": "Cancelled shipments.",
+   "assumptions": [],
+   "owner": "Finance"
+  },
+  {
+   "key": "on_time_pct",
+   "name": "On-time delivery %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 x deliveries on or before the promised date / delivered shipments.",
+   "sql_expression": "100.0 * SUM(CASE WHEN delivered_date <= promised_date THEN 1 ELSE 0 END) / COUNT(*)",
+   "columns": [
+    "on_time_pct"
+   ],
+   "source_fields": [
+    "shipments.delivered_date",
+    "shipments.promised_date"
+   ],
+   "grain": "shipment",
+   "date_basis": "booking date",
+   "exclusions": "Shipments not yet delivered.",
+   "assumptions": [
+    {
+     "text": "Should a delivery a few hours late count as late?",
+     "status": "open"
+    }
+   ],
+   "owner": "Operations"
+  },
+  {
+   "key": "utilisation_pct",
+   "name": "Fleet utilisation %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 x weight carried / capacity of the vehicles used, as totals.",
+   "sql_expression": "100.0 * SUM(weight_tonnes) / SUM(capacity_tonnes)",
+   "columns": [
+    "utilisation_pct"
+   ],
+   "source_fields": [
+    "shipments.weight_tonnes",
+    "vehicles.capacity_tonnes"
+   ],
+   "grain": "shipment",
+   "date_basis": "booking date",
+   "exclusions": "",
+   "assumptions": [
+    {
+     "text": "Empty return trips are not recorded, so utilisation is of loaded trips only.",
+     "status": "open"
+    }
+   ],
+   "owner": "Operations"
+  },
+  {
+   "key": "cost_per_km",
+   "name": "Cost per km",
+   "unit": "currency",
+   "aggregation": "ratio",
+   "formula": "(Fuel + toll + driver cost) / distance, as totals.",
+   "sql_expression": "SUM(fuel_cost + toll_cost + driver_cost) / SUM(distance_km)",
+   "columns": [
+    "cost_per_km",
+    "fuel_cost_per_km"
+   ],
+   "source_fields": [
+    "shipments.fuel_cost",
+    "shipments.toll_cost",
+    "shipments.driver_cost",
+    "shipments.distance_km"
+   ],
+   "grain": "shipment",
+   "date_basis": "booking date",
+   "exclusions": "Depreciation and maintenance are not trip costs here.",
+   "assumptions": [],
+   "owner": "Finance"
+  },
+  {
+   "key": "outstanding",
+   "name": "Outstanding receivables",
+   "unit": "currency",
+   "aggregation": "semi_additive",
+   "formula": "Invoice amounts not yet paid as of the as-of date (31 Oct 2026). A balance: it can be added up across customers or buckets, never across dates.",
+   "sql_expression": "SUM(invoices.amount - invoices.paid_amount) for unpaid invoices",
+   "columns": [
+    "outstanding",
+    "outstanding_amount",
+    "overdue_amount"
+   ],
+   "source_fields": [
+    "invoices.amount",
+    "invoices.paid_amount",
+    "invoices.due_date"
+   ],
+   "grain": "invoice",
+   "date_basis": "as-of date",
+   "exclusions": "Paid invoices; balances under ₹0.50.",
+   "assumptions": [
+    {
+     "text": "Are part-payments allocated to the oldest invoice first?",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  }
+ ],
+ "sample_report": {
+  "title": "Logistics operations review",
+  "audience": "Operations leader"
+ },
+ "data_version": 1
+}

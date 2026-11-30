@@ -1,0 +1,15 @@
+machine_id,machine_name,line,plant,ideal_units_per_minute
+M01,Machining cell 1,Line A - Machining,Pune,0.9
+M02,Machining cell 2,Line A - Machining,Pune,1.2
+M03,Machining cell 3,Line A - Machining,Pune,1.0
+M04,Machining cell 4,Line A - Machining,Pune,0.9
+M05,Assembly cell 1,Line B - Assembly,Pune,1.5
+M06,Assembly cell 2,Line B - Assembly,Pune,1.0
+M07,Assembly cell 3,Line B - Assembly,Pune,1.2
+M08,Pressing cell 1,Line C - Pressing,Chennai,0.9
+M09,Pressing cell 2,Line C - Pressing,Chennai,1.0
+M10,Pressing cell 3,Line C - Pressing,Chennai,1.5
+M11,Pressing cell 4,Line C - Pressing,Chennai,1.2
+M12,Moulding cell 1,Line D - Moulding,Chennai,1.5
+M13,Moulding cell 2,Line D - Moulding,Chennai,1.0
+M14,Moulding cell 3,Line D - Moulding,Chennai,1.5

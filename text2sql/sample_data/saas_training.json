@@ -1,0 +1,210 @@
+{
+ "name": "Sample: SaaS",
+ "currency": "INR",
+ "industry": "saas",
+ "description": "Illustrative, invented data: a B2B software company in India - trials, customers on Starter, Growth and Enterprise plans, month-end MRR snapshots, monthly product usage and invoices, April 2025 to October 2026, amounts in Indian rupees.",
+ "folder": "saas",
+ "dictionary": [
+  {
+   "title": "Tables and fields",
+   "content": "customers: one row per paying customer. customer_id (key), company_name, segment (SMB, Mid-market, Enterprise), region, customer_since (date of conversion), acquisition_source.\ntrials: one row per free trial. trial_id (key), signup_date, source (Organic search, Paid ads, Referral, Partner, Webinar), converted (Yes/No), converted_date, customer_id (-> customers, when converted).\nmrr_snapshots: one row per active customer at each month-end. snapshot_date (month-end), customer_id (-> customers), plan (Starter, Growth, Enterprise), mrr (monthly recurring revenue, INR), seats. A customer missing from a month-end had churned.\nusage_monthly: one row per customer and month. month (first day), customer_id, active_users, sessions.\ninvoices: one row per monthly invoice. invoice_no (key), customer_id, invoice_date, due_date, amount, paid_amount (as of 31 Oct 2026), paid_date."
+  }
+ ],
+ "documentation": [
+  {
+   "title": "Illustrative data",
+   "content": "This is a demonstration data model. Every name and figure is invented and illustrative; it describes no real business. Amounts are in Indian rupees (INR); the as-of date is 31 October 2026."
+  },
+  {
+   "title": "MRR",
+   "content": "MRR = the sum of mrr in the month-end snapshot. It is a balance at a date: MRR of different months is never added up; compare months instead. ARR = 12 x MRR."
+  },
+  {
+   "title": "Churn",
+   "content": "A customer churned in a month when they are in the previous month-end snapshot and not in this one. Churned MRR = their MRR at the previous month-end. Starter-plan churn has risen since May 2026."
+  },
+  {
+   "title": "Trial conversion",
+   "content": "Conversion rate = converted trials / trials started, by signup date. Trials take 14 days."
+  },
+  {
+   "title": "Receivables",
+   "content": "Outstanding = invoice amount - paid amount as of 31 October 2026; invoices are due 15 days after the invoice date."
+  }
+ ],
+ "examples": [
+  {
+   "question": "What is MRR by month?",
+   "sql": "SELECT snapshot_date AS month_end, ROUND(SUM(mrr), 2) AS mrr, COUNT(*) AS paying_customers\nFROM mrr_snapshots\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is MRR by plan in the latest month?",
+   "sql": "SELECT plan, ROUND(SUM(mrr), 2) AS mrr, COUNT(*) AS customers, SUM(seats) AS seats\nFROM mrr_snapshots\nWHERE snapshot_date = (SELECT MAX(snapshot_date) FROM mrr_snapshots)\nGROUP BY 1\nORDER BY mrr DESC"
+  },
+  {
+   "question": "How many customers churned each month?",
+   "sql": "SELECT cur.snapshot_date AS month_end, COUNT(*) AS churned_customers, ROUND(SUM(prev.mrr), 2) AS churned_mrr\nFROM (SELECT DISTINCT snapshot_date FROM mrr_snapshots) cur\nJOIN mrr_snapshots prev ON prev.snapshot_date = LAST_DAY(cur.snapshot_date - INTERVAL 1 MONTH)\nWHERE NOT EXISTS (SELECT 1 FROM mrr_snapshots x WHERE x.snapshot_date = cur.snapshot_date AND x.customer_id = prev.customer_id)\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is the trial conversion rate by source?",
+   "sql": "SELECT source, COUNT(*) AS trials, SUM(CASE WHEN converted = 'Yes' THEN 1 ELSE 0 END) AS conversions,\n       ROUND(100.0 * SUM(CASE WHEN converted = 'Yes' THEN 1 ELSE 0 END) / COUNT(*), 1) AS conversion_rate_pct\nFROM trials\nGROUP BY 1\nORDER BY conversion_rate_pct DESC"
+  },
+  {
+   "question": "How many active users each month?",
+   "sql": "SELECT month, SUM(active_users) AS active_users, SUM(sessions) AS sessions\nFROM usage_monthly\nGROUP BY 1\nORDER BY 1"
+  },
+  {
+   "question": "What is outstanding invoices by ageing bucket?",
+   "sql": "WITH items AS (\n  SELECT i.amount - i.paid_amount AS amount, DATE_DIFF('day', i.due_date, DATE '2026-10-31') AS days_overdue\n  FROM invoices i WHERE i.invoice_date <= DATE '2026-10-31'\n)\nSELECT CASE WHEN days_overdue <= 0 THEN 'Not yet due' WHEN days_overdue <= 30 THEN '1-30 days' WHEN days_overdue <= 60 THEN '31-60 days'\n            WHEN days_overdue <= 90 THEN '61-90 days' ELSE 'Over 90 days' END AS ageing_bucket,\n       ROUND(SUM(amount), 2) AS outstanding, COUNT(*) AS invoices\nFROM items\nWHERE amount > 0.5\nGROUP BY 1\nORDER BY MIN(days_overdue)"
+  },
+  {
+   "question": "Which customers have the highest MRR?",
+   "sql": "SELECT c.company_name, c.segment, s.plan, s.mrr, s.seats\nFROM mrr_snapshots s\nJOIN customers c ON c.customer_id = s.customer_id\nWHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM mrr_snapshots)\nORDER BY s.mrr DESC\nLIMIT 10"
+  },
+  {
+   "question": "What is MRR by segment in the latest month?",
+   "sql": "SELECT c.segment, ROUND(SUM(s.mrr), 2) AS mrr, COUNT(*) AS customers\nFROM mrr_snapshots s\nJOIN customers c ON c.customer_id = s.customer_id\nWHERE s.snapshot_date = (SELECT MAX(snapshot_date) FROM mrr_snapshots)\nGROUP BY 1\nORDER BY mrr DESC"
+  },
+  {
+   "question": "What is the average revenue per customer each month?",
+   "sql": "SELECT snapshot_date AS month_end, ROUND(SUM(mrr) / COUNT(*), 2) AS arpa\nFROM mrr_snapshots\nGROUP BY 1\nORDER BY 1"
+  }
+ ],
+ "pilot_questions": [
+  "What is MRR by month?",
+  "What is MRR by plan in the latest month?",
+  "How many customers churned each month?",
+  "What is the trial conversion rate by source?",
+  "How many active users each month?",
+  "What is outstanding invoices by ageing bucket?"
+ ],
+ "sample_questions": [
+  "What is MRR by month?",
+  "What is MRR by plan in the latest month?",
+  "How many customers churned each month?",
+  "What is the trial conversion rate by source?",
+  "How many active users each month?",
+  "What is outstanding invoices by ageing bucket?",
+  "Which customers have the highest MRR?",
+  "What is MRR by segment in the latest month?",
+  "What is the average revenue per customer each month?"
+ ],
+ "measures": [
+  {
+   "key": "mrr",
+   "name": "MRR (monthly recurring revenue)",
+   "unit": "currency",
+   "aggregation": "semi_additive",
+   "formula": "Sum of mrr in a month-end snapshot. A balance at a date: add across customers or plans, never across months.",
+   "sql_expression": "SUM(mrr_snapshots.mrr) for one snapshot_date",
+   "columns": [
+    "mrr"
+   ],
+   "source_fields": [
+    "mrr_snapshots.mrr",
+    "mrr_snapshots.snapshot_date"
+   ],
+   "grain": "customer month-end",
+   "date_basis": "snapshot date",
+   "exclusions": "One-off fees.",
+   "assumptions": [
+    {
+     "text": "Are discounts already netted off MRR?",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  },
+  {
+   "key": "churned_mrr",
+   "name": "Churned MRR",
+   "unit": "currency",
+   "aggregation": "additive",
+   "formula": "MRR at the previous month-end of customers missing from this month-end.",
+   "sql_expression": "SUM(prev.mrr) of customers not in the current snapshot",
+   "columns": [
+    "churned_mrr"
+   ],
+   "source_fields": [
+    "mrr_snapshots.mrr",
+    "mrr_snapshots.customer_id"
+   ],
+   "grain": "customer month",
+   "date_basis": "snapshot date",
+   "exclusions": "Downgrades (contraction) are not churn.",
+   "assumptions": [],
+   "owner": "Finance"
+  },
+  {
+   "key": "conversion_rate_pct",
+   "name": "Trial conversion rate %",
+   "unit": "percentage",
+   "aggregation": "ratio",
+   "formula": "100 x converted trials / trials started.",
+   "sql_expression": "100.0 * SUM(CASE WHEN converted = 'Yes' THEN 1 ELSE 0 END) / COUNT(*)",
+   "columns": [
+    "conversion_rate_pct"
+   ],
+   "source_fields": [
+    "trials.converted"
+   ],
+   "grain": "trial",
+   "date_basis": "signup date",
+   "exclusions": "",
+   "assumptions": [],
+   "owner": "Marketing"
+  },
+  {
+   "key": "active_users",
+   "name": "Active users",
+   "unit": "quantity",
+   "aggregation": "semi_additive",
+   "formula": "People who used the product in the month. Not added across months (the same person is active in many months).",
+   "sql_expression": "SUM(usage_monthly.active_users) for one month",
+   "columns": [
+    "active_users"
+   ],
+   "source_fields": [
+    "usage_monthly.active_users"
+   ],
+   "grain": "customer month",
+   "date_basis": "month",
+   "exclusions": "",
+   "assumptions": [],
+   "owner": "Product"
+  },
+  {
+   "key": "outstanding",
+   "name": "Outstanding receivables",
+   "unit": "currency",
+   "aggregation": "semi_additive",
+   "formula": "Invoice amounts not yet paid as of the as-of date (31 Oct 2026). A balance: it can be added up across customers or buckets, never across dates.",
+   "sql_expression": "SUM(invoices.amount - invoices.paid_amount) for unpaid invoices",
+   "columns": [
+    "outstanding",
+    "outstanding_amount",
+    "overdue_amount"
+   ],
+   "source_fields": [
+    "invoices.amount",
+    "invoices.paid_amount",
+    "invoices.due_date"
+   ],
+   "grain": "invoice",
+   "date_basis": "as-of date",
+   "exclusions": "Paid invoices; balances under ₹0.50.",
+   "assumptions": [
+    {
+     "text": "Are part-payments allocated to the oldest invoice first?",
+     "status": "open"
+    }
+   ],
+   "owner": "Finance"
+  }
+ ],
+ "sample_report": {
+  "title": "SaaS business review",
+  "audience": "CEO"
+ },
+ "data_version": 1
+}

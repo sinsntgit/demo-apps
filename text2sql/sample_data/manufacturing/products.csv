@@ -1,0 +1,21 @@
+sku,product_name,product_family,standard_cost,list_price
+MP001,Brake Standard A1,Brake systems,3207.91,4648.59
+MP002,Brake Heavy duty B2,Brake systems,4387.03,5777.84
+MP003,Brake Premium C3,Brake systems,3168.46,4313.39
+MP004,Brake Compact D4,Brake systems,2473.21,3570.7
+MP005,Steering Standard A5,Steering parts,2146.31,2796.09
+MP006,Steering Heavy duty B6,Steering parts,2091.92,2630.86
+MP007,Steering Premium C7,Steering parts,1668.37,2322.67
+MP008,Steering Compact D8,Steering parts,1831.82,2362.83
+MP009,Engine Standard A9,Engine mounts,1165.85,1721.81
+MP010,Engine Heavy duty B10,Engine mounts,1156.16,1670.8
+MP011,Engine Premium C11,Engine mounts,1155.95,1768.91
+MP012,Engine Compact D12,Engine mounts,1193.09,1801.99
+MP013,Filters Standard A13,Filters,337.4,505.41
+MP014,Filters Heavy duty B14,Filters,500.1,764.47
+MP015,Filters Premium C15,Filters,540.76,856.51
+MP016,Filters Compact D16,Filters,397.72,627.57
+MP017,Gaskets Standard A17,Gaskets and seals,257.81,412.94
+MP018,Gaskets Heavy duty B18,Gaskets and seals,179.86,295.92
+MP019,Gaskets Premium C19,Gaskets and seals,270.0,451.31
+MP020,Gaskets Compact D20,Gaskets and seals,188.43,300.43

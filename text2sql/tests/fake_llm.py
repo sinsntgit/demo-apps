@@ -80,18 +80,33 @@ RULES = [
 
 
 def _sap_examples() -> dict:
-    """The SAP and FMCG samples' verified questions, answered with their verified SQL (demo video, BI pilot)."""
+    """The bundled samples' verified questions (SAP, FMCG and the industry samples), answered with their verified SQL."""
     out = {}
-    for name in ("sap_training.json", "fmcg_training.json"):
+    for name in ("sap_training.json", "fmcg_training.json", "manufacturing_training.json", "insurance_training.json", "logistics_training.json",
+                 "saas_training.json", "healthcare_training.json"):
         path = os.path.join(os.path.dirname(__file__), "..", "sample_data", name)
         try:
-            out.update({e["question"].strip().lower(): e["sql"] for e in json.load(open(path, encoding="utf-8"))["examples"]})
+            for e in json.load(open(path, encoding="utf-8"))["examples"]:
+                out.setdefault(e["question"].strip().lower(), []).append(e["sql"])
         except Exception:
             pass
     return out
 
 
-SAP = _sap_examples()
+SAP = _sap_examples()       # question -> [verified SQL]; several samples ask the same question ("What is monthly net sales?")
+
+
+def _tables(sql: str) -> set:
+    ctes = set(re.findall(r"(?:WITH|,)\s+([a-z_][a-z0-9_]*)\s+AS\s*\(", sql, re.I))
+    return {t.lower() for t in re.findall(r"(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)", sql, re.I)} - {c.lower() for c in ctes}
+
+
+def _pick(sqls: list, prompt: str) -> str:
+    """The verified SQL of the sample being asked: every table it reads is in the prompt's schema; the most specific wins."""
+    def fit(sql):
+        ts = _tables(sql)
+        return (all(re.search(r"\b" + re.escape(t) + r"\b", prompt) for t in ts), len(ts))
+    return max(sqls, key=fit)
 WORDS = {"rev": "revenue", "regn": "region", "rgn": "region", "cust": "customers", "custs": "customers", "qty": "quantity",
          "cat": "category", "cats": "categories", "mth": "month", "yr": "year", "pls": "", "plz": "", "pls.": "", "u": "you"}
 
@@ -257,7 +272,7 @@ def answer(system: str, user: str) -> dict:
             return {"sql": sql, "explanation": f"Prepares the data for a {analysis['type']} analysis.", "analysis": analysis,
                     "followups": ["What drives order value?", "Segment our customers", "Any unusual days?"]}
     if question.strip().rstrip("?") in {k.rstrip("?") for k in SAP}:
-        sql = next(v for k, v in SAP.items() if k.rstrip("?") == question.strip().rstrip("?"))
+        sql = _pick(next(v for k, v in SAP.items() if k.rstrip("?") == question.strip().rstrip("?")), system + user)
         fmcg = any(t in sql for t in ("invoice_lines", "FROM invoices", "payments"))
         return {"sql": sql, "explanation": "Answers the question from the invoices, invoice lines and payments of the FMCG distributor."
                 if fmcg else "Answers the question from the SAP sales and finance tables.",
