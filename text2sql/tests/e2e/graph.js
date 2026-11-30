@@ -78,8 +78,21 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     const about = await page.locator('.table-about').innerText();
     if (!about.includes('Definition (from the field dictionary)') || !about.includes('KUNRG')) throw new Error('structure: ' + about.slice(0, 300));
     if ((await page.locator('.table-about table.table-cols tbody tr').count()) < 5) throw new Error('columns missing');
-    await page.locator('.table-about').scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
-    await page.locator('.table-about').screenshot({ path: `${OUT}/relationships-table-structure.png` });
+    const sb = await page.locator('aside.kg-side.open').boundingBox(), gb = await page.locator('svg.kg').boundingBox();   // beside the diagram, not below it
+    if (!(sb.x >= gb.x + gb.width - 1 && Math.abs(sb.y - gb.y) < 2 && Math.abs(sb.height - gb.height) < 2)) throw new Error('details panel is not beside the diagram');
+    await page.locator('.kg-wrap').scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+    await page.locator('.kg-wrap').screenshot({ path: `${OUT}/relationships-table-structure.png` });
+    await page.click('aside.kg-side .kg-close'); await page.waitForSelector('aside.kg-side:not(.open) .kg-open');      // collapse ...
+    await page.click('aside.kg-side .kg-open'); await page.waitForSelector('aside.kg-side.open .table-about');          // ... and open again
+    const bg = await page.locator('svg.kg').boundingBox();
+    await page.click('aside.kg-side .kg-pin'); await page.waitForSelector('aside.kg-side.pinned');                       // pinned: a background click keeps it
+    await page.mouse.click(bg.x + 6, bg.y + 6); await page.waitForTimeout(150);
+    if (!(await page.locator('aside.kg-side.open .table-about').count())) throw new Error('pinned panel closed');
+    if (await page.locator('svg.kg g.n.sel').count()) throw new Error('background click should clear the highlight');
+    await page.click('aside.kg-side .kg-wide'); await page.waitForSelector('aside.kg-side.wide');
+    await page.click('aside.kg-side .kg-wide'); await page.click('aside.kg-side .kg-pin');                               // unpinned: it closes
+    await page.mouse.click(bg.x + 6, bg.y + 6); await page.waitForSelector('aside.kg-side:not(.open)');
+    await page.locator('svg.kg g.n:has(text:text-is("vbrk"))').click(); await page.waitForSelector('aside.kg-side.open .table-about table.table-cols');
     await page.waitForSelector('.card code:text("kna1.KUNNR = vbrk.KUNRG")');
     if (await page.locator('svg.kg text.elabel').count() < 2) throw new Error('join labels not shown for the selected table');
     if (await page.locator('svg.kg g.n.dim').count() === 0) throw new Error('unrelated tables not dimmed');

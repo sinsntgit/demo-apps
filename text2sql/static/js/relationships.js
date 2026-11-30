@@ -262,9 +262,37 @@ export function graphDiagram({ tables, conf, sugg, entities, st, redraw, joinCel
       const w = Math.min(W * 3, Math.max(W / 5, st.camera.w * f)), hh = w * (H / W);
       st.camera = { x: p.x - (p.x - st.camera.x) * (w / st.camera.w), y: p.y - (p.y - st.camera.y) * (hh / st.camera.h), w, h: hh }; svg.setAttribute('viewBox', `${st.camera.x} ${st.camera.y} ${st.camera.w} ${st.camera.h}`); }, { passive: false });
 
-    const info = h('div', {});
+    // the details of the clicked table sit in a side panel next to the diagram (not below it), so the columns and the diagram are
+    // seen together: it opens when a table is clicked, ⟩ collapses it, ⤢ makes it wider, and 📌 pins it - a pinned panel stays
+    // open on the last table when the background is clicked; pinned and wide are remembered in this browser
+    const saved = (() => { try { return JSON.parse(localStorage.getItem('askdata.kgpanel') || '{}'); } catch { return {}; } })();
+    if (!st.panel) st.panel = { open: !!saved.pinned, pinned: !!saved.pinned, wide: !!saved.wide };
+    const P = st.panel;
+    const remember = () => { try { localStorage.setItem('askdata.kgpanel', JSON.stringify({ pinned: P.pinned, wide: P.wide })); } catch { /* private window */ } };
+    const info = h('div', { class: 'kg-side-body' });
+    const pinBtn = h('button', { class: 'btn sm kg-pin', onclick: () => { P.pinned = !P.pinned; remember(); paintSide(); } });
+    const wideBtn = h('button', { class: 'btn sm kg-wide', onclick: () => { P.wide = !P.wide; remember(); paintSide(); } });
+    const side = h('aside', { class: 'kg-side', 'aria-label': 'Table details' },
+      h('button', { class: 'btn sm kg-open', title: 'Show the table details', onclick: () => { P.open = true; paintSide(); } }, '⟨ Details'),
+      h('div', { class: 'kg-side-in' },
+        h('div', { class: 'kg-side-head' }, h('b', {}, 'Details'), h('span', { class: 'spacer' }), wideBtn, pinBtn,
+          h('button', { class: 'btn sm kg-close', title: 'Collapse the panel', onclick: () => { P.open = false; paintSide(); } }, '⟩')),
+        info));
+    function paintSide() {
+      side.classList.toggle('open', P.open); side.classList.toggle('wide', P.wide); side.classList.toggle('pinned', P.pinned);
+      pinBtn.textContent = P.pinned ? '📌 Pinned' : '📌 Pin'; pinBtn.classList.toggle('primary', P.pinned);
+      pinBtn.title = P.pinned ? 'Unpin: the panel closes again when you click the background' : 'Pin: keep the panel open while you look around the diagram';
+      wideBtn.textContent = P.wide ? '⤡ Narrower' : '⤢ Wider'; wideBtn.title = P.wide ? 'Make the panel narrower' : 'Make the panel wider';
+    }
     function select(id) {
+      if (!id && P.pinned && st.selected && nodes.get(st.selected)) {   // pinned: un-highlight the diagram but keep the details
+        st.selected = null;
+        list.forEach(n => n.el.classList.remove('sel', 'dim')); links.forEach(l => l.line.classList.remove('dim')); place();
+        return;
+      }
       st.selected = id;
+      if (id) P.open = true; else if (!P.pinned) P.open = false;
+      paintSide();
       const near = new Set(id ? [id, ...links.filter(l => l.a === id || l.b === id).flatMap(l => [l.a, l.b])] : []);
       list.forEach(n => { n.el.classList.toggle('sel', n.id === id); n.el.classList.toggle('dim', !!id && !near.has(n.id)); });
       links.forEach(l => { const on = !id || l.a === id || l.b === id; l.line.classList.toggle('dim', !on); });
@@ -297,7 +325,7 @@ export function graphDiagram({ tables, conf, sugg, entities, st, redraw, joinCel
         sugg.length ? check(`Show suggestions (${sugg.length})`, st.showSugg, v => { st.showSugg = v; st.camera = null; redraw(); }) : null,
         check('Show every table', st.allTables, v => { st.allTables = v; st.camera = null; redraw(); }),
         h('button', { class: 'btn sm', onclick: () => { st.camera = null; redraw(); } }, 'Fit')),
-      svg, info);
+      h('div', { class: 'kg-wrap' }, svg, side));
   }
 
 // One table's structure and meaning (Training → Relationships → Diagram, click a table): names and descriptions only, never rows.
@@ -312,7 +340,7 @@ export function tableAbout(d) {
       : h('div', { class: 'small dim' }, 'The field dictionary (Training → Field dictionary) says nothing about this table yet. A line starting with the table name, e.g. “' + d.name + ': one row per …”, appears here and helps the AI.')),
     d.entities.length ? sec('Business entities stored here', d.entities.map(e => h('div', { class: 'small' }, h('b', {}, e.name),
       e.synonyms.length ? ` (also called ${e.synonyms.join(', ')})` : '', e.key_columns.length ? ` · identified by ${e.key_columns.join(', ')}` : '', e.description ? ' - ' + e.description : ''))) : null,
-    sec('Columns', h('div', { style: 'max-height:340px;overflow:auto' }, h('table', { class: 'tbl table-cols' },
+    sec('Columns', h('div', { class: 'table-cols-wrap' }, h('table', { class: 'tbl table-cols' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Column'), h('th', {}, 'Type'), h('th', {}, 'Links to'), h('th', {}, 'Meaning'))),
       h('tbody', {}, d.columns.map(c => h('tr', {}, h('td', {}, h('code', {}, c.name), c.pk ? h('span', { title: 'Key column' }, ' 🔑') : null),
         h('td', { class: 'small dim' }, c.type || '—'), h('td', { class: 'small' }, c.links_to.join(', ')),
