@@ -175,3 +175,75 @@ def test_a_measure_added_to_the_sample_later_reaches_existing_installations_once
     main.add_sample_measures("fmcg_training.json", company)
     assert [m["status"] for m in c.get(f"/api/measures/{fm['id']}").json()["measures"] if m["key"] == "margin_change_points"] == ["retired"]
     c.post(f"/api/measures/item/{rows[0]['id']}/restore", headers=H)
+
+
+def test_the_expression_builder_offers_fields_and_the_databases_functions(admin):
+    c, _, _ = admin
+    fm = _fmcg(c)
+    b = c.get(f"/api/measures/{fm['id']}/builder").json()
+    assert b["database"] == "DuckDB"
+    t = {x["name"]: x for x in b["tables"]}
+    assert "net_amount" in [col["name"] for col in t["invoice_lines"]["columns"]]
+    names = {f["name"] for f in b["functions"]}
+    assert {"SUM", "COUNT DISTINCT", "Safe ratio", "DATE_TRUNC", "DATE_DIFF"} <= names
+    from app import measures
+    from types import SimpleNamespace
+    for db_type, fn in (("mssql", "DATEADD"), ("oracle", "ADD_MONTHS"), ("mysql", "DATE_SUB"), ("snowflake", "IFF"), ("postgres", "DATE_TRUNC")):
+        assert fn in {f["name"] for f in measures.builder(SimpleNamespace(db_type=db_type, schema_json={}))["functions"]}
+
+
+def test_an_expression_is_checked_and_can_be_tried_on_the_data(admin):
+    from tests.test_bi_pilot import _csv, _f
+    c, _, _ = admin
+    fm = _fmcg(c)
+    chk = lambda e, run=False: c.post(f"/api/measures/{fm['id']}/check-expression", headers=H, json={"expression": e, "run": run}).json()   # noqa: E731
+    ok = chk("SUM(invoice_lines.net_amount) - SUM(invoice_lines.cogs_amount)", run=True)
+    assert ok["ok"] and ok["fields"] == ["invoice_lines.net_amount", "invoice_lines.cogs_amount"] and ok["tables"] == ["invoice_lines"]
+    want = sum(_f(r["net_amount"]) - _f(r["cogs_amount"]) for r in _csv("invoice_lines"))
+    assert ok["trial"]["value"] == pytest.approx(want, rel=1e-9)
+    joined = chk("SUM(CASE WHEN invoices.status = 'Issued' THEN invoice_lines.net_amount ELSE 0 END)", run=True)  # two tables, a confirmed join
+    issued = {i["invoice_no"] for i in _csv("invoices") if i["status"] == "Issued"}
+    assert joined["ok"] and joined["trial"]["value"] == pytest.approx(sum(_f(r["net_amount"]) for r in _csv("invoice_lines") if r["invoice_no"] in issued), rel=1e-9)
+    assert "not a field" in chk("SUM(invoices.nope)")["problems"][0]
+    assert "no table" in chk("SUM(nowhere.x)")["problems"][0]
+    assert "with its table" in chk("SUM(net_amount)")["problems"][0]
+    assert "not a valid" in chk("SUM(invoice_lines.net_amount")["problems"][0]
+    assert "Replace each" in chk("SUM(…)")["problems"][0]
+    assert "not a whole query" in chk("SUM(invoice_lines.net_amount) FROM invoice_lines")["problems"][0]
+    assert not chk("1; DROP TABLE invoices")["ok"]
+    assert chk("invoice_lines.net_amount")["warnings"]                                    # no total: allowed, with a warning
+    assert "cannot be tried" in chk("SUM(customers.credit_limit) + SUM(products.mrp)", run=True)["trial"]["error"]
+    from tests.test_reports import _login
+    a, _ = _login(c, "builder-analyst@test.local")
+    assert a.get(f"/api/measures/{fm['id']}/builder").status_code == 403
+
+
+def test_the_ai_suggests_measures_for_an_industry_from_names_and_notes_only(admin, fake_llm):
+    """Suggestions: the AI gets the industry, table and field names, the field dictionary and business notes, the existing measures -
+    never data. Each proposal is checked; one the data model already has and one that is not a valid definition are dropped; one
+    with a field that does not exist is shown with the problem. Nothing is saved until the steward saves it as a draft."""
+    from tests.test_bi_pilot import _csv
+    c, _, model = admin
+    fm = _fmcg(c)
+    before = len(fake_llm.REQUESTS)
+    count = len(c.get(f"/api/measures/{fm['id']}").json()["measures"])
+    out = c.post(f"/api/measures/{fm['id']}/suggest", headers=H, json={"industry": "FMCG / consumer goods distribution", "model_id": model}).json()
+    sent = str(fake_llm.REQUESTS[before:])
+    assert "FMCG / consumer goods distribution" in sent and "invoice_lines" in sent and "Credit notes" in sent and "net_sales: Net sales" in sent
+    for r in _csv("customers")[:20]:
+        assert r["customer_name"] not in sent                                                # no data
+    by = {m["key"]: m for m in out["measures"]}
+    assert set(by) == {"average_selling_price", "lines_per_invoice", "fill_rate"}
+    asp = by["average_selling_price"]
+    assert asp["check"]["ok"] and asp["source_fields"] == ["invoice_lines.net_amount", "invoice_lines.quantity"]
+    assert asp["assumptions"] == [{"text": "Deduct credit notes for returns?", "status": "open"}]
+    assert not by["fill_rate"]["check"]["ok"] and "delivered_qty" in by["fill_rate"]["check"]["problems"][0]
+    assert len(c.get(f"/api/measures/{fm['id']}").json()["measures"]) == count               # nothing saved
+    assert any(i["action"] == "measure.suggested" for i in c.get("/api/admin/audit").json()["items"])
+    keep = {k: asp[k] for k in ("key", "name", "formula", "sql_expression", "aggregation", "unit", "source_fields", "assumptions")}
+    saved = c.post(f"/api/measures/{fm['id']}", headers=H, json=keep).json()
+    assert saved["status"] == "draft"                                                       # a suggestion waits for approval
+    c.post(f"/api/measures/item/{saved['id']}/retire", headers=H, json={})
+    from tests.test_reports import _login
+    a, _ = _login(c, "suggest-analyst@test.local")
+    assert a.post(f"/api/measures/{fm['id']}/suggest", headers=H, json={"industry": "Retail"}).status_code == 403

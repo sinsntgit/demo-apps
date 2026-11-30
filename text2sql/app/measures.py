@@ -133,3 +133,194 @@ def for_columns(db, conn_id: int, columns: list[dict]) -> list[dict]:
             seen.add(m["key"])
             out.append(public(m))
     return out
+
+
+# ---- expression builder: the fields of a data model and the functions its database offers, and a check of a written expression ----
+_COMMON = [
+    ("Totals", "SUM", "SUM(…)", "Adds up a column"), ("Totals", "COUNT", "COUNT(…)", "Counts rows where the column is not blank"),
+    ("Totals", "COUNT DISTINCT", "COUNT(DISTINCT …)", "Counts different values"), ("Totals", "AVG", "AVG(…)", "Average - only for rates and prices"),
+    ("Totals", "MIN", "MIN(…)", "Smallest value"), ("Totals", "MAX", "MAX(…)", "Largest value"),
+    ("Conditions", "CASE", "CASE WHEN … THEN … ELSE 0 END", "A value that depends on a condition"),
+    ("Conditions", "SUM IF", "SUM(CASE WHEN … THEN … ELSE 0 END)", "Adds up only the rows that meet a condition"),
+    ("Conditions", "COALESCE", "COALESCE(…, 0)", "Treats a blank as the second value"),
+    ("Conditions", "NULLIF", "NULLIF(…, 0)", "Blank instead of zero - for safe division"),
+    ("Conditions", "Safe ratio", "100.0 * SUM(…) / NULLIF(SUM(…), 0)", "A percentage that never divides by zero"),
+    ("Numbers", "ROUND", "ROUND(…, 2)", "Rounds to 2 decimals"), ("Numbers", "ABS", "ABS(…)", "Drops the minus sign"),
+    ("Text", "UPPER", "UPPER(…)", "Capital letters"), ("Text", "TRIM", "TRIM(…)", "Removes spaces at either end"),
+]
+_DATES = {
+    "postgres": [("DATE_TRUNC", "DATE_TRUNC('month', …)", "Start of the month (or 'year', 'quarter', 'week')"),
+                 ("EXTRACT", "EXTRACT(YEAR FROM …)", "Year (or MONTH, DAY) of a date"), ("CURRENT_DATE", "CURRENT_DATE", "Today"),
+                 ("Days between", "(… - …)", "Number of days between two dates"), ("INTERVAL", "CURRENT_DATE - INTERVAL '30 days'", "30 days ago")],
+    "duckdb": [("DATE_TRUNC", "DATE_TRUNC('month', …)", "Start of the month (or 'year', 'quarter', 'week')"),
+               ("EXTRACT", "EXTRACT(YEAR FROM …)", "Year (or MONTH, DAY) of a date"), ("CURRENT_DATE", "CURRENT_DATE", "Today"),
+               ("DATE_DIFF", "DATE_DIFF('day', …, …)", "Days between two dates"), ("INTERVAL", "CURRENT_DATE - INTERVAL 30 DAY", "30 days ago")],
+    "mysql": [("DATE_FORMAT", "DATE_FORMAT(…, '%Y-%m-01')", "Start of the month"), ("YEAR", "YEAR(…)", "Year of a date"),
+              ("MONTH", "MONTH(…)", "Month of a date"), ("CURDATE", "CURDATE()", "Today"), ("DATEDIFF", "DATEDIFF(…, …)", "Days between two dates"),
+              ("DATE_SUB", "DATE_SUB(CURDATE(), INTERVAL 30 DAY)", "30 days ago")],
+    "tsql": [("DATETRUNC", "DATEFROMPARTS(YEAR(…), MONTH(…), 1)", "Start of the month"), ("DATEPART", "DATEPART(year, …)", "Year (or month, day) of a date"),
+             ("GETDATE", "CAST(GETDATE() AS date)", "Today"), ("DATEDIFF", "DATEDIFF(day, …, …)", "Days between two dates"),
+             ("DATEADD", "DATEADD(day, -30, CAST(GETDATE() AS date))", "30 days ago"), ("ISNULL", "ISNULL(…, 0)", "Treats a blank as 0")],
+    "oracle": [("TRUNC", "TRUNC(…, 'MM')", "Start of the month (or 'YYYY', 'Q')"), ("EXTRACT", "EXTRACT(YEAR FROM …)", "Year (or MONTH, DAY) of a date"),
+               ("SYSDATE", "TRUNC(SYSDATE)", "Today"), ("Days between", "(… - …)", "Days between two dates"),
+               ("ADD_MONTHS", "ADD_MONTHS(TRUNC(SYSDATE), -1)", "A month ago"), ("NVL", "NVL(…, 0)", "Treats a blank as 0")],
+    "snowflake": [("DATE_TRUNC", "DATE_TRUNC('month', …)", "Start of the month (or 'year', 'quarter', 'week')"),
+                  ("YEAR", "YEAR(…)", "Year of a date"), ("CURRENT_DATE", "CURRENT_DATE()", "Today"),
+                  ("DATEDIFF", "DATEDIFF('day', …, …)", "Days between two dates"), ("DATEADD", "DATEADD('day', -30, CURRENT_DATE())", "30 days ago"),
+                  ("IFF", "IFF(…, …, 0)", "A value that depends on a condition")],
+}
+
+
+def builder(conn) -> dict:
+    """What the expression builder offers for this data model: its tables and fields (names and types only) and the functions of
+    its database, each with the text inserted at the cursor."""
+    from . import connectors
+    dialect = connectors.SQLGLOT_DIALECT.get(conn.db_type, "duckdb")
+    funcs = [{"group": g, "name": n, "insert": i, "help": d} for g, n, i, d in _COMMON]
+    funcs += [{"group": "Dates", "name": n, "insert": i, "help": d} for n, i, d in _DATES.get(dialect, _DATES["duckdb"])]
+    if dialect == "tsql":                                   # T-SQL has no TRIM before 2017; LTRIM(RTRIM()) works everywhere
+        funcs = [f if f["name"] != "TRIM" else {**f, "insert": "LTRIM(RTRIM(…))"} for f in funcs]
+    return {"database": connectors.DIALECT_NAME.get(conn.db_type, conn.db_type),
+            "tables": [{"name": connectors.table_fqn(t), "columns": [{"name": c["name"], "type": c.get("type") or ""} for c in t["columns"]]}
+                       for t in (conn.schema_json or {}).get("tables", [])],
+            "functions": funcs, "operators": ["+", "-", "*", "/", "(", ")", "=", "<>", ">", "<", "AND", "OR", "NOT", "IN (…)", "IS NULL", "'text'"]}
+
+
+def check_expression(conn, expression: str) -> dict:
+    """Whether the expression is one valid SQL expression for this database, the table.field references it uses and whether they
+    exist. Text, not data: nothing is run here."""
+    import sqlglot
+    from sqlglot import exp
+    from . import connectors, graph
+    text = (expression or "").strip().rstrip(";")
+    if not text:
+        return {"ok": False, "problems": ["Write an expression first."], "warnings": [], "fields": [], "tables": []}
+    if "…" in text:
+        return {"ok": False, "problems": ["Replace each … with a field or a value."], "warnings": [], "fields": [], "tables": []}
+    dialect = connectors.SQLGLOT_DIALECT.get(conn.db_type, "duckdb")
+    try:
+        tree = sqlglot.parse_one(f"SELECT {text} AS value", read=dialect)
+    except sqlglot.errors.ParseError as e:
+        msg = str(e).split("\n")[0]
+        return {"ok": False, "problems": [f"This is not a valid {connectors.DIALECT_NAME.get(conn.db_type, '')} expression: {msg}"], "warnings": [], "fields": [], "tables": []}
+    sel = tree.expressions if isinstance(tree, exp.Select) else []
+    problems = []
+    if not isinstance(tree, exp.Select) or len(sel) != 1 or tree.args.get("from") or tree.args.get("from_") or tree.find(exp.Subquery, exp.Union):
+        problems.append("Write one expression, such as SUM(invoice_lines.net_amount), not a whole query.")
+    tables, fields, bare = graph.tables_of(conn), [], []
+    for col in tree.find_all(exp.Column):
+        t = col.table
+        if not t:
+            bare.append(col.name)
+            continue
+        found = tables.get(t.lower())
+        name = found and graph._col(found, col.name)
+        if not name:
+            problems.append(f"{t}.{col.name} is not a field of this data model." if found else f"There is no table {t} in this data model.")
+        else:
+            f = f"{connectors.table_fqn(found)}.{name}"
+            if f not in fields:
+                fields.append(f)
+    if bare:
+        problems.append("Write each field with its table, e.g. invoices.net_amount (not " + ", ".join(sorted(set(bare))) + ") - "
+                        "the same field name may exist in several tables.")
+    warnings = [] if tree.find(exp.AggFunc) else ["There is no total (SUM, COUNT, AVG…): a measure is usually a total over many rows."]
+    tbls = sorted({f.rsplit(".", 1)[0] for f in fields})
+    return {"ok": not problems, "problems": problems, "warnings": warnings, "fields": fields, "tables": tbls,
+            "sql": sel[0].this.sql(dialect=dialect) if len(sel) == 1 else text}
+
+
+def trial_sql(db, conn, checked: dict) -> str | None:
+    """A query that computes the expression over its table - or two tables joined by a confirmed join - or None when its tables
+    cannot be joined that simply. The query is run like any other (guard, the person's data filters, masking)."""
+    from sqlalchemy import select as sa_select
+    from .models import GraphEdge
+    t = checked["tables"]
+    if len(t) == 1:
+        return f"SELECT {checked['sql']} AS value FROM {t[0]}"
+    if len(t) != 2:
+        return None
+    for e in db.scalars(sa_select(GraphEdge).where(GraphEdge.left_connection_id == conn.id, GraphEdge.right_connection_id == conn.id,
+                                                   GraphEdge.status == "confirmed")):
+        if {e.left_table.lower(), e.right_table.lower()} == {x.lower() for x in t}:
+            on = " AND ".join(f"{e.left_table}.{a} = {e.right_table}.{b}" for a, b in zip(e.left_columns, e.right_columns))
+            return f"SELECT {checked['sql']} AS value FROM {e.left_table} JOIN {e.right_table} ON {on}"
+    return None
+
+
+# ---- suggested measures: the AI proposes KPI definitions for an industry from the data model's names and training text ----------
+SUGGEST_PROMPT_VERSION = "measures-suggest-1"
+INDUSTRIES = ["FMCG / consumer goods distribution", "Retail", "Manufacturing", "Wholesale and trading", "Banking and lending",
+              "Insurance", "Software / SaaS", "Healthcare", "Logistics", "Professional services"]
+SUGGEST_SYSTEM = """You are a finance and business-intelligence analyst. You propose the business measures (KPI definitions) that a
+company in the industry {industry} would track, using ONLY the tables and fields of the data model below. You never see data.
+
+Return JSON only: {{"measures": [{{"key": "snake_case_key", "name": "Short name", "formula": "the definition in business words",
+"sql_expression": "one {dialect} SQL expression over table.field references, e.g. SUM(invoice_lines.net_amount)",
+"aggregation": one of {aggregations}, "unit": one of {units}, "grain": "...", "date_basis": "...", "exclusions": "...",
+"source_fields": ["table.field", ...], "open_decisions": ["a business question someone must decide", ...]}}]}}
+
+Rules: up to {limit} measures, the most important for this industry first; every field written as table.field and present in the
+schema; a ratio or percentage is a ratio of totals (100.0 * SUM(a) / NULLIF(SUM(b), 0)), never an average of row ratios, with
+aggregation "ratio"; a balance at a date (outstanding, stock on hand) is "semi_additive"; follow the field dictionary and business
+notes (cancelled documents, returns, taxes); do not repeat the existing measures listed; list as open decisions anything the
+documentation does not settle. Measures the schema cannot support are left out."""
+
+
+def suggest_prompt(db, conn, industry: str, limit: int = 10) -> tuple[str, str]:
+    """The prompt for suggested measures: table and field names with types, the approved field dictionary and business notes, the
+    existing measures' names - names and approved training text only, never data (rule 1)."""
+    from sqlalchemy import select as sa_select
+    from . import connectors
+    from .models import TrainingItem
+    system = SUGGEST_SYSTEM.format(industry=industry, dialect=connectors.DIALECT_NAME.get(conn.db_type, "SQL"), limit=limit,
+                                   aggregations=", ".join(AGGREGATIONS), units=", ".join(UNITS))
+    parts = ["## Tables and fields"]
+    for t in (conn.schema_json or {}).get("tables", []):
+        parts.append(f"{connectors.table_fqn(t)}: " + ", ".join(f"{c['name']} {c.get('type') or ''}".strip() for c in t["columns"]))
+    items = list(db.scalars(sa_select(TrainingItem).where(TrainingItem.connection_id == conn.id, TrainingItem.status == "approved",
+                                                          TrainingItem.kind.in_(["ddl", "documentation"])).order_by(TrainingItem.id)))
+    ddl = [i.content for i in items if i.kind == "ddl"]
+    if ddl:
+        parts += ["", "## Field dictionary", "\n".join(ddl)[:12000]]
+    docs = [f"### {i.title}\n{i.content}" for i in items if i.kind == "documentation"]
+    if docs:
+        parts += ["", "## Business notes", "\n\n".join(docs)[:12000]]
+    have = db.scalars(sa_select(BusinessMeasure).where(BusinessMeasure.connection_id == conn.id, BusinessMeasure.status != "retired")).all()
+    if have:
+        parts += ["", "## Existing measures (do not repeat)", "\n".join(f"{m.key}: {m.name}" for m in have)]
+    parts += ["", f"Propose the measures for: {industry}"]
+    return system, "\n".join(parts)
+
+
+def suggest(db, conn, model, industry: str, limit: int = 10) -> dict:
+    """Ask the AI for measures, then check each: valid definition, a key not already used, the SQL expression against the real
+    fields. Nothing is saved - the steward picks which to keep, and those are drafts that wait for approval."""
+    from . import llm
+    industry = (industry or "").strip()[:120] or "general business"
+    system, user = suggest_prompt(db, conn, industry, limit)
+    res = llm.complete(model, system, user)
+    raw = (llm.parse_json(res.text) or {}).get("measures") or []
+    taken = {k for (k,) in db.query(BusinessMeasure.key).filter(BusinessMeasure.connection_id == conn.id)}
+    out = []
+    for m in raw[:limit * 2] if isinstance(raw, list) else []:
+        if not isinstance(m, dict):
+            continue
+        body = {**m, "assumptions": [{"text": str(t), "status": "open"} for t in (m.get("open_decisions") or []) if str(t).strip()],
+                "owner": "", "description": m.get("description") or ""}
+        try:
+            item = clean(body)
+        except ValueError:
+            continue
+        if item["key"] in taken:
+            continue
+        taken.add(item["key"])
+        checked = check_expression(conn, item["sql_expression"]) if item["sql_expression"] else None
+        if checked and checked["ok"]:
+            item["source_fields"] = checked["fields"]
+        out.append({**item, "check": checked})
+        if len(out) >= limit:
+            break
+    return {"industry": industry, "measures": out, "model": model.name, "prompt_version": SUGGEST_PROMPT_VERSION,
+            "input_tokens": res.input_tokens, "output_tokens": res.output_tokens,
+            "cost": (res.input_tokens * (model.price_in or 0) + res.output_tokens * (model.price_out or 0)) / 1_000_000}

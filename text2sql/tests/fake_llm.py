@@ -218,7 +218,26 @@ def _bi(system: str, user: str) -> dict:
             "recommendations_note": "unsupported property", "warnings": ["Periods differ between results."] if len(views) > 1 else []}
 
 
+def _measures(user: str) -> dict:
+    """Suggested measures: two good ones, one the data model already has, one with a field that does not exist, one that is not
+    a valid definition - the app must keep only the first two (and the bad-field one, flagged)."""
+    if "invoice_lines" not in user:
+        return {"measures": []}
+    return {"measures": [
+        {"key": "average_selling_price", "name": "Average selling price", "formula": "Net sales divided by units sold.",
+         "sql_expression": "SUM(invoice_lines.net_amount) / NULLIF(SUM(invoice_lines.quantity), 0)", "aggregation": "ratio", "unit": "currency",
+         "grain": "invoice line", "date_basis": "invoice date", "open_decisions": ["Deduct credit notes for returns?"]},
+        {"key": "lines_per_invoice", "name": "Lines per invoice", "formula": "Invoice lines divided by invoices.",
+         "sql_expression": "COUNT(*) * 1.0 / NULLIF(COUNT(DISTINCT invoice_lines.invoice_no), 0)", "aggregation": "ratio", "unit": "number"},
+        {"key": "net_sales", "name": "Net sales", "formula": "Again.", "sql_expression": "SUM(invoice_lines.net_amount)", "aggregation": "additive", "unit": "currency"},
+        {"key": "fill_rate", "name": "Fill rate", "formula": "Units delivered over units ordered.", "sql_expression": "SUM(invoice_lines.delivered_qty) / SUM(invoice_lines.quantity)",
+         "aggregation": "ratio", "unit": "percentage"},
+        {"key": "Bad Key!", "name": "Broken", "formula": "x", "aggregation": "sometimes", "unit": "number"}]}
+
+
 def answer(system: str, user: str) -> dict:
+    if "propose the business measures" in system:
+        return _measures(user)
     if "enterprise BI report planner" in system:
         return _bi(system, user)
     if "rewrite a business user's question" in system:

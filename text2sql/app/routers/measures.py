@@ -31,6 +31,17 @@ class MeasureIn(BaseModel):
     note: str = ""
 
 
+class ExpressionIn(BaseModel):
+    expression: str
+    run: bool = False
+
+
+class SuggestIn(BaseModel):
+    industry: str = ""
+    model_id: int | None = None
+    limit: int = 10
+
+
 class NoteIn(BaseModel):
     note: str = ""
 
@@ -61,7 +72,8 @@ def list_measures(conn_id: int, user: User = Depends(steward_up), db: Session = 
     names = _names(db, user)
     rows = db.scalars(select(BusinessMeasure).where(BusinessMeasure.connection_id == conn.id).order_by(BusinessMeasure.status == "retired", BusinessMeasure.key))
     return {"measures": [_dto(m, names) for m in rows], "aggregations": measures.AGGREGATIONS, "units": list(measures.UNITS),
-            "four_eyes": bool(get_settings(db, user.company_id)["measure_four_eyes"])}
+            "four_eyes": bool(get_settings(db, user.company_id)["measure_four_eyes"]),
+            "industries": measures.INDUSTRIES}
 
 
 def _save(db, user, m: BusinessMeasure, body: MeasureIn):
@@ -150,3 +162,55 @@ def versions(measure_id: int, user: User = Depends(steward_up), db: Session = De
     names = _names(db, user)
     return [{"version": v.version, "action": v.action, "note": v.note, "by": names.get(v.by, ""), "at": v.at.isoformat(), "snapshot": v.snapshot}
             for v in db.scalars(select(BusinessMeasureVersion).where(BusinessMeasureVersion.measure_id == m.id).order_by(BusinessMeasureVersion.id.desc()))]
+
+
+def _plain(conn):
+    if conn.db_type == "combined":
+        raise HTTPException(400, "Measures belong to the data models a combined data model is made of.")
+    return conn
+
+
+@router.get("/{conn_id}/builder")
+def expression_builder(conn_id: int, user: User = Depends(steward_up), db: Session = Depends(get_db)):
+    """The fields of the data model and the functions of its database, for the expression builder."""
+    return measures.builder(_plain(get_connection(db, user, conn_id)))
+
+
+@router.post("/{conn_id}/check-expression")
+def check_expression(conn_id: int, body: ExpressionIn, user: User = Depends(steward_up), db: Session = Depends(get_db)):
+    """Check an expression; with `run`, also compute it over all the rows this person may see (guarded, filtered, masked like any
+    query). The figure is shown to the steward only - nothing is sent to the AI."""
+    from .. import connectors, engine, sqlguard
+    conn = _plain(get_connection(db, user, conn_id))
+    out = measures.check_expression(conn, body.expression)
+    if body.run and out["ok"]:
+        sql = measures.trial_sql(db, conn, out)
+        if not sql:
+            out["trial"] = {"error": "It uses fields of tables without one confirmed join between them, so it cannot be tried here. "
+                                     "Ask a question that uses it on the Ask page instead."}
+        else:
+            try:
+                res = engine.run_sql(db, conn, sql, get_settings(db, user.company_id), user)
+                out["trial"] = {"value": res["rows"][0][0] if res["rows"] else None, "sql": sql}
+            except (sqlguard.SQLBlocked, connectors.ConnectorError) as e:
+                out["trial"] = {"error": str(e), "sql": sql}
+    return out
+
+
+@router.post("/{conn_id}/suggest")
+def suggest(conn_id: int, body: SuggestIn, request: Request, user: User = Depends(steward_up), db: Session = Depends(get_db)):
+    """The AI proposes measures for an industry from the data model's names, field dictionary and business notes - never data.
+    Nothing is saved: the steward picks proposals, which are saved as drafts that wait for approval."""
+    from .. import llm
+    from .chat import _pick_model
+    conn = _plain(get_connection(db, user, conn_id))
+    if not (conn.schema_json or {}).get("tables"):
+        raise HTTPException(400, "This data model has no schema yet. Sync the schema first (Schema tab).")
+    model = _pick_model(db, user, body.model_id)
+    try:
+        out = measures.suggest(db, conn, model, body.industry, max(1, min(body.limit, 20)))
+    except llm.LLMError as e:
+        raise HTTPException(502, f"The AI model could not be reached: {e}")
+    audit(db, request, user, "measure.suggested", conn.name, f"{len(out['measures'])} measures suggested for {out['industry']} by {model.name}")
+    db.commit()
+    return out

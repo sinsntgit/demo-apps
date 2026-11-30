@@ -72,6 +72,26 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await m.locator('label.field', { hasText: 'Formula' }).locator('textarea').fill('Net sales divided by the number of invoices.');
     await m.locator('label.field', { hasText: 'Adding up' }).locator('select').selectOption('ratio');
     await m.locator('label.field', { hasText: 'Open business decisions' }).locator('textarea').fill('Count cancelled invoices?');
+    await m.locator('button:has-text("Expression builder")').click();               // the expression builder
+    await m.locator('.xb-grid').first().waitFor();
+    await m.locator('.xb-item:has(code:text-is("Safe ratio"))').click();
+    await m.locator('.xb-grid input[type=search]').fill('net_amount');
+    await m.locator('details:has(summary b:text-is("invoice_lines")) .xb-item:has-text("net_amount")').click();
+    await m.locator('.xb-grid input[type=search]').fill('quantity');
+    await m.locator('details:has(summary b:text-is("invoice_lines")) .xb-item:has-text("quantity")').click();
+    const expr = await m.locator('label.field', { hasText: 'How to compute it in SQL' }).locator('textarea').inputValue();
+    if (expr !== '100.0 * SUM(invoice_lines.net_amount) / NULLIF(SUM(invoice_lines.quantity), 0)') throw new Error('expression: ' + expr);
+    await m.locator('button:has-text("Try on the data")').click();
+    await m.locator('.xb-trial b').first().waitFor();
+    await m.locator('button:has-text("Use these as the source fields")').click();
+    if (await m.locator('label.field', { hasText: 'Source fields' }).locator('input').inputValue() !== 'invoice_lines.net_amount, invoice_lines.quantity') throw new Error('source fields');
+    await page.setViewportSize({ width: 1320, height: 1900 }); await page.waitForTimeout(300);
+    await m.locator('.xb').screenshot({ path: `${OUT}/measures-expression-builder.png` });
+    await m.locator('label.field', { hasText: 'How to compute it in SQL' }).locator('textarea').fill('SUM(invoice_lines.net_amount) / COUNT(DISTINCT invoices.invoice_no');
+    await m.locator('button:text-is("✓ Check")').click(); await m.locator('.xb .banner.warn:has-text("not a valid")').first().waitFor();
+    await m.locator('label.field', { hasText: 'How to compute it in SQL' }).locator('textarea').fill('');
+    await m.locator('button:has-text("Hide the expression builder")').click();
+    await m.locator('label.field', { hasText: 'Source fields' }).locator('input').fill('');
     await page.setViewportSize({ width: 1320, height: 1400 }); await page.waitForTimeout(300);
     await m.screenshot({ path: `${OUT}/measures-edit.png` });
     await page.setViewportSize({ width: 1320, height: 900 });
@@ -83,6 +103,26 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     if (!(await page.locator('table.tbl tbody tr', { hasText: 'Average invoice value' }).innerText()).includes('approved v1')) throw new Error('not approved');
     await page.locator('table.tbl tbody tr', { hasText: 'Average invoice value' }).locator('button:has-text("Versions")').click();
     await page.waitForSelector('.modal .badge:text-is("approved")');
+    await page.click('.modal button[aria-label="Close"]');
+  });
+
+  await step('Training → Measures: the AI suggests measures for an industry; ticked ones become drafts', async () => {
+    await page.click('button:has-text("Suggest measures")');
+    const m = page.locator('.modal');
+    await m.locator('label.field', { hasText: 'Industry' }).locator('input').fill('FMCG / consumer goods distribution');
+    await m.locator('button:text-is("✨ Suggest")').click();
+    await m.locator('label.suggestion >> nth=2').first().waitFor();
+    if ((await m.locator('label.suggestion').count()) !== 3) throw new Error('suggestions: ' + await m.locator('label.suggestion').count());
+    const bad = m.locator('label.suggestion', { hasText: 'Fill rate' });
+    if (await bad.locator('input').isChecked()) throw new Error('a suggestion with a missing field is ticked');
+    if (!(await bad.innerText()).includes('delivered_qty')) throw new Error('problem not shown');
+    await page.setViewportSize({ width: 1320, height: 1300 }); await page.waitForTimeout(300);
+    await m.screenshot({ path: `${OUT}/measures-suggest.png` });
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await m.locator('footer button:has-text("Save ticked as drafts")').click();
+    await page.waitForSelector('.toast:has-text("2 draft measures saved")');
+    for (const n of ['Average selling price', 'Lines per invoice'])
+      if (!(await page.locator('table.tbl tbody tr', { hasText: n }).innerText()).includes('draft')) throw new Error(n + ' not a draft');
   });
 
   console.log('console errors:', errors.length ? errors.join(' | ') : 'none');

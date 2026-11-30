@@ -33,7 +33,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await roleSel.selectOption('steward'); if (!await view.isDisabled()) throw new Error('should be disabled for stewards');
     await roleSel.selectOption('analyst'); await view.selectOption('results');
     await admin.click('.modal footer .primary'); await admin.waitForSelector('text=Temporary password');
-    const pw = (await admin.locator('.modal .codes').innerText()).trim(); await admin.keyboard.press('Escape');
+    const pw = (await admin.locator('.modal .codes').innerText()).trim(); await admin.click('.modal button[aria-label="Close"]');
     await admin.waitForSelector('td:has-text("results only")');
     bea = pw;
   });

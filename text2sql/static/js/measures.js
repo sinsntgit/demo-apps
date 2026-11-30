@@ -18,6 +18,7 @@ export async function measuresTab(el, connId) {
         'The agreed definitions of this data model’s KPIs. Approved definitions are given to the AI with every question, decide how report figures may be added up, ' +
         'and are shown next to the figures that use them. Open business decisions are shown with the measure until someone decides them.' +
         (data.four_eyes ? ' A different steward or administrator must approve each change.' : '')),
+        h('button', { class: 'btn', onclick: () => suggest() }, '✨ Suggest measures'),
         h('button', { class: 'btn primary', onclick: () => edit(null) }, '＋ Add measure')),
       data.measures.length ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl' },
         h('thead', {}, h('tr', {}, ['Measure', 'Formula', 'Adding up', 'Status', 'Open decisions', ''].map(t => h('th', {}, t)))),
@@ -47,7 +48,7 @@ export async function measuresTab(el, connId) {
     const area = (val, ph, rows = 2) => h('textarea', { rows, placeholder: ph || '' }, val || '');
     const f = {
       key: inp(v.key, 'net_sales'), name: inp(v.name, 'Net sales'), description: area(v.description), formula: area(v.formula, 'Gross sales minus trade discounts, excluding GST.'),
-      sql_expression: area(v.sql_expression, 'SUM(invoice_lines.net_amount)'), columns: inp(v.columns.join(', '), 'net_sales, sales_net'),
+      sql_expression: area(v.sql_expression, 'SUM(invoice_lines.net_amount)', 3), columns: inp(v.columns.join(', '), 'net_sales, sales_net'),
       source_fields: inp(v.source_fields.join(', '), 'invoice_lines.net_amount'), grain: inp(v.grain, 'invoice line'), date_basis: inp(v.date_basis, 'invoice date'),
       exclusions: area(v.exclusions), owner: inp(v.owner, 'Finance'),
       open: area(v.assumptions.filter(a => a.status !== 'decided').map(a => a.text).join('\n'), 'One per line, e.g. Does net sales deduct returns?', 3),
@@ -63,6 +64,7 @@ export async function measuresTab(el, connId) {
       field('Formula', f.formula, 'in business words, exactly as agreed'), field('Description', f.description),
       h('div', { class: 'grid2' }, field('Unit', unit), field('Adding up', agg)),
       field('How to compute it in SQL', f.sql_expression, 'given to the AI'),
+      expressionBuilder(connId, f.sql_expression, f.source_fields),
       h('div', { class: 'grid2' }, field('Result columns that carry it', f.columns, 'comma-separated'), field('Source fields', f.source_fields, 'comma-separated')),
       h('div', { class: 'grid2' }, field('Grain', f.grain), field('Date basis', f.date_basis)),
       field('Exclusions', f.exclusions), field('Owner', f.owner),
@@ -78,6 +80,50 @@ export async function measuresTab(el, connId) {
       }) }, 'Save')] });
   }
 
+  // ✨ Suggest measures: the AI proposes KPI definitions for an industry from this data model's names, field dictionary and notes
+  // (never data); the steward ticks the ones to keep, which are saved as drafts that wait for approval.
+  async function suggest() {
+    const models = await api('GET', '/api/models').catch(e => { fail(e); return null; });
+    if (!models) return;
+    if (!models.length) return toast('No AI model is available. Ask an admin to add one under Admin → AI models.', 'error');
+    const industry = h('input', { type: 'text', list: 'measure-industries', value: data.industries[0], placeholder: 'e.g. Retail, Manufacturing, Banking…' });
+    const opts = h('datalist', { id: 'measure-industries' }, data.industries.map(i => h('option', { value: i })));
+    const model = select(models.map(m => [String(m.id), m.name + (m.is_default ? ' (default)' : '')]), String(models[0].id));
+    const out = h('div', {});
+    let found = [];
+    const ticks = [];
+    const go = h('button', { class: 'btn primary', type: 'button', onclick: () => busy(go, async () => {
+      fill(out, h('div', { class: 'small dim' }, h('span', { class: 'spinner' }), ' The AI is reading the field dictionary and notes…'));
+      const r = await api('POST', `/api/measures/${connId}/suggest`, { industry: industry.value, model_id: Number(model.value) }).catch(e => { fail(e); return null; });
+      if (!r) return fill(out, '');
+      found = r.measures; ticks.length = 0;
+      fill(out, !found.length ? h('div', { class: 'empty' }, 'No new measures were suggested. The data model may already have them, or its tables do not fit this industry.')
+        : h('div', { class: 'stack' }, h('div', { class: 'small dim' }, `${found.length} suggestion${found.length === 1 ? '' : 's'} from ${r.model} for ${r.industry}. Tick the ones to keep: they are saved as drafts and are used only once approved. Check each formula against how your business really counts it.`),
+          h('div', { class: 'card flush' }, found.map((m, i) => { const ok = !m.check || m.check.ok;
+            const box = h('input', { type: 'checkbox', checked: ok }); ticks[i] = box;
+            return h('label', { class: 'item suggestion', style: 'display:flex;gap:10px;align-items:flex-start;cursor:pointer' }, box, h('div', { style: 'flex:1;min-width:0' },
+              h('div', {}, h('b', {}, m.name), h('span', { class: 'small dim' }, ` ${m.key} · ${UNIT[m.unit] || m.unit} · ${m.aggregation.replace('_', '-')}`)),
+              h('div', { class: 'small' }, m.formula),
+              m.sql_expression ? h('div', { class: 'small' }, h('code', {}, m.sql_expression)) : null,
+              m.check && !m.check.ok ? h('div', { class: 'small', style: 'color:var(--warn)' }, '⚠ ' + m.check.problems.join(' ') + ' Fix it after saving, or leave it unticked.') : null,
+              m.assumptions.length ? h('div', { class: 'small dim' }, 'Open decisions: ' + m.assumptions.map(a => a.text).join(' · ')) : null)); }))));
+    }) }, '✨ Suggest');
+    modal('Suggest measures with AI', h('div', { class: 'stack' },
+      h('p', { class: 'small dim', style: 'margin:0' }, 'The AI proposes the measures a business in this industry tracks, using only this data model’s table and field names, its field dictionary, its business notes and the names of the measures it already has. It never sees any data. The suggestions are checked against the real fields; nothing is saved until you choose.'),
+      h('div', { class: 'grid2' }, field('Industry', h('div', {}, industry, opts), 'pick one or type your own'), field('AI model', model)),
+      h('div', {}, go), out), {
+      wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Close'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
+        const keep = found.filter((_, i) => ticks[i]?.checked);
+        if (!keep.length) return toast('Tick at least one suggestion first.', 'error');
+        let saved = 0;
+        for (const m of keep) {
+          const { check, ...body } = m;
+          try { await api('POST', `/api/measures/${connId}`, { ...body, note: `Suggested by AI for ${industry.value}` }); saved++; } catch (ex) { fail(ex); }
+        }
+        if (saved) { close(); toast(`${saved} draft measure${saved === 1 ? '' : 's'} saved — waiting for approval`); draw(); }
+      }) }, 'Save ticked as drafts')] });
+  }
+
   async function versions(m) {
     const list = await api('GET', `/api/measures/item/${m.id}/versions`).catch(fail);
     if (!list) return;
@@ -88,4 +134,56 @@ export async function measuresTab(el, connId) {
   }
 
   await draw();
+}
+
+// The expression builder under “How to compute it in SQL”: the data model's fields, the functions of its database and the operators,
+// each inserted at the cursor (a … placeholder is selected, so the next click or typing fills it); ✓ Check reads the expression and
+// ▶ Try on the data computes it over the rows you may see. Nothing here is sent to the AI.
+function expressionBuilder(connId, ta, sourceFields) {
+  const box = h('div', { class: 'card xb', style: 'padding:10px 12px;display:none' });
+  let loaded = false;
+  const insert = text => {
+    const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+    ta.value = ta.value.slice(0, a) + text + ta.value.slice(b);
+    const hole = ta.value.indexOf('…', a);              // the next … (in what was inserted or after it) is selected for the next click
+    ta.focus();
+    if (hole >= 0) ta.setSelectionRange(hole, hole + 1); else ta.setSelectionRange(a + text.length, a + text.length);
+  };
+  const result = h('div', { class: 'small' });
+  const show = r => fill(result,
+    r.ok ? h('div', { class: 'banner good small' }, '✓ Valid expression', r.fields.length ? ` · uses ${r.fields.join(', ')}` : '') : h('div', { class: 'banner warn small' }, r.problems.map(p => h('div', {}, p))),
+    (r.warnings || []).map(w => h('div', { class: 'small dim' }, '⚠ ' + w)),
+    r.ok && r.fields.length && r.fields.join(', ') !== sourceFields.value ? h('button', { class: 'btn sm', type: 'button', onclick: () => { sourceFields.value = r.fields.join(', '); toast('Source fields filled in'); } }, 'Use these as the source fields') : null,
+    r.trial ? (r.trial.error ? h('div', { class: 'banner warn small' }, r.trial.error)
+      : h('div', { class: 'xb-trial' }, 'On all the rows you may see: ', h('b', {}, r.trial.value == null ? 'blank (no rows)' : typeof r.trial.value === 'number' ? r.trial.value.toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(r.trial.value)),
+        h('div', { class: 'small dim' }, 'Your data filters apply. This figure is shown to you only and is not sent to the AI.'))) : null);
+  const run = (btn, trial) => busy(btn, async () => show(await api('POST', `/api/measures/${connId}/check-expression`, { expression: ta.value, run: trial })));
+  const toggle = h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+    const open = box.style.display === 'none'; box.style.display = open ? '' : 'none'; toggle.textContent = open ? '▾ Hide the expression builder' : '🧮 Expression builder';
+    if (!open || loaded) return;
+    fill(box, h('span', { class: 'spinner' }));
+    try { draw(await api('GET', `/api/measures/${connId}/builder`)); loaded = true; } catch (ex) { fail(ex); fill(box, 'Could not load the fields.'); }
+  } }, '🧮 Expression builder');
+  function draw(b) {
+    const search = h('input', { type: 'search', placeholder: 'Find a field…' });
+    const fields = h('div', { class: 'xb-list' });
+    const paint = () => { const q = search.value.trim().toLowerCase();
+      fill(fields, b.tables.map(t => { const cols = t.columns.filter(c => !q || (t.name + '.' + c.name).toLowerCase().includes(q));
+        return cols.length ? h('details', { open: !!q }, h('summary', {}, h('b', {}, t.name), h('span', { class: 'dim' }, ` ${cols.length}`)),
+          cols.map(c => h('button', { class: 'xb-item', type: 'button', title: `Insert ${t.name}.${c.name}`, onclick: () => insert(`${t.name}.${c.name}`) }, c.name, h('span', { class: 'dim' }, ' ' + (c.type || '').toLowerCase())))) : null; })); };
+    search.oninput = paint; paint();
+    const groups = [...new Set(b.functions.map(x => x.group))];
+    fill(box, h('div', { class: 'small dim', style: 'margin-bottom:6px' }, `Click to insert at the cursor. Functions are those of ${b.database}; the next … is selected so the field you click goes there. Write each field with its table.`),
+      h('div', { class: 'xb-grid' },
+        h('div', {}, h('div', { class: 'xb-h' }, 'Fields'), search, fields),
+        h('div', {}, h('div', { class: 'xb-h' }, 'Functions'), h('div', { class: 'xb-list' }, groups.map(g => h('div', {}, h('div', { class: 'small dim', style: 'margin-top:4px' }, g),
+          b.functions.filter(x => x.group === g).map(x => h('button', { class: 'xb-item', type: 'button', title: x.help, onclick: () => insert(x.insert) }, h('code', {}, x.name), h('span', { class: 'dim' }, ' ' + x.help))))))),
+        h('div', {}, h('div', { class: 'xb-h' }, 'Operators'), h('div', { class: 'row wrap', style: 'gap:4px' },
+          b.operators.map(o => h('button', { class: 'btn sm', type: 'button', onclick: () => insert(` ${o} `.replace('( ', '(').replace(' )', ')')) }, o))),
+          h('div', { class: 'row wrap', style: 'margin-top:12px;gap:6px' },
+            h('button', { class: 'btn sm primary', type: 'button', onclick: e => run(e.target, false) }, '✓ Check'),
+            h('button', { class: 'btn sm', type: 'button', title: 'Compute it over all the rows you may see', onclick: e => run(e.target, true) }, '▶ Try on the data')),
+          h('div', { style: 'margin-top:8px' }, result))));
+  }
+  return h('div', { class: 'stack', style: 'gap:6px;margin-top:-6px' }, h('div', {}, toggle), box);
 }

@@ -258,3 +258,98 @@ def remove_entity(conn_id: int, entity_id: int, request: Request, user: User = D
     audit(db, request, user, "graph.entity_removed", conn.name, ent.name)
     db.commit()
     return {"ok": True}
+
+
+def _described(text: str, table: str) -> list[str]:
+    """The lines of a field dictionary that describe this table: those that start with its name ('invoices: one row per…',
+    '-- kna1  Customer master…'), plus the lines that continue them."""
+    out, on = [], False
+    names = {table.lower(), table.split(".")[-1].lower()}
+    for line in (text or "").splitlines():
+        bare = line.strip().lstrip("-").strip()
+        first = bare.split(None, 1)[0].rstrip(":").lower() if bare else ""
+        if first in names:
+            on = True
+            out.append(bare)
+        elif on and bare and not line[:1].isalnum() and not line.lstrip().startswith("--"):
+            out.append(bare)                       # an indented continuation
+        else:
+            on = False
+    return out
+
+
+def _column_notes(lines: list[str], columns: list[str]) -> dict:
+    """{column: description} read from dictionary lines such as 'due_date, net_amount (before GST, INR)' or
+    'KUNNR customer number; NAME1 customer name'."""
+    names, out = {c.lower(): c for c in columns}, {}
+    for line in lines:
+        body = line.split(":", 1)[1] if ":" in line.split("(")[0] else line
+        parts, depth, cur = [], 0, ""
+        sep = ";" if ";" in body else ","
+        for ch in body:
+            depth += (ch == "(") - (ch == ")")
+            if ch == sep and depth == 0:
+                parts.append(cur); cur = ""
+            else:
+                cur += ch
+        parts.append(cur)
+        for part in parts:
+            head = part.split("(")[0]
+            if ". " in head:                       # 'one row per sales invoice. invoice_no (key)': the column comes after the sentence
+                part = part[head.rindex(". ") + 2:]
+            words = part.strip().rstrip(".").split(None, 1)
+            if words and words[0].strip("(),").lower() in names:
+                rest = (words[1] if len(words) > 1 else "").strip()
+                if rest.startswith("(") and rest.endswith(")"):
+                    rest = rest[1:-1]
+                if rest:
+                    out.setdefault(names[words[0].strip("(),").lower()], rest)
+    return out
+
+
+@router.get("/{conn_id}/tables/{table}")
+def table_details(conn_id: int, table: str, user: User = Depends(steward_up), db: Session = Depends(get_db)):
+    """One table's structure and definition, for the diagram: columns (type, key, links, comment), what the field dictionary
+    and the business notes say about it, the entities stored in it, the approved measures built on its fields and its joins.
+    Names and descriptions only - never row data."""
+    from .. import measures
+    from ..models import TrainingItem
+    conn = get_connection(db, user, conn_id)
+    t = graph.tables_of(conn).get(table.strip().lower())
+    if not t:
+        raise HTTPException(404, f"Table '{table}' is not in this data model's schema.")
+    name = connectors.table_fqn(t)
+    low = {name.lower(), t["name"].lower()}
+    refs = {}
+    for fk in t.get("fks") or []:
+        for c, rc in zip(fk.get("columns") or [], fk.get("referred_columns") or []):
+            refs.setdefault(c.lower(), []).append(f"{fk.get('referred_table')}.{rc}")
+    edges = list(db.scalars(select(GraphEdge).where(GraphEdge.left_connection_id == conn.id, GraphEdge.right_connection_id == conn.id,
+                                                    GraphEdge.status != "rejected")))
+    mine = [e for e in edges if e.left_table.lower() in low or e.right_table.lower() in low]
+    for e in mine:
+        if e.status != "confirmed":
+            continue
+        left = e.left_table.lower() in low
+        for c, o in zip(e.left_columns if left else e.right_columns, e.right_columns if left else e.left_columns):
+            other = f"{e.right_table if left else e.left_table}.{o}"
+            if other not in refs.setdefault(c.lower(), []):
+                refs[c.lower()].append(other)
+    items = list(db.scalars(select(TrainingItem).where(TrainingItem.connection_id == conn.id, TrainingItem.status == "approved",
+                                                       TrainingItem.kind.in_(["ddl", "documentation"]))))
+    dictionary = [ln for i in items if i.kind == "ddl" for ln in _described(i.content, name)]
+    described = _column_notes(dictionary, [c["name"] for c in t["columns"]])
+    words = {t["name"].lower()}
+    notes = [{"title": i.title, "text": i.content} for i in items if i.kind == "documentation"
+             and any(w in (i.title + " " + i.content).lower().replace(",", " ").replace(".", " ").split() for w in words)]
+    used = [{"key": m["key"], "name": m["name"], "formula": m.get("formula", ""), "version": m.get("version"),
+             "fields": [f.split(".", 1)[1] for f in m.get("source_fields") or [] if "." in f and f.split(".", 1)[0].lower() in low]}
+            for m in measures.approved(db, [conn.id])]
+    ents = [{"name": ent.name, "synonyms": ent.synonyms or [], "description": ent.description or "",
+             "key_columns": next((b.key_columns or [] for b in binds if b.table_name.lower() in low), [])}
+            for ent, binds in graph.entities_for(db, conn) if any(b.table_name.lower() in low for b in binds)]
+    return {"name": name, "type": t.get("type") or "table", "comment": t.get("comment") or "",
+            "columns": [{"name": c["name"], "type": c.get("type") or "", "pk": bool(c.get("pk")), "nullable": c.get("nullable", True),
+                         "comment": c.get("comment") or "", "description": described.get(c["name"], ""), "links_to": sorted(refs.get(c["name"].lower(), []))} for c in t["columns"]],
+            "dictionary": dictionary, "notes": notes[:8], "entities": ents,
+            "measures": [m for m in used if m["fields"]], "joins": [_edge_dto(e) for e in mine]}

@@ -139,12 +139,13 @@ export async function relationshipsTab(el, connId) {
 
   // ---- the diagram: tables as boxes, joins as lines (solid = confirmed, dashed = suggestion), entities as green tags ----------------
   const dstate = { allTables: false, showSugg: false, selected: null, camera: null };
-  const diagramView = (sugg, conf) => graphDiagram({ tables: g.tables, conf, sugg, entities: g.entities, st: dstate, redraw: draw, joinCell, evidence, act, editEdge, editEntity });
+  const diagramView = (sugg, conf) => graphDiagram({ tables: g.tables, conf, sugg, entities: g.entities, st: dstate, redraw: draw, joinCell, evidence, act, editEdge, editEntity,
+    tableInfo: name => api('GET', `/api/graph/${connId}/tables/${encodeURIComponent(name)}`) });
 
   try { await reload(); } catch (ex) { fail(ex); fill(el, h('div', { class: 'empty' }, 'Could not load the relationships.')); }
 }
 
-export function graphDiagram({ tables, conf, sugg, entities, st, redraw, joinCell, evidence, act, editEdge, editEntity, matchLabel }) {
+export function graphDiagram({ tables, conf, sugg, entities, st, redraw, joinCell, evidence, act, editEdge, editEntity, matchLabel, tableInfo }) {
     const NS = 'http://www.w3.org/2000/svg';
     const s = (tag, attrs = {}, ...kids) => { const n = document.createElementNS(NS, tag);
       for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) n.setAttribute(k, v);
@@ -233,7 +234,7 @@ export function graphDiagram({ tables, conf, sugg, entities, st, redraw, joinCel
       n.el = s('g', { class: 'n' + (n.kind === 'entity' ? ' ent' : ''), tabindex: 0 },
         s('rect', { x: -n.w / 2, y: -n.h / 2, width: n.w, height: n.h, rx: n.kind === 'entity' ? 13 : 6 }),
         s('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central' }, n.label),
-        s('title', {}, n.kind === 'entity' ? `${n.label}${n.ent.synonyms.length ? ' - also called ' + n.ent.synonyms.join(', ') : ''}` : `Table ${n.label} - click to see its joins`));
+        s('title', {}, n.kind === 'entity' ? `${n.label}${n.ent.synonyms.length ? ' - also called ' + n.ent.synonyms.join(', ') : ''}` : `Table ${n.label} - click to see its ${tableInfo ? 'columns, definition and joins' : 'joins'}`));
       gNodes.append(n.el);
       let drag = null;
       n.el.addEventListener('pointerdown', ev => { ev.stopPropagation(); n.el.setPointerCapture(ev.pointerId); drag = { moved: false }; });
@@ -269,17 +270,23 @@ export function graphDiagram({ tables, conf, sugg, entities, st, redraw, joinCel
       links.forEach(l => { const on = !id || l.a === id || l.b === id; l.line.classList.toggle('dim', !on); });
       place();
       const n = id && nodes.get(id);
-      if (!n) return fill(info, h('div', { class: 'small dim' }, 'Click a table to see its joins and decide on its suggestions. Drag tables to tidy the picture; drag the background to move it; scroll to zoom.'));
+      if (!n) return fill(info, h('div', { class: 'small dim' }, (tableInfo ? 'Click a table to see its columns, what it means and its joins, and to decide on its suggestions.' : 'Click a table to see its joins and decide on its suggestions.') + ' Drag tables to tidy the picture; drag the background to move it; scroll to zoom.'));
       if (n.kind === 'entity') return fill(info, h('div', { class: 'card', style: 'padding:10px 14px' }, h('b', {}, n.label), n.ent.synonyms.length ? h('span', { class: 'small dim' }, '  also called ' + n.ent.synonyms.join(', ')) : null,
+        n.ent.description ? h('div', { class: 'small', style: 'margin:4px 0' }, n.ent.description) : null,
         h('div', { class: 'small' }, 'Stored in ', n.ent.bindings.map(b => b.table + (b.key_columns.length ? ` (${b.key_columns.join(', ')})` : '')).join(', ')),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { class: 'btn sm', onclick: () => editEntity(n.ent) }, 'Edit'))));
       const mine = links.filter(l => l.e && (l.a === id || l.b === id)).map(l => l.e);
       const t = tables.find(x => key(x.name) === id);
-      fill(info, h('div', { class: 'card flush' }, h('div', { class: 'item' }, h('b', {}, n.label), h('span', { class: 'small dim' }, `  ${t ? t.columns.length + ' columns · ' : ''}${mine.length} join${mine.length === 1 ? '' : 's'}`)),
+      const joinsCard = h('div', { class: 'card flush' }, h('div', { class: 'item' }, h('b', {}, n.label), h('span', { class: 'small dim' }, `  ${t ? t.columns.length + ' columns · ' : ''}${mine.length} join${mine.length === 1 ? '' : 's'}`)),
         mine.map(e => h('div', { class: 'item' }, h('div', { class: 'row top' }, h('div', { style: 'flex:1;min-width:0' }, joinCell(e), evidence(e)),
           e.status === 'suggested' ? h('div', { class: 'row' }, h('button', { class: 'btn sm primary', onclick: act(e, 'confirm', 'Confirmed') }, '✓ Confirm'),
             h('button', { class: 'btn sm', onclick: () => editEdge(e) }, 'Edit'), h('button', { class: 'btn sm danger', onclick: act(e, 'reject', 'Rejected — it will not be suggested again') }, '✗ Reject'))
-            : h('div', { class: 'row' }, h('span', { class: 'badge good' }, 'confirmed'), h('button', { class: 'btn sm', onclick: () => editEdge(e) }, 'Edit')))))));
+            : h('div', { class: 'row' }, h('span', { class: 'badge good' }, 'confirmed'), h('button', { class: 'btn sm', onclick: () => editEdge(e) }, 'Edit'))))));
+      if (!tableInfo) return fill(info, joinsCard);
+      const about = h('div', { class: 'card table-about', style: 'padding:10px 14px' }, h('span', { class: 'spinner' }));
+      fill(info, h('div', { class: 'stack' }, about, joinsCard));
+      tableInfo(n.label).then(d => { if (st.selected === id) fill(about, tableAbout(d)); })
+        .catch(ex => fill(about, h('div', { class: 'small dim' }, 'Could not load this table’s structure: ' + (ex.message || ex))));
     }
     place();
     select(st.selected && nodes.has(st.selected) ? st.selected : null);
@@ -292,3 +299,26 @@ export function graphDiagram({ tables, conf, sugg, entities, st, redraw, joinCel
         h('button', { class: 'btn sm', onclick: () => { st.camera = null; redraw(); } }, 'Fit')),
       svg, info);
   }
+
+// One table's structure and meaning (Training → Relationships → Diagram, click a table): names and descriptions only, never rows.
+export function tableAbout(d) {
+  const sec = (title, ...kids) => h('div', { style: 'margin-top:10px' }, h('div', { class: 'small', style: 'font-weight:600;margin-bottom:4px' }, title), ...kids);
+  const keys = d.columns.filter(c => c.pk).map(c => c.name);
+  return h('div', {},
+    h('div', { class: 'row wrap', style: 'align-items:baseline' }, h('b', { style: 'font-size:1.05em' }, d.name), h('span', { class: 'badge' }, d.type),
+      h('span', { class: 'small dim' }, `${d.columns.length} column${d.columns.length === 1 ? '' : 's'}${keys.length ? ' · key: ' + keys.join(', ') : ''}`)),
+    d.comment ? h('div', { class: 'small', style: 'margin-top:4px' }, d.comment) : null,
+    sec('Definition (from the field dictionary)', d.dictionary.length ? d.dictionary.map(t => h('div', { class: 'small' }, t))
+      : h('div', { class: 'small dim' }, 'The field dictionary (Training → Field dictionary) says nothing about this table yet. A line starting with the table name, e.g. “' + d.name + ': one row per …”, appears here and helps the AI.')),
+    d.entities.length ? sec('Business entities stored here', d.entities.map(e => h('div', { class: 'small' }, h('b', {}, e.name),
+      e.synonyms.length ? ` (also called ${e.synonyms.join(', ')})` : '', e.key_columns.length ? ` · identified by ${e.key_columns.join(', ')}` : '', e.description ? ' - ' + e.description : ''))) : null,
+    sec('Columns', h('div', { style: 'max-height:340px;overflow:auto' }, h('table', { class: 'tbl table-cols' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Column'), h('th', {}, 'Type'), h('th', {}, 'Links to'), h('th', {}, 'Meaning'))),
+      h('tbody', {}, d.columns.map(c => h('tr', {}, h('td', {}, h('code', {}, c.name), c.pk ? h('span', { title: 'Key column' }, ' 🔑') : null),
+        h('td', { class: 'small dim' }, c.type || '—'), h('td', { class: 'small' }, c.links_to.join(', ')),
+        h('td', { class: 'small' }, [c.description, c.comment].filter(Boolean).join(' · ') || h('span', { class: 'dim' }, '—')))))))),
+    d.measures.length ? sec('Approved measures built on this table', d.measures.map(m => h('div', { class: 'small' }, h('b', {}, m.name),
+      m.version ? h('span', { class: 'dim' }, ` v${m.version}`) : null, ` - uses ${m.fields.join(', ')}. `, h('span', { class: 'dim' }, m.formula)))) : null,
+    d.notes.length ? sec('Business notes that mention it', d.notes.map(x => h('details', {}, h('summary', { class: 'small' }, x.title || 'Note'),
+      h('div', { class: 'small', style: 'white-space:pre-wrap;margin:4px 0 6px' }, x.text)))) : null);
+}

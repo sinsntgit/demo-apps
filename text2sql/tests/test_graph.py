@@ -228,3 +228,32 @@ def test_the_tab_explains_where_the_joins_come_from(admin):
     f = g["found"]
     assert f["examples"] == 2 and f["examples_with_joins"] == 1 and f["joins_not_read"] == ["Customers with sales in Pune"]
     client.delete(f"/api/connections/{c['id']}", headers=H)
+
+
+def test_a_table_shows_its_structure_and_definition(admin):
+    """Clicking a table in the diagram: its columns with types, keys and links, what the field dictionary says about it and each
+    column, the entities stored in it, the approved measures built on it, the notes that mention it, its joins. No row data;
+    stewards of the same company only."""
+    from tests.test_reports import _login
+    c, _, _ = admin
+    fm = next(x for x in c.get("/api/connections").json() if x["name"] == "Sample: FMCG distribution")
+    d = c.get(f"/api/graph/{fm['id']}/tables/invoices").json()
+    cols = {x["name"]: x for x in d["columns"]}
+    assert {"invoice_no", "invoice_date", "customer_id", "status"} <= set(cols)
+    assert d["dictionary"][0].startswith("invoices: one row per sales invoice")
+    assert cols["status"]["description"].startswith("Issued or Cancelled") and cols["net_amount"]["description"] == "before GST, INR"
+    assert {"payments.invoice_no", "invoice_lines.invoice_no"} <= {x.lower() for x in cols["invoice_no"]["links_to"]}   # confirmed joins
+    assert any(e["name"] == "Invoice" for e in d["entities"])
+    assert any(m["key"] == "net_sales" and m["fields"] == ["status"] for m in d["measures"])
+    assert d["joins"] and d["notes"]
+    assert "INV-" not in str(d)                                                                   # names and meanings, never rows
+    sap = next(x for x in c.get("/api/connections").json() if x["name"] == "Sample: SAP Sales & Finance")
+    k = c.get(f"/api/graph/{sap['id']}/tables/KNA1").json()
+    assert k["name"] == "kna1" and k["dictionary"][0].startswith("kna1  Customer master")
+    assert {x["name"]: x["description"] for x in k["columns"]}["NAME1"] == "customer name"
+    assert c.get(f"/api/graph/{fm['id']}/tables/nope").status_code == 404
+    a, _ = _login(c, "graph-table-analyst@test.local")
+    assert a.get(f"/api/graph/{fm['id']}/tables/invoices").status_code == 403
+    made = c.post("/api/admin/companies", headers=H, json={"name": "Iota Graph Ltd", "admin_email": "boss@iota.test", "admin_name": "Io Iota", "samples": False}).json()
+    other = _sign_in("boss@iota.test", made["temporary_password"])
+    assert other.get(f"/api/graph/{fm['id']}/tables/invoices").status_code == 404

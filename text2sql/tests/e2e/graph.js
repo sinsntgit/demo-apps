@@ -74,12 +74,19 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await page.click('label.check:has-text("Show suggestions")'); await page.waitForFunction(() => !document.querySelector('svg.kg line.e.sugg'));
     await page.locator('svg.kg g.n:has(text:text-is("vbrk"))').click();
     await page.waitForSelector('.card .item b:text-is("vbrk")');
+    await page.waitForSelector('.table-about table.table-cols');                     // the table's structure and definition
+    const about = await page.locator('.table-about').innerText();
+    if (!about.includes('Definition (from the field dictionary)') || !about.includes('KUNRG')) throw new Error('structure: ' + about.slice(0, 300));
+    if ((await page.locator('.table-about table.table-cols tbody tr').count()) < 5) throw new Error('columns missing');
+    await page.locator('.table-about').scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+    await page.locator('.table-about').screenshot({ path: `${OUT}/relationships-table-structure.png` });
     await page.waitForSelector('.card code:text("kna1.KUNNR = vbrk.KUNRG")');
     if (await page.locator('svg.kg text.elabel').count() < 2) throw new Error('join labels not shown for the selected table');
     if (await page.locator('svg.kg g.n.dim').count() === 0) throw new Error('unrelated tables not dimmed');
     await page.locator('svg.kg').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${OUT}/relationships-diagram-selected.png` });
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.wheel(0, -400); await page.waitForTimeout(200);
+    const box2 = await page.locator('svg.kg').boundingBox();                         // the panel below may have moved it
+    await page.mouse.move(box2.x + box2.width / 2, box2.y + Math.min(box2.height / 2, 200)); await page.mouse.wheel(0, -400); await page.waitForTimeout(200);
     const vb = await page.getAttribute('svg.kg', 'viewBox'); if (vb.split(' ')[2] >= 1100) throw new Error('zoom did nothing: ' + vb);
   });
 
