@@ -109,7 +109,12 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
   await step('Training → Measures: the AI suggests measures for an industry; ticked ones become drafts', async () => {
     await page.click('button:has-text("Suggest measures")');
     const m = page.locator('.modal');
-    await m.locator('label.field', { hasText: 'Industry' }).locator('input').fill('FMCG / consumer goods distribution');
+    const ind = m.locator('label.field', { hasText: 'Industry' }).locator('select');
+    if (await ind.inputValue() !== 'FMCG / distribution') throw new Error('industry not taken from the data model: ' + await ind.inputValue());
+    if (!(await m.innerText()).includes('The industry of this data model')) throw new Error('no data model note');
+    await ind.selectOption('__other__');                                            // Other opens a box to type one
+    if (!(await m.locator('label.field', { hasText: 'Industry' }).locator('input').isVisible())) throw new Error('no box for Other');
+    await ind.selectOption('FMCG / distribution');
     await m.locator('button:text-is("✨ Suggest")').click();
     await m.locator('label.suggestion >> nth=2').first().waitFor();
     if ((await m.locator('label.suggestion').count()) !== 3) throw new Error('suggestions: ' + await m.locator('label.suggestion').count());

@@ -247,3 +247,24 @@ def test_the_ai_suggests_measures_for_an_industry_from_names_and_notes_only(admi
     from tests.test_reports import _login
     a, _ = _login(c, "suggest-analyst@test.local")
     assert a.post(f"/api/measures/{fm['id']}/suggest", headers=H, json={"industry": "Retail"}).status_code == 403
+
+
+def test_suggest_measures_offers_the_data_models_industry(admin):
+    """The dialog picks the data model's report industry when it has one, else offers the company's industries to choose from."""
+    from app.db import SessionLocal
+    from app.models import Connection
+    c, _, _ = admin
+    fm = _fmcg(c)
+    out = c.get(f"/api/measures/{fm['id']}").json()
+    assert out["industry"] == "FMCG / distribution"
+    assert {"Manufacturing", "Insurance", "Logistics", "Software / SaaS", "Healthcare", "Retail"} <= set(out["industries"])
+    assert out["industries"][-1] == "General business"
+    with SessionLocal() as db:
+        db.get(Connection, fm["id"]).industry = None
+        db.commit()
+    try:
+        assert c.get(f"/api/measures/{fm['id']}").json()["industry"] == ""     # none set: the person chooses
+    finally:
+        with SessionLocal() as db:
+            db.get(Connection, fm["id"]).industry = "distribution"
+            db.commit()

@@ -86,13 +86,19 @@ export async function measuresTab(el, connId) {
     const models = await api('GET', '/api/models').catch(e => { fail(e); return null; });
     if (!models) return;
     if (!models.length) return toast('No AI model is available. Ask an admin to add one under Admin → AI models.', 'error');
-    const industry = h('input', { type: 'text', list: 'measure-industries', value: data.industries[0], placeholder: 'e.g. Retail, Manufacturing, Banking…' });
-    const opts = h('datalist', { id: 'measure-industries' }, data.industries.map(i => h('option', { value: i })));
+    // the data model's industry when it has one (Data models → Edit → Industry); otherwise the person picks one, or types another
+    const OTHER = '__other__';
+    const pick = select([...(data.industry ? [] : [['', 'Choose an industry…']]), ...data.industries.map(i => [i, i]), [OTHER, 'Other — type it']], data.industry || '');
+    const typed = h('input', { type: 'text', placeholder: 'e.g. Banking, Pharma distribution…', style: 'display:none;margin-top:6px' });
+    pick.addEventListener('change', () => { typed.style.display = pick.value === OTHER ? '' : 'none'; if (pick.value === OTHER) typed.focus(); });
+    const industry = { get value() { return pick.value === OTHER ? typed.value.trim() : pick.value; } };
+    const opts = h('div', {}, typed, data.industry ? h('div', { class: 'small dim', style: 'margin-top:4px' }, 'The industry of this data model (Data models → Edit).') : null);
     const model = select(models.map(m => [String(m.id), m.name + (m.is_default ? ' (default)' : '')]), String(models[0].id));
     const out = h('div', {});
     let found = [];
     const ticks = [];
     const go = h('button', { class: 'btn primary', type: 'button', onclick: () => busy(go, async () => {
+      if (!industry.value) return toast('Choose the industry first.', true);
       fill(out, h('div', { class: 'small dim' }, h('span', { class: 'spinner' }), ' The AI is reading the field dictionary and notes…'));
       const r = await api('POST', `/api/measures/${connId}/suggest`, { industry: industry.value, model_id: Number(model.value) }).catch(e => { fail(e); return null; });
       if (!r) return fill(out, '');
@@ -110,7 +116,7 @@ export async function measuresTab(el, connId) {
     }) }, '✨ Suggest');
     modal('Suggest measures with AI', h('div', { class: 'stack' },
       h('p', { class: 'small dim', style: 'margin:0' }, 'The AI proposes the measures a business in this industry tracks, using only this data model’s table and field names, its field dictionary, its business notes and the names of the measures it already has. It never sees any data. The suggestions are checked against the real fields; nothing is saved until you choose.'),
-      h('div', { class: 'grid2' }, field('Industry', h('div', {}, industry, opts), 'pick one or type your own'), field('AI model', model)),
+      h('div', { class: 'grid2' }, field('Industry', h('div', {}, pick, opts), data.industry ? 'from the data model; change it here for this suggestion only' : 'pick one, or choose Other to type your own'), field('AI model', model)),
       h('div', {}, go), out), {
       wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Close'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
         const keep = found.filter((_, i) => ticks[i]?.checked);

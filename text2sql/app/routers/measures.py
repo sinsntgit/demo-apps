@@ -73,7 +73,16 @@ def list_measures(conn_id: int, user: User = Depends(steward_up), db: Session = 
     rows = db.scalars(select(BusinessMeasure).where(BusinessMeasure.connection_id == conn.id).order_by(BusinessMeasure.status == "retired", BusinessMeasure.key))
     return {"measures": [_dto(m, names) for m in rows], "aggregations": measures.AGGREGATIONS, "units": list(measures.UNITS),
             "four_eyes": bool(get_settings(db, user.company_id)["measure_four_eyes"]),
-            "industries": measures.INDUSTRIES}
+            **_industries(db, user, conn)}
+
+
+def _industries(db, user, conn) -> dict:
+    """For ✨ Suggest measures: the company's report industries (names) and the data model's own, if it has one."""
+    from .. import industries
+    lib = industries.for_company(db, user.company_id)
+    names = sorted((v["name"] for k, v in lib.items() if k != industries.DEFAULT), key=str.lower) + [lib[industries.DEFAULT]["name"]]
+    own = lib.get(conn.industry or "")
+    return {"industries": names, "industry": own["name"] if own else ""}
 
 
 def _save(db, user, m: BusinessMeasure, body: MeasureIn):
