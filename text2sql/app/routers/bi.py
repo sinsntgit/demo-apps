@@ -27,6 +27,7 @@ class GenerateIn(BaseModel):
     period_start: str = ""
     period_end: str = ""
     model_id: int | None = None
+    layout: str = ""                 # "executive": the grouped review (app/bi_layout.py); "" / "standard": one part per answer
 
 
 class PreviewIn(BaseModel):
@@ -138,6 +139,11 @@ def generate(body: GenerateIn, request: Request, user: User = Depends(current_us
     if period and spec:
         spec["reporting_period"] = period
     errors, warnings = list(out["errors"]), list(out["warnings"])
+    if spec and (body.layout == "executive" or body.template == "cfo_review"):     # grouped by topic, detail in an appendix
+        from .. import bi_layout
+        spec, errors3, warnings3 = bi.validate(bi_layout.executive(spec, contracts, opts["audience"]), contracts)
+        errors += [e for e in errors3 if e not in errors]
+        warnings += [w for w in warnings3 if w not in warnings]
     if spec:          # the server's own key figures and flags, then the whole report is checked once more
         spec = bi_ai.computed_narrative(spec, contracts, data, bi.resolve(spec, data))
         spec, errors2, warnings2 = bi.validate(spec, contracts)
@@ -465,8 +471,8 @@ def _file_name(title: str) -> str:
 
 
 @router.get("/reports/{report_id}/pdf")
-def pdf(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """The report as a PDF, built on the server from the viewer's own refreshed data."""
+def pdf(report_id: int, request: Request, appendix: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The report as a PDF, built on the server from the viewer's own refreshed data; the appendix only when asked for."""
     from fastapi.responses import Response
     from .. import bi_pdf
     from .companies import logo_path
@@ -475,18 +481,18 @@ def pdf(report_id: int, request: Request, user: User = Depends(current_user), db
     if not out["spec"] or not out["spec"].get("sections"):
         raise HTTPException(400, "There is nothing in this report that you can see, so no PDF was made.")
     try:
-        data = bi_pdf.build(out, user.name or user.email, logo_path(db, r.company_id))
+        data = bi_pdf.build(out, user.name or user.email, logo_path(db, r.company_id), appendix)
     except Exception as e:
         audit(db, request, user, "bi.report_export_failed", r.title, f"report #{r.id} pdf: {type(e).__name__}")
         db.commit()
         raise HTTPException(500, "The PDF could not be made. Try again; if it keeps failing, tell your administrator.")
-    audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} v{r.version} pdf · {out['status']}")
+    audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} v{r.version} pdf{' with appendix' if appendix else ''} · {out['status']}")
     db.commit()
     return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{_file_name(r.title)}.pdf"'})
 
 
 @router.get("/reports/{report_id}/pptx")
-def pptx(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def pptx(report_id: int, request: Request, appendix: bool = False, outline: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """The report as a PowerPoint deck, built on the server from the viewer's own refreshed data (company template if set)."""
     from fastapi.responses import Response
     try:
@@ -504,13 +510,16 @@ def pptx(report_id: int, request: Request, user: User = Depends(current_user), d
     company = db.get(Company, r.company_id) if r.company_id else None
     tpl = template_path(db, r.company_id)
     try:
-        data = bi_pptx.build(out, user.name or user.email, company.name if company else "", logo_path(db, r.company_id), str(tpl) if tpl else None)
+        args = (out, user.name or user.email, company.name if company else "", logo_path(db, r.company_id), str(tpl) if tpl else None, appendix)
+        if outline:                # the preview before downloading: the slides of exactly this deck, nothing saved
+            return {"slides": bi_pptx.outline(*args), "appendix": appendix}
+        data = bi_pptx.build(*args)
     except Exception as e:
         log.exception("PowerPoint of report %s failed", r.id)
         audit(db, request, user, "bi.report_export_failed", r.title, f"report #{r.id} pptx: {type(e).__name__}")
         db.commit()
         raise HTTPException(500, "The PowerPoint could not be made. Try again; if it keeps failing, tell your administrator.")
-    audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} v{r.version} pptx · {out['status']}")
+    audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} v{r.version} pptx{' with appendix' if appendix else ''} · {out['status']}")
     db.commit()
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
                     headers={"Content-Disposition": f'attachment; filename="{_file_name(r.title)}.pptx"'})

@@ -449,6 +449,19 @@
 <figure><img src="/static/help/img/bi-pilot-report.png" alt="The saved review: an illustrative-figures note, key figures in crore computed from the data, and the net sales card at ₹6.76 Cr with the monthly trend"><figcaption>The pilot review: figures in lakh and crore, marked illustrative.</figcaption></figure>
 <p>Some checks keep reports honest whatever the AI proposes: buckets such as <i>1-30 days</i> or <i>Over 90 days</i> stay in their natural order (never sorted by size), a difference such as a change in margin points is never added up into a total, and a donut is refused for values that can be negative.</p>
 <figure><img src="/static/help/img/bi-pilot-ageing.png" alt="Receivables ageing: total outstanding ₹16 Cr, bars and a donut with the buckets from Not yet due to Over 90 days in order, and the detail table in rupees"><figcaption>Receivables ageing, buckets in their natural order.</figcaption></figure>
+<h3>The CFO review: grouped, short, with an appendix</h3>
+<p>The assistant's <b>Layout</b> decides how the answers are arranged. <b>Executive review</b> (the default, and always used with the template <b>CFO review</b>) gives a short report ordered the way a finance reader reads it, instead of one part per question with the same card, chart, donut and table repeated each time:</p>
+<ol>
+<li><b>Executive summary</b> - three to five key findings computed from the data (each answer's main finding, plus how concentrated the largest customers or products are - said of the rows listed when the answer is a “top N” list), and the exceptions that need attention, such as a fall of 10% or more, or a latest month that may be incomplete.</li>
+<li><b>Sales KPI overview</b> - up to four cards: the latest month with the change on the month before, and totals such as outstanding receivables. A total is never taken over a “top 15” list, because those rows are not everything.</li>
+<li><b>Sales trend and mix</b> - a line over time, bars for a breakdown.</li>
+<li><b>Customer and product profitability</b> - rankings as short tables (ten rows).</li>
+<li><b>Receivables and collections</b> - ageing buckets in their natural order, the largest overdue customers.</li>
+<li><b>Management attention</b> - what the AI observed, marked as its interpretation; possible drivers are hypotheses until someone checks them. The report sets no owners or due dates.</li>
+<li><b>Definitions and caveats</b> - the approved definitions, the source and as-of date, and any known gaps (in the PDF and the deck).</li>
+</ol>
+<p>Each answer appears once in the main part, with the view that suits it; every answer's full table is in the <b>Appendix</b>, folded away at the bottom of the report (opened in print preview). The <b>Audience</b> decides which topics are in the main part: a <i>Sales leader</i> report moves receivables to the appendix, an <i>Operations leader</i> report moves profitability there - nothing is dropped. The arrangement is decided by AskData from the answers themselves, not by the AI, so the same answers always give the same layout. <b>One part per answer</b> keeps the earlier layout.</p>
+<figure><img src="/static/help/img/bi-cfo-review.png" alt="The CFO review: executive summary with five findings computed from the data, three KPI cards in crore, the monthly net sales line, net sales by category, and the profitability tables"><figcaption>The CFO review of the six FMCG answers.</figcaption></figure>
 <h3>Saving, editing and versions</h3>
 <ul>
 <li><b>💾 Save report</b> in the preview keeps it under Reports (marked <i>✨ AI report</i>). It stores the questions' queries, not the numbers: every time it is opened it is re-run with the latest data, for the person looking at it — their data filters apply, and parts from data models they cannot use are left out. <b>⟳ Refresh</b> re-runs it now.</li>
@@ -467,11 +480,13 @@
 <h3>PDF, PowerPoint and table exports</h3>
 <ul>
 <li><b>⬇ Export → PDF</b> is made on the server with <i>your</i> figures. Every page shows the report title and its period at the top, and at the bottom when it was generated, for whom, when the data was refreshed, and the page number. Tables that run over a page repeat their headings; KPI cards, headings and short tables are never split from what follows. It ends with <b>Notes and caveats</b>: how the figures were made, which answers were left out and which columns changed.</li>
+<li><b>For an executive review</b>, the <b>PDF</b> is the main part only - three to five pages for the six FMCG answers - and <b>PDF — with the appendix</b> adds the detail tables after it. <b>PowerPoint…</b> first shows the slides it will make: about five to eight for the main part (title, executive summary with the KPI cards, one slide per topic with two charts - or a chart and a short table - side by side, management attention, definitions and caveats); tick <b>Include the appendix</b> to add the detail slides, then <b>⬇ Download</b>.</li>
 <li><b>PowerPoint (.pptx)</b> is also made on the server with your figures, on your company's PowerPoint template when one is uploaded (otherwise the standard 16:9 design with your logo): a title slide, then for each section a slide with its KPI cards and statements, one slide per chart with the statements based on it beside it, the tables (over several slides when long), and a <b>Notes and caveats</b> slide. Statements keep their labels; reports in rupees use lakh and crore; illustrative data is said on the title slide and in every footer.</li>
 <li><b>Excel — every table</b> gives one sheet per question (with readable column headings) and an <i>About</i> sheet: report, version, period, who it was generated for and when. No SQL is included. <b>CSV</b> gives one question's table.</li>
 <li>Every export is recorded in the audit log. People the report is shared with get their own figures, filtered by their access.</li>
 </ul>
 <figure><img src="/static/help/img/bi-export-menu.png" alt="The Export menu: PDF made on the server, PowerPoint, Excel with every table, and a CSV for each question"><figcaption>⬇ Export.</figcaption></figure>
+<figure><img src="/static/help/img/bi-deck-preview.png" alt="The PowerPoint preview: eight slides from the title slide to Definitions and caveats, with a box to include the appendix"><figcaption>The slides are shown before the deck is downloaded.</figcaption></figure>
 <h3>Scheduled emails</h3>
 <p>The report's owner can email it automatically with <b>🕒 Schedule</b>, exactly as for other reports: every day, weekday, week or month at a set time; to user groups, people and other email addresses; from a chosen email sender, with your own subject and message and the same placeholders. <b>▶ Run now</b> tries it straight away.</p>
 <ul>

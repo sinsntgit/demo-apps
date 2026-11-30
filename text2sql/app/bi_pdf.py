@@ -149,18 +149,18 @@ def chart_cfg(c: dict, res: dict) -> tuple[dict, list]:
     return {"type": "doughnut", "x": d["category_column"], "y": [d["value_column"]], "keepOrder": bool(cat.get("ranges"))}, rows
 
 
-def build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
+def build(payload: dict, viewer: str, logo: str | None = None, appendix: bool = False) -> bytes:
     """The report as PDF bytes. Rupee reports use lakh and crore on chart axes too."""
     from .summarize import INDIAN_UNITS
     curs = {r["contract"]["reporting_context"].get("currency") for r in payload["results"].values()}
     token = INDIAN_UNITS.set(curs == {"INR"})
     try:
-        return _build(payload, viewer, logo)
+        return _build(payload, viewer, logo, appendix)
     finally:
         INDIAN_UNITS.reset(token)
 
 
-def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
+def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix: bool = False) -> bytes:
     import matplotlib
     from fpdf import FPDF
     from fpdf.enums import XPos, YPos
@@ -350,10 +350,10 @@ def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
             return 14
         return 12
 
-    for s in spec.get("sections", []):
+    def draw_section(s):
         comps = [c for c in s["components"] if c["type"] != "filter_bar"]
         if not comps:
-            continue
+            return
         row, used = [], 0
         rows = []
         for c in comps:
@@ -408,19 +408,17 @@ def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
             pdf.set_y(min(bottom + 3, pdf.h - 18))
         pdf.ln(2)
 
+    executive = spec.get("layout") == "executive"
+    for s in spec.get("sections", []):
+        if s.get("role") != "appendix":
+            draw_section(s)
+
     notes = payload.get("warnings") or []
-    room(22 + 5 * min(len(notes), 4))
-    para(pdf.l_margin, W, "Notes and caveats", 12, "B", 25, 1.5)
-    para(pdf.l_margin, W, f"Made with the AI based Business Intelligence Assistant. Every figure was computed by AskData from the data, re-run on {refreshed} with the access of {viewer}; the AI "
-         "wrote no numbers. Statements are marked as computed from the data, written by the AI, or edited by a person.", 8.5, "", 70, 1.5)
-    if sample:
-        para(pdf.l_margin, W, "•  " + ILLUSTRATIVE, 8.5, "", 70, 1)
-    for n in notes:
-        para(pdf.l_margin, W, "•  " + n, 8.5, "", 70, 1)
-    if not notes:
-        para(pdf.l_margin, W, "No answers were left out and no columns changed.", 8.5, "", 70, 1)
     defs = definitions_used(payload)
-    if defs:
+
+    def definitions():
+        if not defs:
+            return
         room(18)
         para(pdf.l_margin, W, "Definitions used", 11, "B", 25, 1)
         for m in defs:
@@ -430,6 +428,36 @@ def _build(payload: dict, viewer: str, logo: str | None = None) -> bytes:
                  8.5, "", 70, 0.5)
             for a in m.get("assumptions", []):
                 para(pdf.l_margin + 4, W - 4, f"Not yet decided: {a['text']}", 7.5, "", 130, 0.5)
+
+    room(22 + 5 * min(len(notes), 4))
+    para(pdf.l_margin, W, "Definitions and caveats" if executive else "Notes and caveats", 12, "B", 25, 1.5)
+    if executive:                                  # definitions first, then source, as-of and known gaps
+        definitions()
+        names = sorted({r["contract"]["data_source"]["source_name"] for r in results.values()})
+        room(14)
+        para(pdf.l_margin, W, "Source and as-of", 11, "B", 25, 1)
+        para(pdf.l_margin, W, f"Data model{'s' if len(names) > 1 else ''}: {', '.join(names)}. Period {period or 'as in each answer'}. Re-run on {refreshed} with the access of {viewer}.", 8.5, "", 70, 1)
+        room(14)
+        para(pdf.l_margin, W, "How to read this report", 11, "B", 25, 1)
+    para(pdf.l_margin, W, f"Made with the AI based Business Intelligence Assistant. Every figure was computed by AskData from the data, re-run on {refreshed} with the access of {viewer}; the AI "
+         "wrote no numbers. Statements are marked as computed from the data, written by the AI, or edited by a person.", 8.5, "", 70, 1.5)
+    if sample:
+        para(pdf.l_margin, W, "•  " + ILLUSTRATIVE, 8.5, "", 70, 1)
+    if executive and notes:
+        para(pdf.l_margin, W, "Known gaps and changes:", 8.5, "B", 70, 0.5)
+    for n in notes:
+        para(pdf.l_margin, W, "•  " + n, 8.5, "", 70, 1)
+    if not notes:
+        para(pdf.l_margin, W, "No answers were left out and no columns changed.", 8.5, "", 70, 1)
+    if not executive:
+        definitions()
+    appendix = [s for s in spec.get("sections", []) if s.get("role") == "appendix"]
+    if appendix and include_appendix:
+        pdf.add_page()
+        para(pdf.l_margin, W, "Appendix", 16, "B", 20, 1)
+        para(pdf.l_margin, W, "Supporting detail for the report above.", 9, "", 100, 3)
+        for s in appendix:
+            draw_section(s)
     return bytes(pdf.output())
 
 

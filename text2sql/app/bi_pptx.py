@@ -47,6 +47,7 @@ class BIDeck(Deck):
                     "footer_text": "AI based Business Intelligence Assistant" + (" · illustrative data" if self.sample else "")}
         if logo:
             rendered["logo"] = str(logo)
+        self.outline = []
         super().__init__(rendered, company, template)
         self.spec = spec
 
@@ -119,12 +120,121 @@ class BIDeck(Deck):
 
     # ---- the deck ---------------------------------------------------------------------------------
     def title_slide(self):
+        self.outline.append({"n": 1, "title": self.spec.get("title") or "Report", "subtitle": "Title slide"})
         super().title_slide()
         if self.sample:                                        # say it on the first slide, not only in the footers
             s = self.prs.slides[len(self.prs.slides) - 1]
             self.text(s, Inches(1.1), Inches(5.3), Inches(11), Inches(0.4), "🧪 " + ILLUSTRATIVE, 13, True, WARN)
 
-    def build(self) -> bytes:
+    # ---- the executive deck: a handful of slides for the main part, the detail only on request -----------------------
+    EXEC_ROWS = 8
+
+    def _table_on(self, s, c, x, y, w, h, rows_max, narrow=False):
+        res = self.results.get(c["data"]["result_id"])
+        if not res:
+            return
+        if narrow:                    # half a slide: the name, the figure the question is about and one more figure
+            from .bi_layout import _main_measure
+            meta = {m["name"]: m for m in res["contract"]["columns"]}
+            cols = c["data"].get("columns") or list(meta)
+            name = next((n for n in cols if meta.get(n, {}).get("semantic_type") in ("category", "identifier")), None)
+            main = (_main_measure(res["contract"]) or {}).get("name")
+            other = next((n for n in cols if n not in (name, main) and meta.get(n, {}).get("semantic_type") in ("currency", "quantity", "number", "percentage")), None)
+            keep = [n for n in cols if n in (name, main, other)]
+            c = {**c, "data": {**c["data"], "columns": keep}}
+        t = table_cells(c, res, self.values.get(c["component_id"]))
+        rows = t["rows"][:rows_max]
+        if not rows:
+            return
+        cols = [{"name": hd, "type": "number" if n else "text"} for hd, n in zip(t["headings"], t["numeric"])]
+        more = len(t["rows"]) > len(rows) or (res["contract"].get("limit") and len(res["rows"]) > len(rows))
+        note = f"First {len(rows)} of {len(res['rows'])} rows; the full list is in the appendix." if more else " ".join(t["notes"])
+        self.table(s, cols, rows, x, y, w, min(h, Inches(0.38) * (len(rows) + 1)), note)
+
+    def _visual_slide(self, title, first, second=None):
+        res = self.results.get(first["data"]["result_id"])
+        src = source_text(res) if res else ""
+        name = (first.get("title") or "") if first["type"] == "table" else ""
+        sub = " · ".join(x for x in ("" if name and name in src else name, src) if x)
+        s = self.content_slide(title, sub if not second else "")
+        y, h, full = self.TOP, self.BOTTOM - self.TOP, self.W - 2 * M
+        if second is None:
+            if first["type"] == "table":
+                self._table_on(s, first, M, y, full, h, self.EXEC_ROWS)
+            else:
+                self._charts(s, self.chart_pngs(first), M, y, full, h)
+            return
+        half = (full - Inches(0.4)) / 2
+        for c, x in ((first, M), (second, M + half + Inches(0.4))):
+            self.text(s, int(x), int(y), int(half), Inches(0.35), c.get("title") or "", 13, True)
+            if c["type"] == "table":
+                self._table_on(s, c, int(x), int(y + Inches(0.45)), int(half), int(h - Inches(0.5)), self.EXEC_ROWS, narrow=True)
+            else:
+                self._charts(s, self.chart_pngs(c), int(x), int(y + Inches(0.45)), half, h - Inches(0.5))
+
+    def content_slide(self, title: str, subtitle: str = ""):
+        self.outline.append({"n": len(self.outline) + 1, "title": title, "subtitle": subtitle})
+        return super().content_slide(title, subtitle)
+
+    def section_slide(self, title: str):
+        self.outline.append({"n": len(self.outline) + 1, "title": title, "subtitle": ""})
+        return super().section_slide(title)
+
+    def executive_build(self, appendix: bool) -> bytes:
+        self.title_slide()
+        secs = [x for x in self.spec.get("sections", []) if x.get("role") != "appendix"]
+        kpis = [c for x in secs for c in x["components"] if c["type"] == "kpi"]
+        summary = next((x for x in secs if x["section_id"] == "computed_summary"), None)
+        if summary or kpis:                                     # one slide: the key figures and what needs attention
+            s = self.content_slide("Executive summary", f"Period {self.period}" if self.period else "")
+            y = self.kpi_cards(s, kpis[:4], self.TOP, Inches(1.6)) if kpis else self.TOP
+            items = [_statement(it) for c in (summary or {}).get("components", []) for it in _items(c)]
+            if items:
+                self.bullets(s, M, int(y), self.W - 2 * M, int(self.BOTTOM - y), items[:7], 14)
+        for x in secs:
+            if x["section_id"] == "computed_summary":
+                continue
+            visuals = [c for c in x["components"] if c["type"].endswith("_chart") or c["type"] == "table"]
+            words = [_statement(it) for c in x["components"] if c["type"] in NARRATIVE for it in _items(c)]
+            title = x.get("title") or "Section"
+            i = 0
+            while i < len(visuals):                             # two charts, or a chart and a short table, share a slide
+                a, b = visuals[i], visuals[i + 1] if i + 1 < len(visuals) else None
+                pair = b is not None and not (a["type"] == "table" and b["type"] == "table")
+                self._visual_slide(title, a, b if pair else None)
+                i += 2 if pair else 1
+            if words:
+                s = self.content_slide(title, x.get("description") or "")
+                self.bullets(s, M, self.TOP, self.W - 2 * M, self.BOTTOM - self.TOP, words[:8], 15)
+        self.definitions_slide()
+        if appendix:
+            self.section_slide("Appendix")
+            for x in self.spec.get("sections", []):
+                if x.get("role") == "appendix":
+                    for c in x["components"]:
+                        if c["type"] == "table":
+                            self.table_slides_bi(c, x.get("title") or "Appendix")
+                        elif c["type"].endswith("_chart"):
+                            self.chart_slide(c, x.get("title") or "Appendix", [])
+        buf = io.BytesIO()
+        self.prs.save(buf)
+        return buf.getvalue()
+
+    def definitions_slide(self):
+        from .bi_pdf import definitions_used
+        s = self.content_slide("Definitions and caveats", f"Period {self.period}" if self.period else "")
+        refreshed = (self.payload.get("refreshed_at") or "")[:16].replace("T", " ")
+        items = [f"{m['name']} (v{m['version']}): {m['formula'][:180]}" for m in definitions_used(self.payload)][:6]
+        items.append(f"Every figure was computed by AskData from the data, re-run on {refreshed} UTC with the access of {self.r['viewer']}; "
+                     "the AI wrote no numbers. AI statements are interpretations.")
+        if self.sample:
+            items.append(ILLUSTRATIVE)
+        items += (self.payload.get("warnings") or [])[:3]
+        self.bullets(s, M, self.TOP, self.W - 2 * M, self.BOTTOM - self.TOP, items[:11], 12)
+
+    def build(self, appendix: bool = False) -> bytes:
+        if self.spec.get("layout") == "executive":
+            return self.executive_build(appendix)
         self.title_slide()
         for sec in self.spec.get("sections", []):
             comps = [c for c in sec["components"] if c["type"] != "filter_bar"]
@@ -179,11 +289,25 @@ class BIDeck(Deck):
                   color=MUTED, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.BOTTOM)
 
 
-def build(payload: dict, viewer: str, company: str = "", logo: str | None = None, template: str | None = None) -> bytes:
+def build(payload: dict, viewer: str, company: str = "", logo: str | None = None, template: str | None = None, appendix: bool = False) -> bytes:
     from .summarize import INDIAN_UNITS
     curs = {r["contract"]["reporting_context"].get("currency") for r in payload["results"].values()}
     token = INDIAN_UNITS.set(curs == {"INR"})            # lakh and crore on chart axes, as in the PDF
     try:
-        return BIDeck(payload, viewer, company, logo, template).build()
+        return BIDeck(payload, viewer, company, logo, template).build(appendix)
+    finally:
+        INDIAN_UNITS.reset(token)
+
+
+
+def outline(payload: dict, viewer: str, company: str = "", logo: str | None = None, template: str | None = None, appendix: bool = False) -> list[dict]:
+    """The slides of exactly this deck, for the preview before downloading: number, title and what is on them."""
+    from .summarize import INDIAN_UNITS
+    curs = {r["contract"]["reporting_context"].get("currency") for r in payload["results"].values()}
+    token = INDIAN_UNITS.set(curs == {"INR"})
+    try:
+        deck = BIDeck(payload, viewer, company, logo, template)
+        deck.build(appendix)
+        return deck.outline
     finally:
         INDIAN_UNITS.reset(token)

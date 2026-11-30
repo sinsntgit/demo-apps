@@ -331,3 +331,6 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .tbl td.null.na { font-style: normal; }
 .tbl td.null.hidden { font-style: normal; color: var(--text-2); }
 .empty-legend { margin-top: 6px; }
+.bi-appendix { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 10px; }
+.bi-appendix > summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 4px 0; }
+.deck-outline { margin: 0; padding-left: 22px; } .deck-outline li { padding: 3px 0; }

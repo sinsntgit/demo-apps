@@ -153,7 +153,10 @@ export function renderReport(payload, opts = {}) {
   const ctx = Object.values(results).map(r => r.contract?.reporting_context || {});
   const starts = ctx.map(c => c.start).filter(Boolean).sort(), ends = ctx.map(c => c.end).filter(Boolean).sort();
   const overall = periodText(spec.reporting_period) || (starts.length && ends.length ? periodText({ start: starts[0], end: ends[ends.length - 1] }) : '');   // as the PDF
-  const el = h('div', { class: 'bi-report' },
+  const section = s => h('section', { class: 'bi-section' }, s.title ? h('h2', {}, s.title) : null,
+    s.description ? h('p', { class: 'muted' }, s.description) : null, h('div', { class: 'bi-grid' }, s.components.map(component)));
+  const appendix = (spec.sections || []).filter(s => s.role === 'appendix');
+  const el = h('div', { class: 'bi-report' + (spec.layout === 'executive' ? ' executive' : '') },
     h('header', { class: 'bi-head' }, h('h1', {}, spec.title), spec.description ? h('p', { class: 'muted' }, spec.description) : null,
       h('div', { class: 'small dim' }, [spec.audience ? `For ${spec.audience}` : null, overall ? `Period ${overall}` : null,
         `Live data, refreshed ${fmtTime(payload.refreshed_at)}`].filter(Boolean).join(' · ')),
@@ -161,8 +164,9 @@ export function renderReport(payload, opts = {}) {
         ? h('div', { class: 'banner warn small bi-illustrative' }, '🧪 Illustrative figures: they come from a bundled sample data model whose data is invented for demonstration.') : null),
     payload.warnings?.length && opts.showWarnings !== false ? h('details', { class: 'banner warn' }, h('summary', {}, `${payload.warnings.length} note${payload.warnings.length === 1 ? '' : 's'} on this report`),
       h('ul', {}, payload.warnings.map(w => h('li', {}, w)))) : null,
-    (spec.sections || []).map(s => h('section', { class: 'bi-section' }, s.title ? h('h2', {}, s.title) : null,
-      s.description ? h('p', { class: 'muted' }, s.description) : null, h('div', { class: 'bi-grid' }, s.components.map(component)))));
+    (spec.sections || []).filter(s => s.role !== 'appendix').map(section),
+    appendix.length ? h('details', { class: 'bi-appendix', open: !!opts.openAppendix }, h('summary', {}, `Appendix — supporting detail (${appendix.length} part${appendix.length === 1 ? '' : 's'})`),
+      appendix.map(section)) : null);
   return { el, destroy: () => blocks.forEach(b => b.destroy()), repaint: () => blocks.forEach(b => b.repaint?.()) };
 }
 

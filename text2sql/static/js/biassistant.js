@@ -27,6 +27,8 @@ export async function openAssistant(preselected = []) {
   const audience = select([['', 'Choose…'], ...opts.audiences.map(a => [a, a])], '');
   const template = select(opts.templates.map(t => [t.key, t.key ? t.label : 'No template']), '');
   const model = select(models.map(m => [m.id, m.name + (m.is_default ? ' (default)' : '')]), models.find(m => m.is_default)?.id || models[0]?.id);
+  const layout = select([['executive', 'Executive review — grouped by topic, 3–5 pages, detail in an appendix'], ['standard', 'One part per answer — every answer in full']], 'executive');
+  template.addEventListener('change', () => { if (template.value === 'cfo_review') layout.value = 'executive'; });
   const sees = opts.ai_sees_totals
     ? 'The AI sees each question, its column names and meanings, row counts and small totals computed here (totals, first and last period, top 5 of each breakdown) — never individual rows. An administrator switched totals on.'
     : 'The AI sees only each question, its column names and meanings and row counts — no figures. Every number in the report is computed here, from your data, with your access.';
@@ -35,12 +37,13 @@ export async function openAssistant(preselected = []) {
     h('div', { class: 'row' }, q, count), list,
     h('div', { class: 'grid2' }, field('Report title', title, 'optional — the assistant proposes one'), field('Audience', audience)),
     h('div', { class: 'grid2' }, field('Template', template, 'a starting point; only what your answers support is used'), field('AI model', model)),
+    field('Layout', layout, 'the executive review puts each answer where a finance reader looks for it, once, and moves full tables to an appendix'),
     h('div', { class: 'banner info small' }, '🔒 ', sees)), {
     wide: true, maximizable: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'),
       h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
         if (!picked.size) return toast('Select at least one answered question.', true);
         const out = await api('POST', '/api/bi/generate', { result_ids: [...picked].map(id => 'r' + id), title: title.value, audience: audience.value,
-          template: template.value, model_id: Number(model.value) || null });
+          template: template.value, model_id: Number(model.value) || null, layout: layout.value });
         close(); showPreview(out);
       }) }, '✨ Generate report')] });
 }

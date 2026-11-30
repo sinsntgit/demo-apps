@@ -44,10 +44,12 @@ export async function biReportView(root, id, def) {
       data = await api('POST', `/api/bi/reports/${id}/refresh`); lastRefresh = data.status; view();
       toast(data.status === 'ok' ? 'Refreshed with the latest data' : 'Refreshed — see the notes at the top', data.status !== 'ok');
     }) }, '⟳ Refresh');
+    const hasAppendix = (data.spec?.sections || []).some(s => s.role === 'appendix');
     const exportMenu = h('div', { class: 'menu' });
     const pop = h('div', { class: 'pop hidden', style: 'min-width:290px' },
-      h('button', { onclick: () => { toast('Preparing PDF…'); location.href = `/api/bi/reports/${id}/pdf`; } }, 'PDF (made on the server)'),
-      h('button', { onclick: () => { toast('Preparing PowerPoint…'); location.href = `/api/bi/reports/${id}/pptx`; } }, 'PowerPoint (.pptx)'),
+      h('button', { onclick: () => { toast('Preparing PDF…'); location.href = `/api/bi/reports/${id}/pdf`; } }, hasAppendix ? 'PDF — the report (made on the server)' : 'PDF (made on the server)'),
+      hasAppendix ? h('button', { onclick: () => { toast('Preparing PDF…'); location.href = `/api/bi/reports/${id}/pdf?appendix=true`; } }, 'PDF — with the appendix') : null,
+      h('button', { onclick: () => deckPreview(id, hasAppendix) }, 'PowerPoint (.pptx)…'),
       h('button', { onclick: () => { location.href = `/api/bi/reports/${id}/export.xlsx`; } }, 'Excel — every table (.xlsx)'),
       ...Object.entries(data.results).map(([rid, x]) => h('button', { onclick: () => { location.href = `/api/bi/reports/${id}/export.csv?result=${encodeURIComponent(rid)}`; } },
         `CSV — ${(x.contract?.question || rid).slice(0, 48)}`)));
@@ -59,7 +61,7 @@ export async function biReportView(root, id, def) {
         : `Refreshed ${fmtTime(data.refreshed_at)}: ${data.problems.length} answer(s) could not be run${data.changes.length ? `, ${data.changes.length} changed at the source` : ''}. Their parts are left out; the saved layout was not changed.`,
       ' ', h('a', { href: '#', onclick: e => { e.preventDefault(); history_(); } }, 'Refresh history')) : null;
     const printBtn = h('button', { class: 'btn' + (printMode ? ' active' : ''), onclick: () => { printMode = !printMode; view(); } }, printMode ? '🖥 Screen view' : '🖨 Print preview');
-    current = renderReport(data);
+    current = renderReport(data, { openAppendix: printMode });
     const sheet = h('div', { class: printMode ? 'bi-print-sheet' : '' }, current.el);
     fill(page, h('div', { class: 'page-head', style: 'flex-wrap:wrap;row-gap:8px' }, h('a', { class: 'btn ghost', href: '#/reports' }, '← Reports'), h('span', { class: 'spacer' }),
       refresh, h('button', { class: 'btn', onclick: history_ }, '📜 Refresh history'), exportMenu, printBtn, printMode ? h('button', { class: 'btn', onclick: () => window.print() }, 'Print / save as PDF') : null,
@@ -187,4 +189,24 @@ export async function biReportView(root, id, def) {
   }
 
   view();
+}
+
+// PowerPoint: show the slides before downloading - exactly the deck that will be made, with or without the appendix.
+async function deckPreview(id, hasAppendix) {
+  const list = h('div', {}, h('span', { class: 'spinner' }));
+  const withApp = h('input', { type: 'checkbox' });
+  const draw = async () => {
+    fill(list, h('span', { class: 'spinner' }));
+    try {
+      const o = await api('GET', `/api/bi/reports/${id}/pptx?outline=true&appendix=${withApp.checked}`);
+      fill(list, h('div', { class: 'small dim', style: 'margin-bottom:6px' }, `${o.slides.length} slides`),
+        h('ol', { class: 'deck-outline' }, o.slides.map(sl => h('li', {}, h('b', {}, sl.title), sl.subtitle ? h('span', { class: 'small dim' }, ' — ' + sl.subtitle) : null))));
+    } catch (ex) { fail(ex); fill(list, 'Could not prepare the preview.'); }
+  };
+  withApp.addEventListener('change', draw);
+  modal('PowerPoint — the slides', h('div', { class: 'stack' },
+    hasAppendix ? h('label', { class: 'check' }, withApp, ' Include the appendix (supporting tables, one slide each)') : null, list), {
+    actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'),
+      h('button', { class: 'btn primary', onclick: () => { toast('Preparing PowerPoint…'); location.href = `/api/bi/reports/${id}/pptx?appendix=${withApp.checked}`; close(); } }, '⬇ Download')] });
+  draw();
 }

@@ -105,6 +105,24 @@ def _period_from_sql(sql: str, db_type: str) -> tuple[str | None, str | None]:
     return (min(found), max(found)) if found else (None, None)
 
 
+def _row_limit(sql: str, db_type: str) -> int | None:
+    """The LIMIT / TOP / FETCH FIRST of the outer query ("top 15 customers"), or None. Its rows are a selection, so they are
+    never totalled as if they were everything."""
+    from .sqlguard import SQLGLOT_DIALECT
+    if not sql:
+        return None
+    try:
+        tree = sqlglot.parse_one(sql, read=SQLGLOT_DIALECT.get(db_type, "duckdb"))
+    except Exception:
+        return None
+    lim = tree.args.get("limit") or tree.args.get("fetch")
+    n = lim.find(exp.Literal) if lim is not None else None
+    try:
+        return int(n.this) if n is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def reporting_period(meta: list[dict], columns: list[dict], rows: list[list], sql: str, db_type: str) -> dict:
     start, end = _period_from_sql(sql, db_type) if sql else (None, None)
     if start:
@@ -173,7 +191,7 @@ def contract(db, run, conn, columns: list[dict], rows: list[list], truncated: bo
                            "illustrative": sample},
            "reporting_context": {**{k: v for k, v in reporting_period(meta, columns, rows, sql if not run.plan else "", conn.db_type).items()},
                                  "currency": currency or None, "row_filters_applied": filters_applied},
-           "columns": meta, "row_count": len(rows), "truncated": bool(truncated),
+           "columns": meta, "row_count": len(rows), "truncated": bool(truncated), "limit": _row_limit(sql if not run.plan else "", conn.db_type),
            "business_definitions": definitions(db, member_ids, meta)}
     if with_sql:
         out["sql"] = sql
@@ -197,7 +215,8 @@ COMPONENTS = {
 }
 TOP_KEYS = {"schema_version", "report_id", "title", "description", "audience", "reporting_period", "currency", "source_result_ids",
             "theme", "layout", "sections", "narrative", "warnings"}
-SECTION_KEYS = {"section_id", "title", "description", "components"}
+SECTION_KEYS = {"section_id", "title", "description", "components", "role"}
+LAYOUTS = ("standard", "executive")      # executive = the grouped review of bi_layout.py: short main part + appendix
 COMPONENT_KEYS = {"component_id", "type", "title", "subtitle", "data", "format", "layout", "text", "items", "kind", "evidence", "alt_text", "source"}
 SOURCES = ("computed", "ai", "user")     # who wrote a statement: the server from the data, the AI, or a person
 THEMES = ("enterprise_light", "enterprise_dark", "print")
@@ -294,7 +313,8 @@ def validate(spec, results: dict[str, dict]) -> tuple[dict, list[str], list[str]
     out = {"schema_version": SPEC_VERSION, "title": _text(spec.get("title"), 200, "report", r, "title") or "Untitled report",
            "description": _text(spec.get("description"), 600, "report", r, "description"),
            "audience": _text(spec.get("audience"), 80, "report", r, "audience"),
-           "theme": spec.get("theme") if spec.get("theme") in THEMES else "enterprise_light"}
+           "theme": spec.get("theme") if spec.get("theme") in THEMES else "enterprise_light",
+           "layout": spec.get("layout") if spec.get("layout") in LAYOUTS else "standard"}
     period = spec.get("reporting_period") if isinstance(spec.get("reporting_period"), dict) else {}
     out["reporting_period"] = {k: str(period[k])[:10] for k in ("start", "end") if isinstance(period.get(k), str) and _ISO_DATE.match(period[k])}
     srcs = spec.get("source_result_ids") or list(results)
@@ -332,7 +352,8 @@ def validate(spec, results: dict[str, dict]) -> tuple[dict, list[str], list[str]
         s = _drop_unknown(s, SECTION_KEYS, f"section {si}", r)
         sid = s.get("section_id") if isinstance(s.get("section_id"), str) and ID.match(s["section_id"]) else f"section_{si}"
         sec = {"section_id": sid, "title": _text(s.get("title"), 200, sid, r, "title"),
-               "description": _text(s.get("description"), 400, sid, r, "description"), "components": []}
+               "description": _text(s.get("description"), 400, sid, r, "description"), "components": [],
+               "role": "appendix" if s.get("role") == "appendix" else "main"}
         for ci, c in enumerate(s.get("components") or [], 1):
             comp = _component(c, f"{sid} component {ci}", results, r, seen_ids, all_ids)
             if comp:
