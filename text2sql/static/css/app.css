@@ -310,3 +310,24 @@ a.report-card { display: block; text-decoration: none; color: inherit; } a.repor
 .xb-item { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 3px 6px; border-radius: 4px; cursor: pointer; color: inherit; font: inherit; }
 .xb-item:hover, .xb-item:focus { background: var(--accent-soft); }
 .xb-trial { margin-top: 6px; }
+/* answer first (results.js): headline, chips, how this was calculated */
+.run .answer .headline { font-size: 16px; font-weight: 600; margin: 2px 0 6px; }
+.fchips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.fchip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border-strong); background: var(--surface-2); border-radius: 99px; padding: 2px 10px; font-size: 12.5px; }
+.fchip.date { border-color: var(--accent); }
+.fchip.warn { background: var(--warn-soft, var(--surface-2)); }
+.fchip.code { font-family: ui-monospace, monospace; font-size: 11.5px; }
+.fchip-x { border: 0; background: none; cursor: pointer; padding: 0 0 0 2px; color: var(--text-3); font-size: 11px; }
+.fchip-x:hover { color: var(--bad, #c33); }
+details.calc { margin-top: 10px; }
+details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+.calc-tbl { margin-top: 6px; border-collapse: collapse; }
+.calc-tbl th { text-align: left; font-weight: 600; padding: 3px 14px 3px 0; vertical-align: top; white-space: nowrap; color: var(--text-2, inherit); }
+.calc-tbl td { padding: 3px 0; vertical-align: top; }
+.calc-tbl ul { margin: 0; padding-left: 16px; }
+@media (max-width: 640px) { .calc-tbl th { white-space: normal; } }
+.tbl td.drill { cursor: pointer; color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; }
+.tbl td.drill:hover, .tbl td.drill:focus { background: var(--accent-soft); outline: none; }
+.tbl td.null.na { font-style: normal; }
+.tbl td.null.hidden { font-style: normal; color: var(--text-2); }
+.empty-legend { margin-top: 6px; }

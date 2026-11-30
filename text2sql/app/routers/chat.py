@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
-from .. import connectors, engine, graph, matching, planner, predict, reporting, security, sqlguard, summarize, tenancy
+from .. import connectors, drill, engine, graph, matching, planner, predict, reporting, security, sqlguard, summarize, tenancy
 from ..db import get_db, now
 from ..deps import audit, can_use, current_user, get_connection, get_settings, sees_sql
 from ..models import ISSUE_TYPES, ROLES, Connection, Conversation, ConversationShare, LLMModel, QueryRun, RephraseLog, User, UserGroup
@@ -37,6 +37,10 @@ class ExecIn(BaseModel):
     plan: dict | None = None        # combined data models: the edited steps and combine query
 
 
+class DrillIn(BaseModel):
+    values: list                    # the clicked row of the answer, in its column order
+
+
 class FeedbackIn(BaseModel):
     verdict: str            # correct | incorrect | withdraw
     note: str = ""          # for "incorrect": why / what was expected (required)
@@ -60,7 +64,7 @@ def run_dto(r: QueryRun, rows: bool = True) -> dict:
             summary = summarize.summarize(columns, r.result_rows, r.truncated)
         finally:
             summarize.INDIAN_UNITS.reset(token)
-    return {"id": r.id, "conversation_id": r.conversation_id, "question": r.question,
+    out = {"id": r.id, "conversation_id": r.conversation_id, "question": r.question,
             "generated_sql": r.generated_sql, "final_sql": r.final_sql, "edited": r.edited,
             "explanation": r.explanation, "status": r.status, "error": r.error, "row_count": r.row_count,
             "truncated": r.truncated, "columns": columns, "rows": (stored if rows else None),
@@ -74,6 +78,29 @@ def run_dto(r: QueryRun, rows: bool = True) -> dict:
             "issue_type": r.issue_type or "", "issue_label": ISSUE_TYPES.get(r.issue_type or "", ""),
             "issue_status": r.issue_status or "", "issue_resolution": r.issue_resolution or "",
             "currency": currency, "answer_source": (r.context or {}).get("source"), "measures": _measures(r, columns)}
+    out["calculation"] = _calculation(r, out)
+    out["can_drill"] = bool(r.status == "success" and r.final_sql and not r.plan and drill.possible(r.final_sql, _db_type(r)))
+    return out
+
+
+def _db_type(r: QueryRun) -> str:
+    from sqlalchemy.orm import object_session
+    db = object_session(r)
+    conn = db.get(Connection, r.connection_id) if db is not None and r.connection_id else None
+    return conn.db_type if conn else "files"
+
+
+def _calculation(r: QueryRun, dto: dict):
+    """How the answer was calculated, in words (app/explain.py) - read from the stored SQL, nothing is run."""
+    from sqlalchemy.orm import object_session
+    from .. import explain
+    db = object_session(r)
+    if db is None or r.status != "success":
+        return None
+    try:
+        return explain.calculation(db, r, db.get(Connection, r.connection_id) if r.connection_id else None, dto)
+    except Exception:
+        return None
 
 
 def _measures(r: QueryRun, columns: list) -> list:
@@ -104,6 +131,11 @@ def shaped(dto: dict, user: User) -> dict:
         return dto
     ctx = dto.get("context") or {}
     dto.update(generated_sql="", final_sql="", technical=False, context={"filters": ctx.get("filters") or []}, attempts=0, plan=None)
+    calc = dto.get("calculation")
+    if calc:                                       # conditions that could only be shown as SQL are counted, not shown
+        hidden = sum(1 for k in ("asked", "definition") for c in calc[k] if c.get("sql"))
+        dto["calculation"] = {**calc, "asked": [c for c in calc["asked"] if not c.get("sql")],
+                              "definition": [c for c in calc["definition"] if not c.get("sql")], "other_conditions": calc["other_conditions"] + hidden}
     a = dto.get("analysis")
     if isinstance(a, dict) and isinstance(a.get("result"), dict):
         dto["analysis"] = {**a, "result": {k: v for k, v in a["result"].items() if k != "code"}}
@@ -554,3 +586,27 @@ def history(q: str = "", user: User = Depends(current_user), db: Session = Depen
     return [{"id": r.id, "conversation_id": r.conversation_id, "question": r.question, "status": r.status,
              "row_count": r.row_count, "feedback": r.feedback, "connection_name": name, "model_label": r.model_label,
              "created_at": r.created_at.isoformat()} for r, name in rows]
+
+
+@router.post("/chat/runs/{run_id}/drill")
+def drill_through(run_id: int, body: DrillIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The records behind one row of a grouped answer: the answer's own SQL rewritten (app/drill.py), then guarded, row-filtered
+    and masked for the person asking - their own answer, or one in a chat shared with them. At most drill.MAX_ROWS records."""
+    run = db.get(QueryRun, run_id)
+    if not run or (run.user_id != user.id and not (run.conversation_id and _conv(db, user, run.conversation_id))):
+        raise HTTPException(404, "Not found")
+    conn = get_connection(db, user, run.connection_id)                    # access to the data model, company
+    if run.status != "success" or not run.final_sql or run.plan or conn.db_type == "combined":
+        raise HTTPException(400, "Records can be shown only for an answer from one data model.")
+    try:
+        sql = drill.records_sql(run.final_sql, conn.db_type, conn, run.columns or [], body.values)
+        res = engine.run_sql(db, conn, sql, get_settings(db, user.company_id), user)
+    except drill.DrillError as e:
+        raise HTTPException(400, str(e))
+    except (sqlguard.SQLBlocked, connectors.ConnectorError) as e:
+        raise HTTPException(400, f"The records could not be read: {e}")
+    out = {"columns": res["columns"], "rows": res["rows"], "row_count": len(res["rows"]), "limit": drill.MAX_ROWS,
+           "more": len(res["rows"]) >= drill.MAX_ROWS, "filters": len(res.get("filters") or [])}
+    if sees_sql(user):
+        out["sql"] = sql
+    return out

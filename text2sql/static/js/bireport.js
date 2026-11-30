@@ -106,8 +106,8 @@ export function renderReport(payload, opts = {}) {
     const fmt = (i, v) => typeof v === 'number' && ['currency', 'percentage', 'quantity', 'number'].includes(metas[i].semantic_type)
       ? formatValue(v, metas[i], { full: true, decimals: c.format.decimals ?? (metas[i].semantic_type === 'quantity' ? 0 : 2), number_style: c.format.number_style || (metas[i].semantic_type === 'currency' ? 'currency' : metas[i].semantic_type === 'percentage' ? 'percent' : 'plain') }, metas[i].currency || cur)
       : typeof v === 'number' ? String(v) : String(v).replace(/ 00:00:00$/, '');
-    return h('div', {}, dataTable({ columns: idx.map(i => r.columns[i]), rows: shown, truncated: r.contract.truncated },
-      { format: fmt, label: col => metaOf(c, col.name).label || col.name, blank: '(blank)' }),
+    return h('div', {}, dataTable({ columns: idx.map(i => r.columns[i]), rows: shown.map(row => row.map((v, i) => v == null ? { blank: blankText(metas[i]) } : v)), truncated: r.contract.truncated },
+      { format: (i, v) => v && typeof v === 'object' && 'blank' in v ? v.blank : fmt(i, v), label: col => metaOf(c, col.name).label || col.name, blank: '(blank)' }),
       shown.length < rows.length ? h('div', { class: 'small dim' }, `First ${shown.length} of ${rows.length} rows.`) : null,
       totals && Object.keys(totals).length ? h('div', { class: 'bi-total small' }, h('b', {}, 'Total: '),
         Object.entries(totals).map(([n, v], i) => [i ? ' · ' : '', `${metaOf(c, n).label || n} ${formatValue(v, metaOf(c, n), c.format, metaOf(c, n).currency)}`])) : null,
@@ -164,4 +164,10 @@ export function renderReport(payload, opts = {}) {
     (spec.sections || []).map(s => h('section', { class: 'bi-section' }, s.title ? h('h2', {}, s.title) : null,
       s.description ? h('p', { class: 'muted' }, s.description) : null, h('div', { class: 'bi-grid' }, s.components.map(component)))));
   return { el, destroy: () => blocks.forEach(b => b.destroy()), repaint: () => blocks.forEach(b => b.repaint?.()) };
+}
+
+/** A missing value: 'n/a' for a ratio or percentage (nothing to work it out from), else '(blank)' - never 0. Keep identical to bi_pdf.blank_text. */
+export function blankText(meta) {
+  const ratio = meta.semantic_type === 'percentage' || ['ratio', 'non_additive'].includes(meta.measure?.aggregation);
+  return ratio ? 'n/a' : '(blank)';
 }

@@ -87,6 +87,13 @@ def kpi_text(c: dict, res: dict, value: dict) -> dict:
             "blanks": f"{v['blanks']} blank value(s) left out" if v.get("blanks") else ""}
 
 
+def blank_text(meta: dict) -> str:
+    """A missing value: 'n/a' for a ratio or percentage (nothing to work it out from), else '(blank)' - never 0.
+    Keep identical to bireport.js::blankText."""
+    ratio = meta.get("semantic_type") == "percentage" or (meta.get("measure") or {}).get("aggregation") in ("ratio", "non_additive")
+    return "n/a" if ratio else "(blank)"
+
+
 def table_cells(c: dict, res: dict, value: dict) -> dict:
     """A table part as text (PDF and PowerPoint): headings, right-aligned flags, formatted rows, a totals row and notes."""
     d = c["data"]
@@ -102,7 +109,7 @@ def table_cells(c: dict, res: dict, value: dict) -> dict:
     cur = (res.get("contract") or {}).get("reporting_context", {}).get("currency")
     numeric = [m.get("semantic_type") in ("currency", "quantity", "percentage", "number") for m in metas]
     style = lambda m: "currency" if m.get("semantic_type") == "currency" else "percent" if m.get("semantic_type") == "percentage" else "plain"   # noqa: E731
-    out_rows = [["(blank)" if v is None else fmt_value(v, metas[i], {**c.get("format", {}), "number_style": c.get("format", {}).get("number_style") or style(metas[i])},
+    out_rows = [[blank_text(metas[i]) if v is None else fmt_value(v, metas[i], {**c.get("format", {}), "number_style": c.get("format", {}).get("number_style") or style(metas[i])},
                                                        metas[i].get("currency") or cur, full=True) if numeric[i] else str(v).replace(" 00:00:00", "")[:60]
                  for i, v in enumerate(r[:len(cols)])] for r in shown]
     totals = (value or {}).get("totals")

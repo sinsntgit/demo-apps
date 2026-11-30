@@ -58,6 +58,71 @@ export function sourceBadge(run) {
   return h('span', { class: 'badge ' + cls + ' answer-source', title: s.label + (s.example ? `: “${s.example}”` : '') }, text);
 }
 
+const dmy = d => { const t = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(t) ? String(d) : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+/** The period of an answer in words: "1 Apr 2026 – 31 Oct 2026". */
+export function periodText(p) {
+  if (!p || (!p.start && !p.end)) return '';
+  return p.start && p.end ? (p.start === p.end ? dmy(p.start) : `${dmy(p.start)} – ${dmy(p.end)}`) : p.start ? `from ${dmy(p.start)}` : `up to ${dmy(p.end)}`;
+}
+
+/** Chips for what an answer covers: its period, the conditions asked for, data filters, sample data. `onDrop(text)` adds a ✕. */
+export function answerChips(calc, onDrop) {
+  if (!calc) return null;
+  const chips = [];
+  const per = periodText(calc.period);
+  if (per) chips.push(h('span', { class: 'fchip date', title: calc.period.source === 'query filter' ? 'The dates this answer is filtered to' : 'The first and last date in the result (the question set no dates)' },
+    '📅 ', per, calc.period.source === 'query filter' ? '' : h('span', { class: 'dim' }, ' (dates in the result)')));
+  (calc.asked || []).filter(c => !c.date).forEach(c => chips.push(h('span', { class: 'fchip' + (c.sql ? ' code' : ''), title: 'A condition of this answer' }, c.text,
+    onDrop ? h('button', { class: 'fchip-x', type: 'button', title: 'Ask again without this condition', 'aria-label': 'Ask again without ' + c.text, onclick: () => onDrop(c.text) }, '✕') : null)));
+  if (calc.other_conditions) chips.push(h('span', { class: 'fchip', title: 'Conditions that cannot be put into words here' }, `+${calc.other_conditions} other condition${calc.other_conditions === 1 ? '' : 's'}`));
+  if (calc.data_filters) chips.push(h('span', { class: 'fchip warn', title: 'An administrator limits which rows can be seen in this data model' }, `🔒 ${calc.data_filters} data filter${calc.data_filters === 1 ? '' : 's'} applied`));
+  if (calc.illustrative) chips.push(h('span', { class: 'fchip warn', title: 'A bundled sample: the data is invented for demonstration' }, 'Sample data'));
+  return chips.length ? h('div', { class: 'fchips' }, chips) : null;
+}
+
+const FRESH = { live: 'Live: read from the database when the question was answered', files: 'Files as last loaded', combined: 'Read from each data model when the question was answered' };
+/** "How this was calculated": the facts behind an answer, in words. */
+export function calculationPanel(calc, run) {
+  if (!calc) return null;
+  const row = (k, ...v) => h('tr', {}, h('th', {}, k), h('td', {}, ...v));
+  const src = run.answer_source;
+  const when = t => t ? new Date(t + (String(t).endsWith('Z') ? '' : 'Z')).toLocaleString() : '';
+  return h('details', { class: 'calc' }, h('summary', {}, 'ⓘ How this was calculated'),
+    h('table', { class: 'calc-tbl small' }, h('tbody', {},
+      row('Data model', calc.data_model, calc.illustrative ? h('span', { class: 'dim' }, ' — sample data, invented for demonstration') : ''),
+      calc.freshness ? row('Data', FRESH[calc.freshness.kind] || '', calc.freshness.at ? h('span', { class: 'dim' }, ` (${when(calc.freshness.at)})`) : '') : null,
+      row('Period', periodText(calc.period) || 'All dates', calc.period?.source ? h('span', { class: 'dim' }, ` — from the ${calc.period.source}`) : ''),
+      row('Conditions asked for', calc.asked.length ? h('ul', {}, calc.asked.map(c => h('li', {}, c.sql ? h('code', {}, c.text) : c.text))) : 'None'),
+      calc.definition.length ? row('Inside the calculation', h('ul', {}, calc.definition.map(c => h('li', {}, c.sql ? h('code', {}, c.text) : c.text)))) : null,
+      calc.other_conditions ? row('Other conditions', `${calc.other_conditions} that cannot be put into words here`) : null,
+      row('Your data filters', calc.data_filters ? `${calc.data_filters} applied — you see only the rows you are allowed to see` : 'None'),
+      calc.measures.length ? row('Definitions used', calc.measures.map(m => `${m.name} (v${m.version})`).join(', ')) : null,
+      calc.exclusions.length ? row('Excluded', h('ul', {}, calc.exclusions.map(x => h('li', {}, h('b', {}, x.measure + ': '), x.text)))) : null,
+      row('Rows in the result', fmtNum(calc.rows), calc.truncated ? h('span', { class: 'dim' }, ' — row limit reached, totals cover only these rows') : ''),
+      calc.plan_steps ? row('Steps', `${calc.plan_steps} data models read, then combined on this server`) : null,
+      src ? row('Answer from', src.label || src.kind, src.example ? h('span', { class: 'dim' }, ` — “${src.example}”`) : '') : null,
+      row('AI model', calc.model || '—'),
+      row('Answer number', `#${calc.run_id}`, h('span', { class: 'dim' }, ` · ${when(calc.asked_at)}`)))));
+}
+
+/** Drill-through: the records behind one figure of a grouped answer, read with the viewer's own access. */
+export async function showRecords(run, row, col) {
+  const dims = run.columns.map((c, i) => [c, i]).filter(([c]) => !isMeasure(c)).map(([c, i]) => `${c.name.replace(/_/g, ' ')}: ${row[i] == null ? 'blank' : label(row[i])}`);
+  const title = `Records behind ${run.columns[col].name.replace(/_/g, ' ')} ${fmtNum(row[col])}`;
+  let out;
+  try { out = await api('POST', `/api/chat/runs/${run.id}/drill`, { values: row }); } catch (ex) { return fail(ex); }
+  const rec = { id: run.id, columns: out.columns, rows: out.rows, row_count: out.row_count };
+  modal(title, h('div', { class: 'stack' },
+    h('div', { class: 'small' }, dims.length ? h('b', {}, dims.join(' · ')) : 'All the rows of this answer',
+      h('span', { class: 'dim' }, ` — ${fmtNum(out.row_count)} record${out.row_count === 1 ? '' : 's'}${out.more ? ` (the first ${fmtNum(out.limit)}; there are more)` : ''}`)),
+    out.filters ? h('div', {}, h('span', { class: 'badge warn' }, `🔒 ${out.filters} data filter${out.filters === 1 ? '' : 's'} applied — you see only the records you may see`)) : null,
+    out.rows.length ? dataTable(rec) : h('div', { class: 'empty' }, 'No records you may see are behind this figure.'),
+    out.sql ? h('details', {}, h('summary', { class: 'small' }, 'SQL used for these records'), h('pre', { class: 'sql', html: highlightSQL(prettySQL(out.sql)) })) : null,
+    h('p', { class: 'small dim', style: 'margin:0' }, 'The records come from this answer’s own query, narrowed to this row, and are read with your access. They are not sent to the AI.')), {
+    wide: true, actions: close => [h('button', { class: 'btn', onclick: () => download(`records-${run.id}.csv`, csvOf(rec), 'text/csv') }, '⬇ CSV'),
+      h('button', { class: 'btn primary', onclick: close }, 'Close')] });
+}
+
 /** Build a Chart.js config from rows + the user's chart settings. */
 /** Axis labels of a report in rupees (cfg.indian): 3.2 Cr, 45 L - the same as the server's PDF charts. */
 const lakhCrore = v => Math.abs(v) >= 1e7 ? `${(v / 1e7).toFixed(1)} Cr` : `${(v / 1e5).toFixed(0)} L`;
@@ -250,6 +315,23 @@ function exportPDF(run, cfg) {
   doc.save(`query-${run.id}.pdf`);
 }
 
+// Four different things that are not a number, shown differently: 0 is a real zero; — is blank (nothing recorded); n/a is not
+// applicable (a ratio with nothing to divide by, e.g. a margin with no sales); 🔒 is hidden from you by the masking policy.
+const RATIO_NAME = /(^|_)(pct|percent|percentage|ratio|rate|margin|share|avg|average)(_|$)/i;
+export function emptyKind(run, i, v) {
+  const c = run.columns[i];
+  if (c.masked || v === '••••••') return 'hidden';
+  if (v != null) return null;
+  const ratio = (run.measures || []).some(m => ['ratio', 'non_additive'].includes(m.aggregation) && (m.columns || []).includes(c.name.toLowerCase()));
+  return ratio || (c.type === 'number' && RATIO_NAME.test(c.name)) ? 'na' : 'blank';
+}
+const EMPTY = { blank: ['—', 'Blank: no value was recorded'], na: ['n/a', 'Not applicable: there is nothing to work it out from (for example a margin with no sales)'],
+  hidden: ['🔒 hidden', 'Hidden from you by your administrator’s masking policy'] };
+export function emptyLegend(kinds) {
+  const k = ['blank', 'na', 'hidden'].filter(x => kinds.has(x));
+  return k.length ? h('div', { class: 'small dim empty-legend' }, 'In this table: 0 is a real zero', k.map(x => ` · ${EMPTY[x][0]} ${x === 'blank' ? 'blank, nothing recorded' : x === 'na' ? 'not applicable, nothing to work it out from' : 'hidden by policy'}`)) : null;
+}
+
 export function dataTable(run, opts = {}) {      // opts (reports): format(i, v) -> text, label(column) -> heading, blank -> text
   let sort = null, dir = 1, page = 0;
   const size = 50, wrap = h('div', {});
@@ -265,8 +347,14 @@ export function dataTable(run, opts = {}) {      // opts (reports): format(i, v)
           onclick: () => { dir = sort === i ? -dir : 1; sort = i; draw(); },
         }, opts.label ? opts.label(c) : c.name, c.masked ? ' 🔒' : '', sort === i ? (dir > 0 ? ' ▲' : ' ▼') : '')))),
         h('tbody', {}, rows.slice(page * size, (page + 1) * size).map(r => h('tr', {}, r.map((v, i) =>
-          v == null ? h('td', { class: 'null' }, opts.blank ?? 'null')
+          v == null && opts.blank != null ? h('td', { class: 'null' }, opts.blank)
+            : emptyKind(run, i, v) ? h('td', { class: 'null ' + emptyKind(run, i, v) + (run.columns[i].type === 'number' ? ' num' : ''), title: EMPTY[emptyKind(run, i, v)][1] }, EMPTY[emptyKind(run, i, v)][0])
+            : opts.drill && typeof v === 'number' && isMeasure(run.columns[i]) && !run.columns[i].masked
+              ? h('td', { class: 'num drill', tabindex: 0, title: 'Show the records behind this figure', onclick: () => opts.drill(r, i),
+                  onkeydown: e => { if (e.key === 'Enter') opts.drill(r, i); } }, opts.format ? opts.format(i, v) : fmtNum(v))
             : h('td', { class: run.columns[i].type === 'number' ? 'num' : '' }, opts.format ? opts.format(i, v) : run.columns[i].type === 'number' ? fmtNum(v) : label(v)))))))),
+      opts.blank == null ? emptyLegend(new Set(rows.flatMap(r => r.map((v, i) => emptyKind(run, i, v))).filter(Boolean))) : null,
+      opts.drill ? h('div', { class: 'small dim', style: 'margin-top:6px' }, 'Click a figure to see the records behind it.') : null,
       pages > 1 ? h('div', { class: 'row small muted', style: 'margin-top:8px' },
         h('button', { class: 'btn sm', disabled: page === 0, onclick: () => { page--; draw(); } }, '‹ Prev'),
         `Page ${page + 1} of ${pages}`,
@@ -286,8 +374,10 @@ function kpiTiles(run, cfg) {
     const total = vals.reduce((a, b) => a + b, 0), avg = total / (vals.length || 1);
     const additive = run.columns[idx[y]].additive !== false;
     return h('div', { class: 'kpi' }, h('div', { class: 'l' }, y.replace(/_/g, ' ') + (single ? '' : additive ? ' — total' : ' — average')),
-      h('div', { class: 'v' }, fmtCompact(single ? vals[0] : additive ? total : avg)),
-      single ? null : h('div', { class: 's' }, `across ${vals.length} rows · ${additive ? `average ${fmtCompact(avg)} · ` : ''}min ${fmtCompact(Math.min(...vals))} · max ${fmtCompact(Math.max(...vals))}`));
+      h('div', { class: 'v' }, single && !vals.length ? (EMPTY[emptyKind(run, idx[y], run.rows[0]?.[idx[y]])]?.[0] || '—') : fmtCompact(single ? vals[0] : additive ? total : avg)),
+      single ? null : h('div', { class: 's' }, `across ${vals.length} rows · ${additive ? `average ${fmtCompact(avg)} · ` : ''}min ${fmtCompact(Math.min(...vals))} · max ${fmtCompact(Math.max(...vals))}`
+        + (vals.length < run.rows.length ? ` · ${run.rows.length - vals.length} without a value, left out (not counted as 0)` : '')),
+      single && !vals.length ? h('div', { class: 's' }, EMPTY[emptyKind(run, idx[y], run.rows[0]?.[idx[y]])]?.[1] || 'No value') : null);
   }));
 }
 
@@ -634,7 +724,7 @@ export function runCard(run, ctx = {}) {
     const viewBtns = h('div', { class: 'row' });
     sec.append(h('div', { class: 'sec-head' }, h('h3', {}, run.analysis ? 'Data used' : 'Result'),
       h('span', { class: 'small dim' }, `${run.row_count.toLocaleString()} row${run.row_count === 1 ? '' : 's'}${run.truncated ? ' (row limit reached)' : ''}${run.rows.length < run.row_count ? ` · first ${run.rows.length.toLocaleString()} shown here` : ''}`),
-      sourceBadge(run), h('span', { class: 'spacer' }), viewBtns, exportMenu), body,
+      h('span', { class: 'spacer' }), viewBtns, exportMenu), body,
       (run.measures || []).length ? h('div', { class: 'measure-defs' }, run.measures.map(m => measureDetails(m))) : null);
 
     function paint() {
@@ -643,7 +733,7 @@ export function runCard(run, ctx = {}) {
         .map(([v, l]) => h('button', { class: 'btn sm' + (view === v ? ' active' : ''), onclick: () => setView(v) }, l)));
       fill(body);
       if (run.context?.filters?.length) body.append(h('p', { class: 'small', style: 'margin:0 0 8px' }, h('span', { class: 'badge warn', title: 'An administrator has limited which rows this person can see in this data model' }, ctx.readonly ? '🔒 Data filters were applied to this query' : '🔒 Your data filters are applied')));
-      if (view === 'table') return body.append(dataTable(run));
+      if (view === 'table') return body.append(dataTable(run, run.can_drill ? { drill: (row, i) => showRecords(run, row, i) } : {}));
       if (view === 'summary') return body.append(summaryBlock(run));
       block = chartBlock(run, cfg, { onChange: save });
       body.append(block.el);
@@ -651,6 +741,17 @@ export function runCard(run, ctx = {}) {
     paint();
     sec._repaint = paint;
     return sec;
+  }
+
+  // Answer first: what the result says, what it covers (chips) and how it was calculated - then the data, then the SQL
+  function answerSection() {
+    const s = run.summary || {};
+    const drop = ctx.onFollowup && !ctx.readonly ? text => ctx.onFollowup(`Same question, but without the condition: ${text}`) : null;
+    return h('div', { class: 'sec answer' },
+      h('div', { class: 'sec-head' }, h('h3', {}, 'Answer'), sourceBadge(run), h('span', { class: 'spacer' }), h('span', { class: 'small dim' }, run.model_label || '')),
+      s.headline ? h('p', { class: 'headline' }, s.headline) : null,
+      (s.bullets || []).length ? h('ul', { class: 'bul' }, s.bullets.slice(0, 3).map(b => h('li', {}, b))) : null,
+      answerChips(run.calculation, drop), calculationPanel(run.calculation, run));
   }
 
   let resultSec = null;
@@ -662,7 +763,9 @@ export function runCard(run, ctx = {}) {
     } else if (!run.final_sql && tech) {
       card.append(h('div', { class: 'sec' }, h('div', { class: 'banner bad' }, run.error || 'Something went wrong.')));
     } else {
-      card.append(sqlSection());
+      const answered = run.status === 'success';
+      if (answered) card.append(answerSection());
+      else card.append(sqlSection());
       if (run.status === 'success' && run.analysis) {
         const cfg = run.chart = run.chart || {};
         ablock = analysisBlock(run.analysis, { hidden: new Set(cfg.hide || []),
@@ -672,6 +775,7 @@ export function runCard(run, ctx = {}) {
       }
       resultSec = run.status === 'success' ? resultSection() : null;
       if (resultSec) card.append(resultSec);
+      if (answered) card.append(sqlSection());
     }
     if (run.followups?.length && ctx.onFollowup && (run.status === 'success' || run.status === 'clarification')) {
       card.append(h('div', { class: 'sec' }, h('div', { class: 'sec-head' }, h('h3', {}, 'Follow-up questions')),
