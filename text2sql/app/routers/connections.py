@@ -26,6 +26,7 @@ class ConnIn(BaseModel):
     sample_columns: list[str] = []
     masked_columns: list[str] = []
     currency: str = ""              # ISO code of the amounts in this data model, e.g. INR (reports never add up currencies)
+    industry: str = ""              # report industry key (app/industries.py); "" = general
 
 
 class AccessIn(BaseModel):
@@ -38,7 +39,7 @@ def _public(c: Connection, db: Session, full: bool) -> dict:
     tables = (c.schema_json or {}).get("tables", [])
     out = {"id": c.id, "name": c.name, "description": c.description, "db_type": c.db_type,
            "db_label": connectors.DB_TYPES[c.db_type]["label"], "is_active": c.is_active,
-           "table_count": len(tables), "currency": c.currency or "",
+           "table_count": len(tables), "currency": c.currency or "", "industry": c.industry or "",
            "schema_synced_at": c.schema_synced_at.isoformat() if c.schema_synced_at else None}
     if full:
         cfg = security.decrypt_json(c.config_enc)
@@ -71,6 +72,9 @@ def _validate(body: ConnIn, user: User, old_folder: str = ""):
     body.currency = (body.currency or "").strip().upper()
     if body.currency and not re.fullmatch(r"[A-Z]{3}", body.currency):
         raise HTTPException(400, "The currency must be a three-letter code such as INR, EUR or USD.")
+    body.industry = (body.industry or "").strip()
+    if body.industry and not re.fullmatch(r"[a-z][a-z0-9_]{1,39}", body.industry):
+        raise HTTPException(400, "Unknown report industry.")
     if body.db_type not in connectors.DB_TYPES:
         raise HTTPException(400, "Unknown database type.")
     if body.db_type == "combined":
@@ -118,7 +122,7 @@ def create(body: ConnIn, request: Request, user: User = Depends(admin_only), db:
                    config_enc=security.encrypt_json(body.config), is_active=body.is_active,
                    restricted=body.restricted, allow_samples=body.allow_samples,
                    sample_columns=body.sample_columns, masked_columns=body.masked_columns, created_by=user.id,
-                   currency=body.currency)
+                   currency=body.currency, industry=body.industry or None)
     db.add(c)
     db.flush()
     connectors.clear_managed_folder(c.id)          # files left behind by a deleted data model that had this id
@@ -149,6 +153,7 @@ def update(conn_id: int, body: ConnIn, request: Request, user: User = Depends(ad
     c.is_active, c.restricted, c.allow_samples = body.is_active, body.restricted, body.allow_samples
     c.sample_columns, c.masked_columns, c.updated_at = body.sample_columns, body.masked_columns, now()
     c.currency = body.currency
+    c.industry = body.industry or None
     if not body.allow_samples and c.schema_json:    # purge previously collected sample values
         for t in c.schema_json.get("tables", []):
             for col in t["columns"]:

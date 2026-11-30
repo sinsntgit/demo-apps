@@ -1,6 +1,7 @@
 {
  "name": "Sample: FMCG distribution",
  "currency": "INR",
+ "industry": "distribution",
  "description": "Illustrative, invented data: an FMCG distributor in India (customers, products, invoices and lines, credit and debit notes, receipts and how they are allocated, write-offs), April 2025 to October 2026, amounts in Indian rupees. Every figure is made up for demonstration.",
  "folder": "fmcg",
  "dictionary": [

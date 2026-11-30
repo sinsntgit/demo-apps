@@ -214,7 +214,7 @@ COMPONENTS = {
     "filter_bar": (set(), False),
 }
 TOP_KEYS = {"schema_version", "report_id", "title", "description", "audience", "reporting_period", "currency", "source_result_ids",
-            "theme", "layout", "sections", "narrative", "warnings"}
+            "theme", "layout", "industry", "sections", "narrative", "warnings"}
 SECTION_KEYS = {"section_id", "title", "description", "components", "role"}
 LAYOUTS = ("standard", "executive")      # executive = the grouped review of bi_layout.py: short main part + appendix
 COMPONENT_KEYS = {"component_id", "type", "title", "subtitle", "data", "format", "layout", "text", "items", "kind", "evidence", "alt_text", "source"}
@@ -314,7 +314,8 @@ def validate(spec, results: dict[str, dict]) -> tuple[dict, list[str], list[str]
            "description": _text(spec.get("description"), 600, "report", r, "description"),
            "audience": _text(spec.get("audience"), 80, "report", r, "audience"),
            "theme": spec.get("theme") if spec.get("theme") in THEMES else "enterprise_light",
-           "layout": spec.get("layout") if spec.get("layout") in LAYOUTS else "standard"}
+           "layout": spec.get("layout") if spec.get("layout") in LAYOUTS else "standard",
+           "industry": spec["industry"] if isinstance(spec.get("industry"), str) and ID.match(spec["industry"]) else ""}
     period = spec.get("reporting_period") if isinstance(spec.get("reporting_period"), dict) else {}
     out["reporting_period"] = {k: str(period[k])[:10] for k in ("start", "end") if isinstance(period.get(k), str) and _ISO_DATE.match(period[k])}
     srcs = spec.get("source_result_ids") or list(results)

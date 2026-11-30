@@ -12,7 +12,7 @@ from . import config, security
 from . import connectors as connectors_mod
 from .db import Base, SessionLocal, engine
 from .models import Connection, LLMModel, TrainingItem, User
-from .routers import admin, analytics, auth, bi as bi_router, chat, combined, companies, connections, evaluation as eval_router, graph, measures as measures_router, reports, training
+from .routers import admin, analytics, auth, bi as bi_router, chat, combined, companies, connections, evaluation as eval_router, graph, industries as industries_router, measures as measures_router, reports, training
 
 log = logging.getLogger("text2sql")
 STATIC = config.BASE_DIR / "static"
@@ -136,6 +136,23 @@ def bootstrap():
         first = db.scalar(select(Company.id).order_by(Company.id).limit(1))
     if first:
         add_samples(first)
+    set_sample_industries()
+
+
+SAMPLE_INDUSTRIES = {"Sample: FMCG distribution": "distribution", "Sample: Retail sales": "retail"}
+
+
+def set_sample_industries():
+    """Report industries for the bundled samples of installations made before industries existed: once, only where none is set."""
+    from .models import Setting
+    flag = "sample_industries:v1"
+    with SessionLocal() as db:
+        if db.get(Setting, flag):
+            return
+        for c in db.scalars(select(Connection).where(Connection.name.in_(list(SAMPLE_INDUSTRIES)), Connection.industry.is_(None))):
+            c.industry = SAMPLE_INDUSTRIES[c.name]
+        db.add(Setting(key=flag, value={"v": True}))
+        db.commit()
 
 
 def add_samples(company_id: int):
@@ -425,7 +442,7 @@ def add_sample_model(spec_file: str, company_id: int):
             db.commit()
             return
         conn = Connection(name=spec["name"], db_type="files", description=spec["description"], config_enc=security.encrypt_json({}),
-                          company_id=company_id, currency=spec.get("currency"))
+                          company_id=company_id, currency=spec.get("currency"), industry=spec.get("industry"))
         db.add(conn)
         db.flush()
         dest = config.FILES_DIR / str(conn.id)
@@ -457,7 +474,7 @@ def add_retail_sample(db, company_id: int):
     if not sample.is_dir() or db.scalar(select(Connection.id).where(Connection.name == "Sample: Retail sales",
                                                                     Connection.company_id == company_id)):
         return
-    conn = Connection(name="Sample: Retail sales", db_type="files", company_id=company_id,
+    conn = Connection(name="Sample: Retail sales", db_type="files", company_id=company_id, industry="retail",
                       description="Demo data model built from CSV files (customers, products, orders).",
                       config_enc=security.encrypt_json({}))
     db.add(conn)
@@ -549,7 +566,7 @@ async def security_layer(request: Request, call_next):
 
 for r in (auth.router, connections.router, training.router, chat.router, admin.router, analytics.router, reports.router, graph.router,
           combined.router, bi_router.router, eval_router.router, measures_router.router,
-          companies.router):
+          companies.router, industries_router.router):
     app.include_router(r)
 
 

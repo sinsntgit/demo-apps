@@ -60,6 +60,9 @@ export async function connectionsView(root) {
     let currency = c?.currency || '';
     if (currency && !CURRENCIES.includes(currency)) CURRENCIES.push(currency);
     const currencySel = select(CURRENCIES.map(x => [x, x || 'Not set']), currency, v => { currency = v; });
+    let industry = c?.industry || '';
+    const industrySel = select([[industry, industry || 'General business']], industry, v => { industry = v; });
+    api('GET', '/api/bi/options').then(o => { fill(industrySel, ...o.industries.map(i => h('option', { value: i.key === 'general' ? '' : i.key }, i.name))); industrySel.value = industry; }).catch(() => {});
     const active = check('Enabled', c ? c.is_active : true);
     const restricted = check('Restrict to selected users', c?.restricted, null, 'Otherwise every signed-in user can query this data model. Choose users with “Access” after saving.');
     const samples = check('Share sample values of chosen columns with the AI model', c?.allow_samples, null,
@@ -70,13 +73,14 @@ export async function connectionsView(root) {
     modal(c ? `Edit ${c.name}` : 'Connect a data source', h('div', { class: 'stack' },
       h('div', { class: 'grid2' }, field('Name *', name), field('Type', select(Object.entries(types).map(([k, v]) => [k, v.label]), type, v => { type = v; drawFields(); }, { disabled: !!c }))),
       h('div', { class: 'grid2' }, field('Description', desc), field('Currency of amounts', currencySel, 'used by reports: amounts in different currencies are never added up')),
+      h('div', { class: 'grid2' }, field('Industry', industrySel, 'arranges executive reports: their sections and key figures (Admin → Report industries)'), h('div', {})),
       h('h3', { style: 'margin-top:16px' }, 'Connection'), fieldsEl,
       type === 'files' ? h('p', { class: 'small dim' }, 'Leave the folder blank to upload files through the browser (“Files” button). Each CSV file and Excel sheet becomes a table.') : h('p', { class: 'small dim' }, 'Credentials are encrypted at rest. Use a database account that only has SELECT permission.'),
       h('h3', { style: 'margin-top:16px' }, 'Access & privacy'), active, restricted,
       field('Masked columns', masked, 'one name or pattern per line; values are hidden in results'), samples, field('Sample-value columns', sampleCols, 'table.column, one per line; applied at the next schema sync')),
     { wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
       const payload = { name: name.value, description: desc.value, db_type: type, config: cfg, is_active: active.input.checked, restricted: restricted.input.checked,
-        allow_samples: samples.input.checked, sample_columns: lines(sampleCols), masked_columns: lines(masked), currency };
+        allow_samples: samples.input.checked, sample_columns: lines(sampleCols), masked_columns: lines(masked), currency, industry };
       const saved = await (c ? api('PUT', `/api/connections/${c.id}`, payload) : api('POST', '/api/connections', payload));
       close(); toast('Saved');
       if (!c && type !== 'files') { try { const r = await api('POST', `/api/connections/${saved.id}/sync`); toast(`Schema synced: ${r.tables} tables`); } catch (ex) { toast('Saved, but the schema could not be read: ' + ex.message, true); } }

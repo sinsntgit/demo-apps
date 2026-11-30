@@ -2,7 +2,7 @@
 import { h, fill, api, busy, fail, toast, modal, field, check, select, tabs, confirmDialog, fmtTime, state } from './core.js';
 
 export async function adminView(root, arg) {
-  const t = tabs([...(state.me.is_platform_admin ? [['companies', 'Companies', companiesTab]] : []), ['users', 'Users', usersTab], ['groups', 'User groups', groupsTab], ['access', 'Data access', accessTab], ['models', 'AI models', modelsTab], ['senders', 'Email senders', sendersTab], ['settings', 'Settings', settingsTab], ['audit', 'Audit log', auditTab]], arg || 'users');
+  const t = tabs([...(state.me.is_platform_admin ? [['companies', 'Companies', companiesTab]] : []), ['users', 'Users', usersTab], ['groups', 'User groups', groupsTab], ['access', 'Data access', accessTab], ['models', 'AI models', modelsTab], ['senders', 'Email senders', sendersTab], ['industries', 'Report industries', industriesTab], ['settings', 'Settings', settingsTab], ['audit', 'Audit log', auditTab]], arg || 'users');
   fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Admin')), t));
 }
 
@@ -324,7 +324,7 @@ function auditTab(el) {
   const qs = () => new URLSearchParams({ q: f.q, action: f.action, page: f.page }).toString();
   const prev = h('button', { class: 'btn sm', onclick: () => { f.page--; draw(); } }, '‹ Newer'), next = h('button', { class: 'btn sm', onclick: () => { f.page++; draw(); } }, 'Older ›');
   fill(el, h('div', { class: 'stack' }, h('div', { class: 'row wrap' }, search,
-    select([['', 'All events'], ['login', 'Sign-ins'], ['query', 'Queries'], ['training', 'Training'], ['report', 'Reports'], ['connection', 'Data models'], ['filter', 'Data filters'], ['group', 'User groups'], ['sender', 'Email senders'], ['user', 'Users'], ['model', 'AI models'], ['settings', 'Settings'], ['2fa', '2FA'], ['password', 'Passwords']], '', v => { f.action = v; f.page = 1; draw(); }, { class: 'inline' }),
+    select([['', 'All events'], ['login', 'Sign-ins'], ['query', 'Queries'], ['training', 'Training'], ['report', 'Reports'], ['connection', 'Data models'], ['filter', 'Data filters'], ['group', 'User groups'], ['sender', 'Email senders'], ['industry', 'Report industries'], ['user', 'Users'], ['model', 'AI models'], ['settings', 'Settings'], ['2fa', '2FA'], ['password', 'Passwords']], '', v => { f.action = v; f.page = 1; draw(); }, { class: 'inline' }),
     h('span', { class: 'spacer' }), prev, next, h('a', { class: 'btn sm', href: '#', onclick: e => { e.preventDefault(); location.href = '/api/admin/audit.csv?' + qs(); } }, '⬇ CSV')), body));
   async function draw() {
     const r = await api('GET', '/api/admin/audit?' + qs()).catch(fail);
@@ -554,4 +554,71 @@ function sendersTab(el) {
         : h('div', { class: 'empty small' }, 'No emails have been sent yet.')));
   }
   draw().catch(fail);
+}
+
+// Report industries: how executive reports are arranged for a kind of business - their sections, the words that place an
+// answer in each, who sees each in the main part, and the key figures first. Built-in ones can be changed (a company copy) or
+// put back; the company can add its own.
+const GROUP_LABELS = { finance: 'Finance (CFO, finance controller)', leadership: 'Leadership (owner, CEO)', sales: 'Sales leader', operations: 'Operations (operations, supply chain)' };
+function industriesTab(el) {
+  const words = list => (list || []).join(', ');
+  const split = v => v.split(/[,\n]/).map(x => x.trim()).filter(Boolean);
+  function edit(ind, isNew, done) {
+    const key = h('input', { type: 'text', placeholder: 'e.g. pharma', value: isNew ? '' : ind.key, disabled: !isNew });
+    const name = h('input', { type: 'text', value: ind.name || '', placeholder: 'e.g. Pharma distribution' });
+    const kpiTitle = h('input', { type: 'text', value: ind.kpi_title || 'Key figures' });
+    const kpiWords = h('input', { type: 'text', value: words(ind.kpi_words), placeholder: 'net sales, outstanding' });
+    let secs = (ind.sections || []).map(x => ({ ...x }));
+    const box = h('div', { class: 'stack', style: 'gap:8px' });
+    const draw = () => fill(box, secs.map((x, i) => h('div', { class: 'card ind-sec', style: 'padding:10px 12px' },
+      h('div', { class: 'row', style: 'gap:6px' }, h('b', { class: 'small' }, `Section ${i + 1}`), h('span', { class: 'spacer' }),
+        h('button', { class: 'btn sm ghost', type: 'button', title: 'Move up', disabled: i === 0, onclick: () => { secs.splice(i - 1, 0, secs.splice(i, 1)[0]); draw(); } }, '↑'),
+        h('button', { class: 'btn sm ghost', type: 'button', title: 'Move down', disabled: i === secs.length - 1, onclick: () => { secs.splice(i + 1, 0, secs.splice(i, 1)[0]); draw(); } }, '↓'),
+        h('button', { class: 'btn sm ghost', type: 'button', title: 'Remove this section', onclick: () => { secs.splice(i, 1); draw(); } }, '✕')),
+      h('div', { class: 'grid2' }, field('Title', h('input', { type: 'text', value: x.title || '', oninput: e => { x.title = e.target.value; } })),
+        field('Description', h('input', { type: 'text', value: x.description || '', oninput: e => { x.description = e.target.value; } }), 'optional, shown under the title')),
+      field('Words that place an answer here', h('textarea', { rows: 2, oninput: e => { x.words = split(e.target.value); } }, words(x.words)),
+        'comma-separated; matched in the question and the column names - what is measured counts more than what it is broken down by'),
+      h('div', { class: 'row wrap', style: 'gap:4px 14px' }, h('span', { class: 'small' }, 'In the main part for:'),
+        Object.entries(GROUP_LABELS).map(([g, label]) => check(label, (x.for || []).includes(g), v => { x.for = v ? [...new Set([...(x.for || []), g])] : (x.for || []).filter(y => y !== g); }))),
+      h('div', { class: 'row wrap', style: 'gap:4px 14px' },
+        check('Lists may be totalled here (balances such as outstanding amounts, open claims, stock)', !!x.list_totals, v => { x.list_totals = v; }),
+        h('label', { class: 'check' }, h('input', { type: 'radio', name: 'ind-fallback', checked: !!x.fallback, onchange: () => { secs.forEach(y => { y.fallback = y === x; }); } }),
+          ' Answers that match no section go here')))),
+      h('button', { class: 'btn sm', type: 'button', disabled: secs.length >= 8, onclick: () => { secs.push({ title: '', words: [], for: Object.keys(GROUP_LABELS), list_totals: false, fallback: !secs.length }); draw(); } }, '＋ Add section'));
+    draw();
+    modal(isNew ? 'Add a report industry' : `Edit ${ind.name}`, h('div', { class: 'stack' },
+      !isNew && ind.builtin ? h('div', { class: 'banner info small' }, 'A built-in industry. Your changes are kept for your company only; “Back to built-in” undoes them.') : null,
+      h('div', { class: 'grid2' }, field('Name', name), field('Key', key, isNew ? 'lower-case letters, digits and _' : 'cannot be changed')),
+      h('div', { class: 'grid2' }, field('Key figures title', kpiTitle), field('Key figures shown first', kpiWords, 'words in the figure names, comma-separated')),
+      h('h3', { style: 'margin:6px 0 0' }, 'Sections, in report order'), box,
+      h('p', { class: 'small dim', style: 'margin:0' }, 'The executive summary, key figures, management attention and the appendix are always added. An answer goes to the section whose words it matches most; one section takes the rest. A section not marked for the reader\'s audience goes to the appendix - nothing is dropped. At most 8 sections.')), {
+      wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
+        const k = isNew ? key.value.trim() : ind.key;
+        if (!k) return toast('Give the industry a key, e.g. pharma.', true);
+        await api('PUT', `/api/industries/${encodeURIComponent(k)}`, { name: name.value, kpi_title: kpiTitle.value, kpi_words: split(kpiWords.value), sections: secs });
+        close(); toast('Industry saved'); done();
+      }) }, 'Save')] });
+  }
+  const draw = async () => {
+    const data = await api('GET', '/api/industries').catch(e => { fail(e); return null; });
+    if (!data) return;
+    fill(el, h('div', { class: 'stack' },
+      h('div', { class: 'row wrap' }, h('p', { class: 'small dim', style: 'margin:0;flex:1;min-width:260px' },
+        'How executive reports are arranged for each kind of business: their sections, which answers go where, and which key figures come first. ',
+        'Each data model has an industry (Data models → Edit); the report assistant uses it unless another is chosen.'),
+        h('button', { class: 'btn primary', onclick: () => edit({ name: '', kpi_title: 'Key figures', kpi_words: [], sections: [{ title: 'Overview', words: [], for: Object.keys(GROUP_LABELS), fallback: true }] }, true, draw) }, '＋ Add industry')),
+      h('div', { class: 'tbl-wrap', style: 'max-height:none' }, h('table', { class: 'tbl ind-list' },
+        h('thead', {}, h('tr', {}, ['Industry', 'Sections', 'Used by', ''].map(t => h('th', {}, t)))),
+        h('tbody', {}, data.industries.map(ind => h('tr', {},
+          h('td', {}, h('b', {}, ind.name), h('div', { class: 'small dim' }, ind.key + ' · ', ind.builtin ? (ind.changed ? h('span', { class: 'badge warn' }, 'built-in, changed') : h('span', { class: 'badge' }, 'built-in')) : h('span', { class: 'badge good' }, 'your own'))),
+          h('td', { class: 'small', style: 'max-width:460px' }, [ind.kpi_title, ...ind.sections.map(x => x.title)].join(' · ')),
+          h('td', { class: 'small' }, ind.used_by.length ? ind.used_by.join(', ') : h('span', { class: 'dim' }, '—')),
+          h('td', { class: 'right nowrap' }, h('button', { class: 'btn sm', onclick: () => edit(ind, false, draw) }, 'Edit'), ' ',
+            ind.changed ? h('button', { class: 'btn sm' + (ind.builtin ? '' : ' danger'), onclick: async () => {
+              if (!await confirmDialog(ind.builtin ? `Put “${ind.name}” back to the built-in version?` : `Delete “${ind.name}”?`,
+                ind.builtin ? 'Your changes to it are removed.' : 'Data models that use it switch to General business.', ind.builtin ? 'Back to built-in' : 'Delete')) return;
+              await api('DELETE', `/api/industries/${ind.key}`).catch(fail); draw(); } }, ind.builtin ? 'Back to built-in' : 'Delete') : null))))))));
+  };
+  draw();
 }

@@ -68,6 +68,7 @@ class Connection(Base):
     sample_columns: Mapped[list] = mapped_column(JSON, default=list)   # ["table.column"]
     masked_columns: Mapped[list] = mapped_column(JSON, default=list)   # name patterns
     currency: Mapped[Optional[str]] = mapped_column(String(3), nullable=True, default="")  # ISO code of its amounts (reports); ''/NULL = not set
+    industry: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)   # report industry key (app/industries.py); NULL = general
     schema_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     schema_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -533,3 +534,15 @@ class BusinessMeasureVersion(Base):
     note: Mapped[str] = mapped_column(String(300), default="")
     by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ReportIndustry(Base):
+    """A company's own report industry, or its changed copy of a built-in one (same key) - app/industries.py."""
+    __tablename__ = "report_industries"
+    __table_args__ = (UniqueConstraint("company_id", "key", name="uq_report_industries_company_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(Integer, index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    definition: Mapped[dict] = mapped_column(JSON)
+    updated_by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)

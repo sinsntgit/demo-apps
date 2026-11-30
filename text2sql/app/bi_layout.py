@@ -8,43 +8,23 @@ are gathered under Management attention as interpretations, and every answer's f
 is worked out here, from the answers' metadata - not by the AI - so it is the same whatever the AI writes. Figures are still
 computed by bi.resolve, and the summary by bi_ai.computed_narrative.
 
-Audiences choose which groups are in the main part; groups left out go to the appendix, nothing is dropped."""
+The sections come from the report industry (app/industries.py: FMCG/distribution, manufacturing, insurance, logistics, SaaS,
+healthcare, retail, general, or a company's own); audiences choose which of them are in the main part and the others go to the
+appendix - nothing is dropped."""
 import re
 
-GROUPS = ("kpis", "trend_mix", "profitability", "receivables", "attention")
-AUDIENCES = {
-    "CFO": ("kpis", "trend_mix", "profitability", "receivables", "attention"),
-    "Finance controller": ("kpis", "trend_mix", "profitability", "receivables", "attention"),
-    "Business owner": ("kpis", "trend_mix", "profitability", "attention"),
-    "CEO": ("kpis", "trend_mix", "profitability", "attention"),
-    "Sales leader": ("kpis", "trend_mix", "profitability", "attention"),
-    "Operations leader": ("kpis", "trend_mix", "receivables", "attention"),
-}
-TITLES = {
-    "kpis": ("Sales KPI overview", "The latest period with the change on the one before. A caution marks a period that may not be complete yet."),
-    "trend_mix": ("Sales trend and mix", ""),
-    "profitability": ("Customer and product profitability", "Rankings are short lists; the full lists are in the appendix."),
-    "receivables": ("Receivables and collections", ""),
-    "attention": ("Management attention", "Observations written by the AI are interpretations, and possible drivers are hypotheses until "
-                                          "someone checks them. The report sets no owners or due dates."),
-}
-_RECEIVABLES = re.compile(r"outstanding|overdue|ageing|aging|receivable|collect|bounced|credit.?limit|days.?overdue|\bdue\b", re.I)
-_PROFIT = re.compile(r"profit|margin|cogs|cost", re.I)
+ATTENTION = ("Management attention", "Observations written by the AI are interpretations, and possible drivers are hypotheses until "
+                                     "someone checks them. The report sets no owners or due dates.")
+KPI_DESC = "The latest period with the change on the one before. A caution marks a period that may not be complete yet."
 MAX_KPIS = 4
 TOP_ROWS = 10
 APPENDIX_ROWS = 50
 
 
-def topic(contract: dict) -> str:
-    """trend_mix / profitability / receivables, from the question and the column names."""
-    text = contract.get("question", "") + " " + " ".join(c["name"] for c in contract["columns"])
-    if _RECEIVABLES.search(text):
-        return "receivables"
-    if any(c["semantic_type"] == "time" for c in contract["columns"]):
-        return "trend_mix"
-    if _PROFIT.search(text):
-        return "profitability"
-    return "trend_mix"
+def topic(contract: dict, industry: dict | None = None) -> str:
+    """The key of the industry section an answer belongs in (app/industries.py)."""
+    from . import industries
+    return industries.section_of(industry or industries.BUILT_IN[industries.DEFAULT], contract)["key"]
 
 
 def _main_measure(contract: dict) -> dict | None:
@@ -69,7 +49,7 @@ def _layout(span: int, order: int) -> dict:
     return {"column_span": span, "order": order}
 
 
-def _parts(n: int, rid: str, k: dict) -> tuple[list[dict], list[dict]]:
+def _parts(n: int, rid: str, k: dict, list_totals: bool = False) -> tuple[list[dict], list[dict]]:
     """(key figure components, the one visual) for answer number n."""
     q = (k.get("question") or "").rstrip("?")
     main = _main_measure(k)
@@ -104,7 +84,7 @@ def _parts(n: int, rid: str, k: dict) -> tuple[list[dict], list[dict]]:
         return kpis, visual
     # a ranking or a list: a short table, and a total only when the rows are everything
     amounts = [c for c in k["columns"] if c["semantic_type"] == "currency" and c.get("additive")]
-    if complete and amounts and topic(k) == "receivables":
+    if complete and amounts and list_totals:            # a balance listed in full (outstanding, open claims, stock) adds up
         kpis.append({"component_id": f"x_kpi_{n}_0", "type": "kpi", "title": f"Total {main['name'].replace('_', ' ')}",
                      "data": {"result_id": rid, "value_column": main["name"], "aggregation": "sum"}, "layout": _layout(3, 0)})
     visual.append({"component_id": f"x_table_{n}", "type": "table", "title": q,
@@ -113,24 +93,32 @@ def _parts(n: int, rid: str, k: dict) -> tuple[list[dict], list[dict]]:
     return kpis, visual
 
 
-def executive(spec: dict, contracts: dict, audience: str = "") -> dict:
-    """The grouped report built from a checked specification (its title, period, AI observations) and the answers' contracts.
-    Returns a specification for bi.validate; the server adds the executive summary (bi_ai.computed_narrative)."""
-    main_groups = AUDIENCES.get(audience, AUDIENCES["CFO"])
-    groups = {g: [] for g in GROUPS}
+def executive(spec: dict, contracts: dict, audience: str = "", industry: dict | None = None) -> dict:
+    """The grouped report built from a checked specification (its title, period, AI observations) and the answers' contracts,
+    arranged by the industry's sections. Returns a specification for bi.validate; the server adds the executive summary."""
+    from . import industries
+    ind = industry or industries.BUILT_IN[industries.DEFAULT]
+    sections_def = ind["sections"]
+    groups = {s["key"]: [] for s in sections_def}
     kpis = []
     for n, (rid, k) in enumerate(contracts.items(), 1):
         if rid not in (spec.get("source_result_ids") or contracts):
             continue
-        k_parts, visual = _parts(n, rid, k)
+        sec = industries.section_of(ind, k)
+        k_parts, visual = _parts(n, rid, k, sec.get("list_totals", False))
         kpis += k_parts
-        groups[topic(k)] += visual
-    seen_cols = set()
-    for c in kpis:                                      # one card per figure; the most useful first
+        groups[sec["key"]] += visual
+    first_words = [w for w in ind.get("kpi_words") or []]
+
+    def kpi_rank(c):                                    # the industry's headline figures first, then in answer order
+        name = c["data"]["value_column"].lower().replace("_", " ")
+        return next((i for i, w in enumerate(first_words) if w in name), len(first_words))
+    chosen, seen_cols = [], set()
+    for c in sorted(kpis, key=kpi_rank):
         key = c["data"]["value_column"]
-        if key not in seen_cols and len(groups["kpis"]) < MAX_KPIS:
+        if key not in seen_cols and len(chosen) < MAX_KPIS:
             seen_cols.add(key)
-            groups["kpis"].append(c)
+            chosen.append(c)
     result_of = {c["component_id"]: (c.get("data") or {}).get("result_id") for s in spec.get("sections", []) for c in s["components"]}
 
     def repoint(ev):                                    # evidence on a replaced component now points at its answer
@@ -140,32 +128,35 @@ def executive(spec: dict, contracts: dict, audience: str = "") -> dict:
             if e not in out:
                 out.append(e)
         return out
-    words = []
+    words, said = [], set()
     for s in spec.get("sections", []):                  # what the AI and people wrote: observations for management
         for c in s["components"]:
             if c["type"] in ("text_insight", "recommendations", "executive_summary") and not c["component_id"].startswith("computed_"):
                 c = {**c, "evidence": repoint(c.get("evidence"))} if "evidence" in c else dict(c)
                 if c.get("items"):
                     c["items"] = [{**it, "evidence": repoint(it.get("evidence"))} for it in c["items"]]
-                words.append(c)
-    said, unique = set(), []
-    for c in words:                                     # the same remark about several answers is made once
-        key = (c.get("text") or "") + "|".join(it["text"] for it in c.get("items") or [])
-        if key in said:
-            continue
-        said.add(key)
-        unique.append(c)
-    groups["attention"] = [{**c, "layout": _layout(12, i)} for i, c in enumerate(unique)]
+                key = (c.get("text") or "") + "|".join(it["text"] for it in c.get("items") or [])
+                if key not in said:                     # the same remark about several answers is made once
+                    said.add(key)
+                    words.append(c)
+    ordered = lambda comps: [{**c, "layout": {**c["layout"], "order": i}} for i, c in enumerate(comps)]   # noqa: E731
     sections, appendix = [], []
-    for g in GROUPS:
-        if not groups[g]:
+    if chosen:
+        sections.append({"section_id": "x_kpis", "title": ind.get("kpi_title") or "Key figures", "description": KPI_DESC,
+                         "components": ordered(chosen), "role": "main"})
+    for d in sections_def:
+        comps = groups[d["key"]]
+        if not comps:
             continue
-        title, desc = TITLES[g]
-        comps = [{**c, "layout": {**c["layout"], "order": i}} for i, c in enumerate(groups[g])]
-        if g in main_groups:
-            sections.append({"section_id": f"x_{g}", "title": title, "description": desc, "components": comps, "role": "main"})
-        elif g != "kpis":
-            appendix.append({"section_id": f"x_more_{g}", "title": f"Appendix: {title.lower()}", "description": "", "components": comps, "role": "appendix"})
+        desc = d.get("description") or ""
+        if industries.main_for(d, audience):
+            sections.append({"section_id": f"x_{d['key']}", "title": d["title"], "description": desc, "components": ordered(comps), "role": "main"})
+        else:
+            appendix.append({"section_id": f"x_more_{d['key']}", "title": f"Appendix: {d['title'][:1].lower() + d['title'][1:]}", "description": desc,
+                             "components": ordered(comps), "role": "appendix"})
+    if words:
+        sections.append({"section_id": "x_attention", "title": ATTENTION[0], "description": ATTENTION[1],
+                         "components": [{**c, "layout": _layout(12, i)} for i, c in enumerate(words)], "role": "main"})
     tables = []
     for n, (rid, k) in enumerate(contracts.items(), 1):
         tables.append({"component_id": f"x_detail_{n}", "type": "table", "title": (k.get("question") or rid).rstrip("?"),
@@ -177,7 +168,7 @@ def executive(spec: dict, contracts: dict, audience: str = "") -> dict:
     return {"schema_version": spec.get("schema_version", "1.0"), "title": spec.get("title"), "description": spec.get("description", ""),
             "audience": spec.get("audience") or audience, "reporting_period": spec.get("reporting_period") or {},
             "source_result_ids": spec.get("source_result_ids") or list(contracts), "theme": spec.get("theme"), "layout": "executive",
-            "sections": sections + appendix}
+            "industry": ind.get("key") or "", "sections": sections + appendix}
 
 
 def concentration(contract: dict, rows: list[list]) -> str | None:
@@ -188,11 +179,11 @@ def concentration(contract: dict, rows: list[list]) -> str | None:
     amt = next((i for i, c in enumerate(contract["columns"]) if c["semantic_type"] == "currency" and c.get("additive")), None)
     if main and main["semantic_type"] == "currency" and main.get("additive"):
         amt = contract["columns"].index(main)
-    if cat is None or amt is None or len(rows) < 6:
+    if cat is None or amt is None or len(rows) < 10:               # concentration among a handful of categories says little
         return None
     vals = sorted((r[amt] for r in rows if isinstance(r[amt], (int, float)) and r[amt] > 0), reverse=True)
     total = sum(vals)
-    if len(vals) < 6 or total <= 0:
+    if len(vals) < 10 or total <= 0:
         return None
     share = 100 * sum(vals[:5]) / total
     who = contract["columns"][cat]["name"].replace("_", " ")

@@ -281,9 +281,11 @@ def computed_narrative(spec: dict, contracts: dict, data: dict, values: dict) ->
         summarize.INDIAN_UNITS.reset(token)
     if executive:                                                  # 3-5 findings: one per answer, then concentration
         from . import bi_layout
-        order = {"profitability": 0, "receivables": 1, "trend_mix": 2}
+        shown = [rid for s in spec.get("sections", []) if s.get("role") != "appendix" for c in s["components"]
+                 if c["type"] != "kpi" and (rid := (c.get("data") or {}).get("result_id"))]
+        order = {rid: shown.index(rid) for rid in dict.fromkeys(shown)}       # in the order the report shows the answers
         conc = [{"text": t, "kind": "fact", "evidence": uses[rid], "source": "computed"}
-                for rid in sorted(uses, key=lambda r: order.get(bi_layout.topic(contracts[r]), 3))
+                for rid in sorted(uses, key=lambda r: order.get(r, len(order)))
                 if (t := bi_layout.concentration(contracts[rid], data[rid]["rows"]) if rid in data else None)]
         facts = facts[:max(3, 5 - len(conc[:1]))] + conc[:1]
         facts = facts[:5]

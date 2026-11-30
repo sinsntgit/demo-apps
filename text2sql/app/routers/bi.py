@@ -28,6 +28,7 @@ class GenerateIn(BaseModel):
     period_end: str = ""
     model_id: int | None = None
     layout: str = ""                 # "executive": the grouped review (app/bi_layout.py); "" / "standard": one part per answer
+    industry: str = ""               # report industry key (app/industries.py); "" = the data model's, else general
 
 
 class PreviewIn(BaseModel):
@@ -107,8 +108,21 @@ def schema(_: User = Depends(current_user)):
 @router.get("/options")
 def options(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """What the AI based Business Intelligence Assistant offers, and what its AI may see in this company."""
+    from .. import industries
+    lib = industries.for_company(db, user.company_id)
     return {"audiences": list(bi_ai.AUDIENCES), "templates": [{"key": k, "label": v.split(":")[0]} for k, v in bi_ai.TEMPLATES.items()],
+            "industries": [{"key": k, "name": v["name"]} for k, v in sorted(lib.items(), key=lambda kv: (kv[0] != "general", kv[1]["name"].lower()))],
             "ai_sees_totals": bool(get_settings(db, user.company_id)["bi_ai_sees_totals"])}
+
+
+def _industry_of(db: Session, user: User, contracts: dict) -> str:
+    """The report industry of the answers' data models when they agree on one (combined models: their own setting)."""
+    keys = set()
+    for k in contracts.values():
+        conn = db.get(Connection, k["data_source"]["source_id"])
+        if conn and conn.company_id == user.company_id:
+            keys.add(conn.industry or "")
+    return keys.pop() if len(keys) == 1 else ""
 
 
 @router.post("/generate")
@@ -140,8 +154,9 @@ def generate(body: GenerateIn, request: Request, user: User = Depends(current_us
         spec["reporting_period"] = period
     errors, warnings = list(out["errors"]), list(out["warnings"])
     if spec and (body.layout == "executive" or body.template == "cfo_review"):     # grouped by topic, detail in an appendix
-        from .. import bi_layout
-        spec, errors3, warnings3 = bi.validate(bi_layout.executive(spec, contracts, opts["audience"]), contracts)
+        from .. import bi_layout, industries
+        ind = industries.get(db, user.company_id, body.industry or _industry_of(db, user, contracts))
+        spec, errors3, warnings3 = bi.validate(bi_layout.executive(spec, contracts, opts["audience"], ind), contracts)
         errors += [e for e in errors3 if e not in errors]
         warnings += [w for w in warnings3 if w not in warnings]
     if spec:          # the server's own key figures and flags, then the whole report is checked once more

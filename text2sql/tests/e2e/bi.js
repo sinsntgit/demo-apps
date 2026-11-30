@@ -319,6 +319,46 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     if (!(await dl.suggestedFilename()).endsWith('.pptx')) throw new Error('download');
   });
 
+  await step('report industries: the library, an edit, the data model setting and a report arranged by industry', async () => {
+    await call('PUT', '/api/admin/settings', { rate_limit_per_min: 120 });      // this suite generates many reports within a minute
+    await page.goto(B + '#/admin/industries'); await page.reload(); await page.waitForSelector('table.ind-list tbody tr');
+    const rows = await page.locator('table.ind-list tbody tr').count();
+    if (rows !== 8) throw new Error('industries ' + rows);
+    const list = await page.locator('table.ind-list').innerText();
+    for (const w of ['General business', 'FMCG / distribution', 'Manufacturing', 'Insurance', 'Logistics', 'Software / SaaS', 'Healthcare', 'Retail', 'Sample: FMCG distribution'])
+      if (!list.includes(w)) throw new Error('list lacks ' + w);
+    await page.setViewportSize({ width: 1320, height: 1000 });
+    await page.screenshot({ path: `${OUT}/industries-list.png`, clip: { x: 0, y: 0, width: 1320, height: 860 } });
+    await page.locator('table.ind-list tr', { hasText: 'Manufacturing' }).locator('button:text-is("Edit")').click();
+    await page.waitForSelector('.modal .ind-sec');
+    if ((await page.locator('.modal .ind-sec').count()) !== 6) throw new Error('manufacturing sections');
+    await page.locator('.modal .ind-sec').first().locator('label.field').first().locator('input').fill('Production, output and OEE');
+    await page.setViewportSize({ width: 1320, height: 1600 }); await page.waitForTimeout(300);
+    await page.locator('.modal').screenshot({ path: `${OUT}/industries-edit.png` });
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await page.click('.modal footer .primary'); await page.waitForSelector('.toast:has-text("Industry saved")');
+    await page.waitForFunction(() => [...document.querySelectorAll('table.ind-list tr')].some(r => r.textContent.includes('Production, output and OEE')));
+    const row = page.locator('table.ind-list tr', { hasText: 'Manufacturing' });
+    if (!(await row.innerText()).includes('built-in, changed') || !(await row.innerText()).includes('Production, output and OEE')) throw new Error('not changed');
+    await row.locator('button:has-text("Back to built-in")').click(); await page.click('.modal footer button:has-text("Back to built-in")');
+    await page.waitForFunction(() => ![...document.querySelectorAll('table.ind-list tr')].some(r => r.textContent.includes('Production, output and OEE')));
+    await page.goto(B + '#/data'); await page.reload();
+    await page.locator('.card', { has: page.locator('h2:text-is("Sample: FMCG distribution")') }).locator('button:text-is("Edit")').click();
+    const ind = page.locator('.modal select:has(option[value="healthcare"])');
+    await page.waitForFunction(() => [...document.querySelectorAll('.modal select option')].some(o => o.textContent === 'Healthcare'));
+    if (await ind.inputValue() !== 'distribution') throw new Error('industry ' + await ind.inputValue());
+    await page.click('.modal button[aria-label="Close"]');
+    const qs = ['What is monthly net sales?', 'What is sales by product category?', 'Which customers generate the highest gross profit?'];
+    await page.goto(B + '#/history'); await page.reload(); await page.waitForSelector('table.tbl');
+    for (const q of qs) await page.locator('tr', { has: page.locator(`td.clip:text-is("${q}")`) }).first().locator('input[type=checkbox]').check();
+    await page.click('button:has-text("Generate report")'); await page.waitForSelector('.modal .bi-pick-row');
+    await page.locator('.modal select:has(option[value="retail"])').selectOption('retail');
+    await page.click('.modal footer .primary'); await page.waitForSelector('.modal .bi-report.executive', { timeout: 30000 });
+    const heads = await page.locator('.modal .bi-report > section.bi-section > h2').allTextContents();
+    if (!heads.includes('Retail KPIs') || !heads.includes('Sales, footfall and baskets') || !heads.includes('Margins and markdowns')) throw new Error('heads ' + heads.join('|'));
+    await page.click('.modal footer button:has-text("Discard")');
+  });
+
   await step('admin settings: the totals switch, off by default', async () => {
     await page.goto(B + '#/admin/settings'); await page.reload();
     const card = page.locator('.card', { has: page.locator('h2:text-is("AI based Business Intelligence Assistant")') });
