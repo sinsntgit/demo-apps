@@ -107,6 +107,11 @@ def test_sap_sample_data_model_and_training(admin):
         for e in spec["examples"]:
             res = engine.run_sql(db, conn, e["sql"], cfg, admin_user)
             assert res["row_count"] > 0, e["question"]
+            if "trial balance" in e["question"].lower():                         # a trial balance nets to zero
+                cols = [c["name"] for c in res["columns"]]
+                for col in ("opening_balance", "closing_balance"):
+                    assert abs(sum(r[cols.index(col)] for r in res["rows"])) < 0.05, col
+                assert abs(sum(r[cols.index("debit")] - r[cols.index("credit")] for r in res["rows"])) < 0.05
             if "reconcile" in e["question"]:
                 diff = [c["name"] for c in res["columns"]].index("difference")
                 assert all(abs(r[diff]) < 0.01 for r in res["rows"])
@@ -118,3 +123,24 @@ def test_sap_sample_data_model_and_training(admin):
     from app.main import add_sample_model
     add_sample_model("sap_training.json", 1)
     assert sum(c["name"] == spec["name"] for c in client.get("/api/connections").json()) == 1
+
+
+def test_new_sample_training_reaches_installations_that_have_the_sample(admin):
+    """Training added after release (`added_in`, e.g. the trial balance) is added once to an existing SAP sample, without duplicates."""
+    client, _, _ = admin
+    from sqlalchemy import delete, select
+    from app.db import SessionLocal
+    from app.main import _sample_flag, add_sample_additions
+    from app.models import Connection, Setting, TrainingItem
+    q = "Show the trial balance for company code 1000 for fiscal year 2025"
+    with SessionLocal() as db:
+        conn = db.scalar(select(Connection).where(Connection.name == "Sample: SAP Sales & Finance", Connection.company_id == 1))
+        db.execute(delete(TrainingItem).where(TrainingItem.connection_id == conn.id,
+                                              (TrainingItem.question == q) | (TrainingItem.title == "Trial balance")))
+        db.execute(delete(Setting).where(Setting.key.like(_sample_flag("sap_training.json:additions", 1) + "%")))
+        db.commit()
+    add_sample_additions("sap_training.json", 1)                                   # an installation from before the trial balance
+    add_sample_additions("sap_training.json", 1)                                   # a restart adds nothing again
+    with SessionLocal() as db:
+        items = db.scalars(select(TrainingItem).where(TrainingItem.connection_id == conn.id)).all()
+        assert sum(t.question == q for t in items) == 1 and sum(t.title == "Trial balance" for t in items) == 1

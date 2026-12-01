@@ -68,6 +68,11 @@
   {
    "title": "Customers, regions and segments",
    "content": "Customer country = KNA1.LAND1. Industry = KNA1.BRSCH (texts T016T: CHEM Chemicals, OILG Oil & gas, WATR Water utilities, FOOD Food & beverage, MINE Mining, BLDG Building services). Customer group = KNVV.KDGRP (01 Key account, 02 Standard, 03 Small customer). Sales district = KNVV.BZIRK. Export sale = customer country different from the company code country (posted to revenue account 0000410000). Each customer belongs to exactly one sales organisation (KNVV.VKORG); on billing documents the payer is VBRK.KUNRG."
+  },
+  {
+   "title": "Trial balance",
+   "added_in": 2,
+   "content": "A trial balance lists every G/L account of one company code with its opening balance, the debits and credits posted in the period and the closing balance, all in the company code currency (T001.WAERS; never add company codes with different currencies). Read it from FI line items: bseg (HKONT = G/L account, SHKZG 'S' = debit, 'H' = credit, DMBTR = amount in company code currency) joined to ska1 for the account type (XBILK = 'X' balance sheet account, blank = profit and loss account) and skat (SPRAS = 'E') for the name. The fiscal year is the calendar year (fiscal year variant K4, periods 1-12 in bkpf.MONAT, no special periods in this data). Opening balance: balance sheet accounts carry forward the net of all earlier years (debit minus credit); profit and loss accounts start at zero, and the net result of earlier years is shown on one carry-forward line 'Retained earnings (result of earlier years)', because this data has no year-end carry-forward postings. Closing balance = opening + debits - credits. Debit balances are positive, credit balances negative. A correct trial balance nets to zero: the opening balances, debits minus credits, and the closing balances each add up to 0. Order: balance sheet accounts first, then profit and loss accounts, by account number."
   }
  ],
  "examples": [
@@ -152,6 +157,11 @@
     "target": "net_sales_eur",
     "horizon": 6
    }
+  },
+  {
+   "question": "Show the trial balance for company code 1000 for fiscal year 2025",
+   "added_in": 2,
+   "sql": "WITH lines AS (\n  SELECT b.HKONT, b.GJAHR, a.XBILK,\n         CASE WHEN b.SHKZG = 'S' THEN b.DMBTR ELSE 0 END AS debit,\n         CASE WHEN b.SHKZG = 'H' THEN b.DMBTR ELSE 0 END AS credit\n  FROM bseg b\n  JOIN ska1 a ON a.SAKNR = b.HKONT\n  WHERE b.BUKRS = 1000 AND b.GJAHR <= 2025\n),\naccounts AS (\n  SELECT l.HKONT AS gl_account, COALESCE(s.TXT50, l.HKONT) AS account_name,\n         CASE WHEN COALESCE(l.XBILK, '') = 'X' THEN 'Balance sheet' ELSE 'Profit and loss' END AS account_type,\n         SUM(CASE WHEN l.GJAHR < 2025 AND COALESCE(l.XBILK, '') = 'X' THEN l.debit - l.credit ELSE 0 END) AS opening,\n         SUM(CASE WHEN l.GJAHR = 2025 THEN l.debit ELSE 0 END) AS dr,\n         SUM(CASE WHEN l.GJAHR = 2025 THEN l.credit ELSE 0 END) AS cr\n  FROM lines l\n  LEFT JOIN skat s ON s.SAKNR = l.HKONT AND s.SPRAS = 'E'\n  GROUP BY 1, 2, 3\n  UNION ALL\n  SELECT 'Carry-forward', 'Retained earnings (result of earlier years)', 'Balance sheet',\n         SUM(l.debit - l.credit), 0, 0\n  FROM lines l\n  WHERE l.GJAHR < 2025 AND COALESCE(l.XBILK, '') = ''\n)\nSELECT gl_account, account_name, account_type, t.WAERS AS currency,\n       ROUND(opening, 2) AS opening_balance, ROUND(dr, 2) AS debit, ROUND(cr, 2) AS credit,\n       ROUND(opening + dr - cr, 2) AS closing_balance\nFROM accounts\nCROSS JOIN (SELECT WAERS FROM t001 WHERE BUKRS = 1000) t\nWHERE ROUND(opening, 2) <> 0 OR ROUND(dr, 2) <> 0 OR ROUND(cr, 2) <> 0\nORDER BY account_type, gl_account"
   }
  ]
 }

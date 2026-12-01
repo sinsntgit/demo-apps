@@ -628,7 +628,7 @@
 <table>
 <tr><th>Source</th><th>Used</th></tr>
 <tr><td><b>Foreign keys</b> in the database, read by schema sync</td><td>Straight away (confirmed automatically)</td></tr>
-<tr><td><b>Verified SQL</b>: every <code>JOIN … ON</code> in your approved question → SQL examples</td><td>Straight away - a steward already approved that SQL. The SAP sample's 19 examples give 17 joins this way.</td></tr>
+<tr><td><b>Verified SQL</b>: every <code>JOIN … ON</code> in your approved question → SQL examples</td><td>Straight away - a steward already approved that SQL. The SAP sample's verified examples give most of its joins this way.</td></tr>
 <tr><td><b>Matching names</b>: the same key-like column (a name ending in ID, No, Code, Key…, an SAP field such as KUNNR, or a column named after its table such as Plant in <i>plants</i>) in two tables, where one of them holds it as its key</td><td>Only after a steward <b>confirms</b> it. Until then it is a suggestion and is never given to the AI.</td></tr>
 <tr><td><b>Added by a steward</b> with <b>＋ Add join</b></td><td>Straight away</td></tr>
 </table>
@@ -720,10 +720,10 @@
 <p>It keeps the things that make SAP data hard to query, so the training visibly matters: leading-zero numbers (<code>0000100001</code>), text tables with one row per language, amounts that are always positive with a separate debit/credit indicator, cancelled invoices and credit memos, three currencies, and document flow through reference fields. Its training is ready under <b>Training</b>:</p>
 <ul>
 <li><b>Extra DDL</b> — an SAP field dictionary for SD and for FI that explains every table and field (sent to the AI model with every question).</li>
-<li><b>Documentation</b> — 14 business rules: net sales, gross margin, order backlog, quotation conversion, document flow, on-time delivery, debit/credit signs, chart of accounts and P&amp;L, receivables ageing, DSO, cost centres, currencies.</li>
-<li><b>Question → SQL</b> — 19 verified example queries, including one forecast.</li>
+<li><b>Documentation</b> — 15 business rules: net sales, gross margin, order backlog, quotation conversion, document flow, on-time delivery, debit/credit signs, chart of accounts and P&amp;L, receivables ageing, DSO, cost centres, currencies, and the trial balance.</li>
+<li><b>Question → SQL</b> — 20 verified example queries, including one forecast and a <b>trial balance</b> (“Show the trial balance for company code 1000 for fiscal year 2025”: every G/L account with its opening balance, debits, credits and closing balance in the company code currency; opening balances, movements and closing balances each add up to zero). Installations that already have the sample receive the trial balance once, after the update.</li>
 </ul>
-<figure><img src="/static/help/img/sap-training.png" alt="The Training page for Sample: SAP Sales &amp; Finance with 19 verified example queries, 14 documentation notes and 2 field dictionaries"><figcaption>The SAP sample's training: verified examples, business rules and a field dictionary.</figcaption></figure>
+<figure><img src="/static/help/img/sap-training.png" alt="The Training page for Sample: SAP Sales &amp; Finance with 20 verified example queries, 15 documentation notes and 2 field dictionaries"><figcaption>The SAP sample's training: verified examples, business rules and a field dictionary.</figcaption></figure>
 <p>Questions that demonstrate it well (pick the SAP data model and your Claude model first):</p>
 <ul>
 <li>Net sales by month for each company code · Top 10 customers in Germany last year · Gross margin by product line in 2025</li>

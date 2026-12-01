@@ -137,55 +137,6 @@ def bootstrap():
     if first:
         add_samples(first)
     set_sample_industries()
-    repair_sample_files()
-
-
-def repair_sample_files():
-    """Owner-reported: the SAP sample's CSV files were empty on an existing installation. For every installed bundled sample
-    (an Excel/CSV data model with a sample's name and the app-managed folder), copy back each file that is missing from an
-    otherwise empty folder or is 0 bytes, from the app's own copy - never over a file that has content, never into a server
-    folder - and reload its schema. An empty file in the app's own copy (an incomplete download) is logged, not copied."""
-    import json
-    from .db import now
-    samples = {"Sample: Retail sales": config.BASE_DIR / "sample_data" / "retail"}
-    for spec_path in (config.BASE_DIR / "sample_data").glob("*_training.json"):
-        try:
-            spec = json.loads(spec_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if spec.get("name") and spec.get("folder"):
-            samples[spec["name"]] = config.BASE_DIR / "sample_data" / spec["folder"]
-    with SessionLocal() as db:
-        for conn in db.scalars(select(Connection).where(Connection.db_type == "files", Connection.name.in_(list(samples)))):
-            bundled = samples[conn.name]
-            try:
-                cfg = security.decrypt_json(conn.config_enc) if conn.config_enc else {}
-            except Exception:
-                continue
-            if cfg.get("folder") or not bundled.is_dir():
-                continue                                    # a server folder an admin chose is never touched
-            dest = config.FILES_DIR / str(conn.id)
-            have = {p.name: p for p in dest.glob("*")} if dest.is_dir() else {}
-            empty_folder = not any(p.suffix.lower() in (".csv", ".xlsx", ".xls", ".parquet", ".tsv") for p in have.values())
-            fixed = []
-            for src in sorted(bundled.glob("*.csv")):
-                if src.stat().st_size == 0:
-                    log.warning("The app's own copy of %s is empty - the download of the app looks incomplete; download it again.", src)
-                    continue
-                cur = have.get(src.name)
-                if (cur is None and empty_folder) or (cur is not None and cur.is_file() and cur.stat().st_size == 0):
-                    dest.mkdir(parents=True, exist_ok=True)
-                    shutil.copy(src, dest / src.name)
-                    fixed.append(src.name)
-            if fixed:
-                from . import connectors
-                try:
-                    conn.schema_json = connectors.introspect(conn, {})
-                    conn.schema_synced_at = now()
-                except Exception as e:
-                    log.warning("Sample data model %s could not be reloaded: %s", conn.name, e)
-                db.commit()
-                log.info("Restored %d empty or missing file(s) of %s: %s", len(fixed), conn.name, ", ".join(fixed))
 
 
 SAMPLE_INDUSTRIES = {"Sample: FMCG distribution": "distribution", "Sample: Retail sales": "retail"}
@@ -279,6 +230,7 @@ def add_samples(company_id: int):
     combined SAP + CRM model with its customer-number match confirmed, and the FMCG distribution sample (illustrative, INR)
     for the AI Powered BI Assistant's pilot report."""
     add_sample_model("sap_training.json", company_id)
+    add_sample_additions("sap_training.json", company_id)
     add_sample_model("fmcg_training.json", company_id)
     upgrade_sample_data("fmcg_training.json", company_id)
     add_sample_graph("fmcg_training.json", company_id)
@@ -291,6 +243,46 @@ def add_samples(company_id: int):
         add_sample_measures(f, company_id)
         add_sample_report(f, company_id)
 
+
+
+def add_sample_additions(spec_file: str, company_id: int):
+    """Training added to a bundled sample after it was first released (items marked `added_in` in its spec, e.g. the SAP
+    sample's trial balance) - once per company, so installations that already have the sample get them too. Only into the
+    sample data model itself, and only items whose question / title it does not have yet; nothing is changed or removed."""
+    import json
+    from .models import Setting
+    spec_path = config.BASE_DIR / "sample_data" / spec_file
+    if not spec_path.is_file():
+        return
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    newest = max([i.get("added_in", 1) for i in spec.get("documentation", []) + spec.get("examples", [])] or [1])
+    if newest < 2:
+        return
+    flag = _sample_flag(f"{spec_file}:additions:v{newest}", company_id)
+    with SessionLocal() as db:
+        if db.get(Setting, flag):
+            return
+        conn = db.scalar(select(Connection).where(Connection.company_id == company_id, Connection.name == spec["name"],
+                                                  Connection.db_type == "files"))
+        if conn is None:
+            return                                       # not installed (yet), or deleted by the company's admin
+        have = db.scalars(select(TrainingItem).where(TrainingItem.connection_id == conn.id)).all()
+        titles = {t.title for t in have if t.kind == "documentation"}
+        questions = {(t.question or "").strip().lower() for t in have if t.kind == "sql_pair"}
+        added = 0
+        for d in spec.get("documentation", []):
+            if d.get("added_in", 1) >= 2 and d["title"] not in titles:
+                db.add(TrainingItem(connection_id=conn.id, kind="documentation", title=d["title"], content=d["content"]))
+                added += 1
+        for e in spec.get("examples", []):
+            if e.get("added_in", 1) >= 2 and e["question"].strip().lower() not in questions:
+                db.add(TrainingItem(connection_id=conn.id, kind="sql_pair", question=e["question"], sql=e["sql"],
+                                    content=json.dumps(e["analysis"]) if e.get("analysis") else ""))
+                added += 1
+        db.add(Setting(key=flag, value={"v": True}))
+        db.commit()
+        if added:
+            log.info("Added %d new training item(s) to %s for company #%s", added, spec["name"], company_id)
 
 COMBINED_SAMPLE = "Sample: SAP + CRM"
 

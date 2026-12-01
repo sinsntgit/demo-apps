@@ -20,7 +20,7 @@ at first sign-in). Sample data models are created so you can try it immediately:
 **Sample: FMCG distribution** (an invented Indian distributor in rupees, for the AI report pilot),
 **Sample: CRM** (accounts and support tickets for the SAP sample's customers), the combined **Sample: SAP + CRM**,
 and **Sample: SAP Sales & Finance** — SAP SD and FI tables (VBAK, VBRK, BKPF, BSEG, KNA1 …) with real SAP
-names and fields, invented numbers, and ready-made training (field dictionary, business rules, 19 verified
+names and fields, invented numbers, and ready-made training (field dictionary, business rules, 20 verified
 queries). Five industry samples follow the same pattern, each with training, approved measures, questions to try and a
 ready-made executive report: **Sample: Manufacturing**, **Sample: Insurance**, **Sample: Logistics**, **Sample: SaaS** and
 **Sample: Healthcare** (all invented, in rupees). See Help → Data models. Then:

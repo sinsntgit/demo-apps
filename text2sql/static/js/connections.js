@@ -101,7 +101,7 @@ export async function connectionsView(root) {
     const load = async () => {
       const r = await api('GET', `/api/connections/${c.id}/files`);
       fill(list, h('p', { class: 'small dim' }, 'Folder on server: ', h('span', { class: 'mono' }, r.folder)), r.files.length ? h('table', { class: 'tbl' }, h('tbody', {}, r.files.map(f => h('tr', {},
-        h('td', {}, f.name), h('td', { class: 'num' }, (f.size / 1024).toFixed(0) + ' KB'), h('td', {}, f.modified),
+        h('td', {}, f.name), h('td', { class: 'num' }, fileSize(f.size)), h('td', {}, f.modified),
         h('td', { class: 'right' }, h('button', { class: 'btn sm danger', onclick: async () => { await api('DELETE', `/api/connections/${c.id}/files/${encodeURIComponent(f.name)}`).catch(fail); await api('POST', `/api/connections/${c.id}/sync`).catch(() => {}); load(); draw(); } }, 'Remove')))))) : h('div', { class: 'empty' }, 'No files yet.'));
     };
     const input = h('input', { type: 'file', multiple: true, accept: '.csv,.tsv,.txt,.xlsx,.xlsm,.xls,.parquet', class: 'hidden', onchange: async e => {
@@ -270,4 +270,11 @@ export async function connectionsView(root) {
     modal(`Matches · ${v.name}`, body, { wide: true });
   }
   await draw();
+}
+
+// A file's size for people: small files in bytes - "0 KB" for a 232-byte file looked like an empty file (owner-reported).
+function fileSize(n) {
+  if (n < 1024) return `${n} byte${n === 1 ? '' : 's'}`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1048576).toFixed(1)} MB`;
 }
