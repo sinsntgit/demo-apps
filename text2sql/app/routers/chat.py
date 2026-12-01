@@ -581,10 +581,16 @@ def delete_conversation(conv_id: int, request: Request, user: User = Depends(cur
 
 
 @router.get("/chat/history")
-def history(q: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Search the user's past questions and SQL."""
+def history(q: str = "", conversations: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Search the user's past questions and SQL. `conversations` (comma-separated chat ids) keeps only the person's own questions
+    in those chats - the answer pickers' chat filter; every run is still the person's own."""
     stmt = select(QueryRun, Connection.name).join(Connection, Connection.id == QueryRun.connection_id) \
         .where(QueryRun.user_id == user.id)
+    ids = [int(x) for x in conversations.split(",") if x.strip().isdigit()][:200]
+    if conversations and not ids:
+        return []
+    if ids:
+        stmt = stmt.where(QueryRun.conversation_id.in_(ids))
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(QueryRun.question.ilike(like), QueryRun.final_sql.ilike(like)) if sees_sql(user)

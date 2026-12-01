@@ -73,7 +73,7 @@ const OUT = process.argv[2], MAIL = process.argv[3], B = 'http://localhost:8010/
     const b2 = await page.locator('.rep-comp').nth(2).boundingBox(), b3 = await page.locator('.rep-comp').nth(3).boundingBox();
     if (Math.abs(b2.y - b3.y) > 3 || b3.x < b2.x + b2.width) throw new Error('not side by side in designer');
     // click-to-add from the palette, then choose a result in the picker
-    await page.click('.pal:has-text("Result from a chat")'); await page.waitForSelector('.modal label.item'); await page.locator('.modal label.item:has-text("revenue by month")').first().click(); await page.click('text=Add selected');
+    await page.click('.pal:has-text("Result from a chat")'); await page.waitForSelector('.modal .card.flush label.item'); await page.locator('.modal .card.flush label.item:has-text("revenue by month")').first().click(); await page.click('text=Add selected');
     await page.waitForFunction(() => document.querySelectorAll('.rep-comp').length === 5);
     await page.locator('.rep-comp').nth(2).locator('summary').click(); await page.waitForSelector('.rep-comp .chart-controls');
     await page.locator('.main').evaluate(e => e.scrollTo(0, 230)); await page.waitForTimeout(500); await shot('report-designer');

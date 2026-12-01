@@ -201,15 +201,16 @@ async function openReport(root, id) {
     const list = h('div', { class: 'card flush', style: 'max-height:50vh;overflow:auto' });
     const search = h('input', { type: 'search', placeholder: 'Search your questions…' });
     const model = dataModelFilter(() => load().catch(fail));
+    const chatsF = chatFilter(() => load().catch(fail));
     const load = async () => {
-      const rows = (await api('GET', '/api/chat/history?q=' + encodeURIComponent(search.value))).filter(r => r.status === 'success' && model.matches(r));
+      const rows = (await api('GET', chatsF.query(search.value))).filter(r => r.status === 'success' && model.matches(r) && chatsF.matches(r));
       fill(list, rows.length ? rows.map(r => h('label', { class: 'item check' }, h('input', { type: 'checkbox', checked: picked.has(r.id), onchange: e => e.target.checked ? picked.set(r.id, r) : picked.delete(r.id) }),
         h('span', {}, h('b', {}, r.question), h('div', { class: 'small dim' }, `${r.connection_name} · ${fmtNum(r.row_count)} rows · ${fmtTime(r.created_at)}`))))
-        : h('div', { class: 'empty small' }, 'No answered questions found. Ask something on the Ask page first.'));
+        : h('div', { class: 'empty small' }, 'No answered questions found for these filters. Ask something on the Ask page first.'));
     };
     let t; search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => load().catch(fail), 250); });
     modal('Add results from your chats', h('div', { class: 'stack' }, h('p', { class: 'muted small' }, 'Tick as many as you like, from any chat and any data model. Each keeps its chart, table and summary.'),
-      h('div', { class: 'row wrap', style: 'gap:8px' }, model.el, h('div', { style: 'flex:1;min-width:220px' }, search)), list), {
+      h('div', { class: 'row wrap', style: 'gap:8px;align-items:flex-end' }, model.el, chatsF.el, h('div', { style: 'flex:1;min-width:220px' }, search)), list), {
       wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: () => {
         if (!picked.size) return toast('Tick at least one result.', true);
         done([...picked.values()].map(r => ({ id: uid(), type: 'result', width: 6, run_id: r.id, title: r.question, question: r.question, show_chart: true, show_table: true, show_summary: true, table_rows: 25, chart: {} })));
@@ -342,6 +343,49 @@ export async function savedCopies(id, def) {
       h('td', { class: 'small' }, s.emailed_to.join(', ') || '–'), h('td', { class: 'small' }, s.status === 'ok' ? s.note : h('span', { class: 'badge bad' }, s.note || 'failed')),
       h('td', { class: 'right' }, s.status === 'ok' ? h('a', { class: 'btn sm', href: `/api/reports/${id}/snapshots/${s.id}/pdf` }, '⬇ PDF') : null))))))
     : h('div', { class: 'empty' }, 'No saved copies yet. They are created by the schedule, or with “Run now” in the Schedule window.'), { wide: true });
+}
+
+/** A "Chats" filter for lists of answers: tick one or more of the saved chats of the Ask page's left panel (yours and those shared with you) to see only the questions asked in them (the server
+ *  returns them all, not only the latest 200), plus "Only answers confirmed as correct". `query()` is the history URL to load. */
+export function chatFilter(onChange) {
+  const picked = new Set();
+  let onlyConfirmed = false, chats = [];
+  const label = h('span', {}, 'All chats');
+  const find = h('input', { type: 'search', placeholder: 'Find a chat…' });   // like the Ask page's left panel
+  const box = h('div', { class: 'chat-pick-list' });
+  const changed = () => { label.textContent = !picked.size ? 'All chats' : picked.size === 1 ? (chats.find(c => picked.has(c.id))?.title || '1 chat') : `${picked.size} chats`; onChange(); };
+  // the same list, headings and order as the saved chats in the Ask page's left panel (chat.js::drawList)
+  const when = iso => new Date(iso + (iso.endsWith('Z') ? '' : 'Z'));
+  const groupOf = iso => { const d = when(iso), now = new Date(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((day(now) - day(d)) / 86400000);
+    return diff <= 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff < 7 ? 'Earlier this week' : d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); };
+  const item = (c, sub) => h('label', { class: 'item check' }, h('input', { type: 'checkbox', checked: picked.has(c.id), onchange: e => { e.target.checked ? picked.add(c.id) : picked.delete(c.id); changed(); } }),
+    h('span', {}, h('b', {}, (c.mine ? '' : '👥 ') + (c.title || 'New chat')), h('div', { class: 'small dim' }, sub)));
+  const paint = () => {
+    const f = find.value.trim().toLowerCase();
+    const shown = chats.filter(c => !f || (c.title + ' ' + c.connection_name + ' ' + (c.mine ? '' : c.owner)).toLowerCase().includes(f));
+    if (!shown.length) return fill(box, h('div', { class: 'empty small' }, chats.length ? 'No chat matches.' : 'Your saved chats will appear here.'));
+    const out = [], theirs = shown.filter(c => !c.mine);
+    if (theirs.length) { out.push(h('div', { class: 'conv-group' }, 'Shared with me (your own questions in them)')); theirs.forEach(c => out.push(item(c, `${c.owner} · ${c.connection_name}`))); }
+    let group = null;
+    for (const c of shown.filter(c => c.mine)) {
+      const g = groupOf(c.updated_at);
+      if (g !== group) { group = g; out.push(h('div', { class: 'conv-group' }, g)); }
+      out.push(item(c, `${c.connection_name} · ${['Today', 'Yesterday'].includes(g) ? ago(c.updated_at) : when(c.updated_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`));
+    }
+    fill(box, out);
+  };
+  find.addEventListener('input', paint);
+  const all = h('button', { class: 'btn sm', type: 'button', onclick: () => { picked.clear(); paint(); changed(); } }, 'All chats');
+  const panel = h('details', { class: 'chat-pick' }, h('summary', { class: 'btn' }, label, ' ▾'),
+    h('div', { class: 'chat-pick-panel stack' }, h('div', { class: 'row', style: 'gap:6px' }, h('div', { style: 'flex:1' }, find), all), box));
+  api('GET', '/api/chat/conversations').then(list => { chats = list; paint(); }).catch(() => {});
+  const confirmed = check('Only answers confirmed as correct', false, v => { onlyConfirmed = v; onChange(); });
+  return {
+    el: h('div', { class: 'field', style: 'margin:0' }, h('span', {}, 'Chats'), h('div', { class: 'row wrap', style: 'gap:10px;align-items:center' }, panel, confirmed)),
+    matches: r => (!picked.size || picked.has(r.conversation_id)) && (!onlyConfirmed || r.feedback === 'correct' || r.feedback === 'corrected'),
+    query: (q = '') => '/api/chat/history?q=' + encodeURIComponent(q) + (picked.size ? '&conversations=' + [...picked].join(',') : ''),
+  };
 }
 
 /** A "Data model" dropdown for lists of answers: All data models, or one of those the person can use. Remembered per browser. */

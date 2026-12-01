@@ -3,7 +3,7 @@
 // again on Preview and on Save (every save is a new version), so the browser can never save something the checks would refuse.
 import { h, fill, api, busy, fail, toast, modal, field, select, check, fmtTime, confirmDialog } from './core.js';
 import { renderReport } from './bireport.js';
-import { shareReport, scheduleReport, savedCopies, dataModelFilter } from './reports.js';
+import { shareReport, scheduleReport, savedCopies, dataModelFilter, chatFilter } from './reports.js';
 import { BI_TITLE } from './biassistant.js';
 
 const TYPE = { kpi: 'KPI card', line_chart: 'Line chart', bar_chart: 'Bar chart', stacked_bar_chart: 'Stacked bar chart', donut_chart: 'Donut chart',
@@ -186,15 +186,16 @@ export async function biReportView(root, id, def) {
     async function pickAnswer() {
       return new Promise(resolve => {
         const dm = dataModelFilter(() => load());
+        const chatsF = chatFilter(() => api('GET', chatsF.query()).then(all => { rows = all.filter(r => r.status === 'success'); load(); }).catch(fail));
         const q = h('input', { type: 'search', placeholder: 'Search your questions…' });
         const list = h('div', { class: 'card flush', style: 'max-height:46vh;overflow:auto' });
         let rows = [];
-        const load = () => fill(list, rows.filter(r => dm.matches(r) && (!q.value || r.question.toLowerCase().includes(q.value.toLowerCase()))).slice(0, 150)
+        const load = () => fill(list, rows.filter(r => dm.matches(r) && chatsF.matches(r) && (!q.value || r.question.toLowerCase().includes(q.value.toLowerCase()))).slice(0, 150)
           .map(r => h('button', { class: 'item', type: 'button', style: 'display:block;width:100%;text-align:left;background:none;border:0;cursor:pointer', onclick: () => { close?.(); resolve(r); } },
             h('b', {}, r.question), h('div', { class: 'small dim' }, `${r.connection_name} · ${r.row_count} rows`))));
         q.addEventListener('input', load);
         let close;
-        modal('Add an answer from your chats', h('div', { class: 'stack' }, h('div', { class: 'row wrap', style: 'gap:8px;align-items:flex-end' }, dm.el, h('div', { style: 'flex:1;min-width:200px' }, q)), list), {
+        modal('Add an answer from your chats', h('div', { class: 'stack' }, h('div', { class: 'row wrap', style: 'gap:8px;align-items:flex-end' }, dm.el, chatsF.el, h('div', { style: 'flex:1;min-width:200px' }, q)), list), {
           wide: true, actions: c => { close = c; return [h('button', { class: 'btn', onclick: () => { c(); resolve(null); } }, 'Cancel')]; } });
         api('GET', '/api/chat/history').then(all => { rows = all.filter(r => r.status === 'success'); load(); }).catch(fail);
       });

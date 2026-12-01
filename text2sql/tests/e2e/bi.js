@@ -370,6 +370,27 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     if (!shown.length || !shown.every(t => t.startsWith('Sample: FMCG distribution'))) throw new Error('filter: ' + shown.slice(0, 3));
     await page.locator('.modal').screenshot({ path: `${OUT}/bi-pick-data-model.png` });
     await page.locator('.modal select[aria-label="Data model"]').selectOption('');
+    // ... and to one or more chats, and to answers confirmed as correct
+    const chats = (await call('GET', '/api/chat/conversations')).filter(c => c.mine);
+    const pick = chats[0];
+    pick.title = 'Receivables review';
+    await call('PUT', '/api/chat/conversations/' + pick.id, { title: pick.title });     // a named chat, as in the Ask page's list
+    await page.click('.modal button[aria-label="Close"]');
+    await page.click('button:has-text("AI Powered BI Assistant")'); await page.waitForSelector('.modal .bi-pick-row');
+    const inChat = (await call('GET', '/api/chat/history?conversations=' + pick.id)).filter(r => r.status === 'success');
+    await page.click('.modal details.chat-pick > summary');
+    await page.locator('.modal .chat-pick-list label', { has: page.locator(`b:text-is("${pick.title}")`) }).first().locator('input').check();
+    await page.waitForTimeout(400);
+    const qs = (await page.locator('.modal .bi-pick-row .bi-pick-q').allTextContents()).sort();
+    const want = inChat.map(r => r.question).sort();
+    if (JSON.stringify(qs) !== JSON.stringify(want)) throw new Error('chat filter: ' + JSON.stringify(qs) + ' vs ' + JSON.stringify(want));
+    if (!(await page.locator('.modal details.chat-pick > summary').innerText()).includes(pick.title)) throw new Error('chat label');
+    if (!(await page.locator('.modal .chat-pick-list .conv-group').count())) throw new Error('chat headings like the left panel');
+    await page.locator('.modal').screenshot({ path: `${OUT}/bi-pick-chats.png` });
+    await page.click('.modal details.chat-pick > summary');                          // close the list
+    await page.click('.modal label.check:has-text("Only answers confirmed as correct")'); await page.waitForTimeout(300);
+    const okRows = await page.locator('.modal .bi-pick-row').count();
+    if (okRows !== inChat.filter(r => r.feedback === 'correct' || r.feedback === 'corrected').length) throw new Error('confirmed filter ' + okRows);
     await page.click('.modal button[aria-label="Close"]');
   });
 

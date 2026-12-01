@@ -356,3 +356,10 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .bi-appendix > summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 4px 0; }
 .deck-outline { margin: 0; padding-left: 22px; } .deck-outline li { padding: 3px 0; }
 .brand-tag { display: block; font-size: 11px; font-weight: 500; color: var(--text-3); letter-spacing: 0; margin-top: 1px; }
+
+/* answer pickers: the Chats filter (reports.js::chatFilter) */
+.chat-pick { position: relative; }
+.chat-pick > summary { list-style: none; cursor: pointer; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-pick > summary::-webkit-details-marker { display: none; }
+.chat-pick-panel { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: min(440px, 80vw); padding: 10px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+.chat-pick-list { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
