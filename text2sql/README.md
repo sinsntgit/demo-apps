@@ -119,7 +119,7 @@ Environment variables (see `.env.example`):
 | `T2S_SECRET_KEY` | Signs sessions and encrypts stored credentials. **Set it in production and keep it safe** — losing it makes stored passwords and API keys unreadable. If unset, one is generated in the data directory. |
 | `T2S_ADMIN_EMAIL`, `T2S_ADMIN_PASSWORD` | First-run administrator. |
 | `T2S_COOKIE_SECURE=1` | Required when served over HTTPS (which production must be). |
-| `T2S_DATABASE_URL` | Metadata store. SQLite by default; PostgreSQL recommended for production. |
+| `T2S_DATABASE_URL` | Metadata store, overriding the installer's choice (`python -m app.install`: SQLite or PostgreSQL, with an optional copy of the existing data). SQLite by default; PostgreSQL for many users and several processes (`--workers N`). |
 | `T2S_DATA_DIR` | Where SQLite, uploaded data files and the generated secret live. |
 
 Everything else is under **Admin → Settings**.

@@ -364,7 +364,7 @@ def test_upgrade_adds_new_columns_and_migrates_mail_settings(tmp_path):
             "print(c.execute('select label, host, port, secure, from_email, is_default from email_senders').fetchall());"
             "print(c.execute('select count(*) from report_shares').fetchone())") % db
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=".",
-                         env={**__import__("os").environ, "T2S_DATA_DIR": str(tmp_path), "T2S_ADMIN_PASSWORD": "Upgrade-Passw0rd"})
+                         env={k: v for k, v in __import__("os").environ.items() if k != "T2S_DATABASE_URL"} | {"T2S_DATA_DIR": str(tmp_path), "T2S_ADMIN_PASSWORD": "Upgrade-Passw0rd"})   # an old SQLite folder
     assert out.returncode == 0, out.stderr[-600:]
     assert "'group_id'" in out.stdout and "('Default sender', 'smtp.old.example', 465, 1, 'old@example.com', 1)" in out.stdout
     assert "(1,)" in out.stdout

@@ -1,0 +1,351 @@
+{
+ "version": 1,
+ "about": "Predictive examples for the bundled samples (forecast, classification, regression, clustering, anomaly). Each was run on its sample data and gives a meaningful result. Added once per company to installed samples by main.add_predictive_examples.",
+ "samples": {
+  "Sample: SAP Sales & Finance": [
+   {
+    "question": "Forecast monthly order intake for sales organisation 1000 for the next 6 months",
+    "sql": "SELECT DATE_TRUNC('month', ERDAT) AS month, ROUND(SUM(NETWR), 2) AS order_intake_eur\nFROM vbak\nWHERE VKORG = 1000 AND AUART = 'OR' AND ERDAT < DATE '2026-11-01'\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "forecast",
+     "date": "month",
+     "target": "order_intake_eur",
+     "horizon": 6
+    }
+   },
+   {
+    "question": "Group our German customers into segments by net sales, number of invoices and average days to pay",
+    "sql": "WITH sales AS (\n  SELECT KUNRG AS kunnr, SUM(CASE WHEN VBTYP = 'M' THEN NETWR ELSE -NETWR END) AS net_sales_eur,\n         COUNT(*) FILTER (WHERE VBTYP = 'M') AS invoices\n  FROM vbrk WHERE BUKRS = 1000 AND COALESCE(FKSTO, '') = '' GROUP BY 1),\npay AS (\n  SELECT KUNNR AS kunnr, AVG(AUGDT - ZFBDT) AS avg_days_to_pay\n  FROM bseg WHERE BUKRS = 1000 AND KOART = 'D' AND SHKZG = 'S' AND AUGDT IS NOT NULL GROUP BY 1)\nSELECT k.NAME1 AS customer, ROUND(s.net_sales_eur, 2) AS net_sales_eur, s.invoices, ROUND(p.avg_days_to_pay, 1) AS avg_days_to_pay\nFROM sales s JOIN kna1 k ON k.KUNNR = s.kunnr LEFT JOIN pay p ON p.kunnr = s.kunnr\nWHERE s.invoices > 0\nORDER BY net_sales_eur DESC",
+    "analysis": {
+     "type": "clustering",
+     "id": "customer",
+     "k": 4
+    }
+   },
+   {
+    "question": "What drives how many days customers take to pay?",
+    "sql": "SELECT b.ZTERM AS payment_terms, k.LAND1 AS country, v.KDGRP AS customer_group, ROUND(b.DMBTR, 2) AS amount,\n       b.AUGDT - h.BUDAT AS days_to_pay\nFROM bseg b\nJOIN bkpf h ON h.BUKRS = b.BUKRS AND h.BELNR = b.BELNR AND h.GJAHR = b.GJAHR\nJOIN kna1 k ON k.KUNNR = b.KUNNR\nLEFT JOIN knvv v ON v.KUNNR = b.KUNNR AND v.VKORG = b.BUKRS\nWHERE b.KOART = 'D' AND b.SHKZG = 'S' AND b.AUGDT IS NOT NULL",
+    "analysis": {
+     "type": "regression",
+     "target": "days_to_pay",
+     "features": [
+      "payment_terms",
+      "country",
+      "customer_group",
+      "amount"
+     ]
+    }
+   },
+   {
+    "question": "Which days had unusual net sales in company code 1000?",
+    "sql": "SELECT FKDAT AS billing_date, ROUND(SUM(CASE WHEN VBTYP = 'M' THEN NETWR ELSE -NETWR END), 2) AS net_sales_eur\nFROM vbrk\nWHERE BUKRS = 1000 AND COALESCE(FKSTO, '') = ''\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "anomaly",
+     "date": "billing_date",
+     "target": "net_sales_eur"
+    }
+   }
+  ],
+  "Sample: FMCG distribution": [
+   {
+    "question": "Forecast monthly net sales for the next 6 months",
+    "sql": "SELECT DATE_TRUNC('month', invoice_date) AS month, ROUND(SUM(net_amount), 2) AS net_sales\nFROM invoices\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "forecast",
+     "date": "month",
+     "target": "net_sales",
+     "horizon": 6
+    }
+   },
+   {
+    "question": "Group customers into segments by sales, order frequency and how fast they pay",
+    "sql": "WITH s AS (SELECT customer_id, SUM(net_amount) AS net_sales, COUNT(*) AS invoices FROM invoices WHERE status <> 'Cancelled' GROUP BY 1),\nd AS (SELECT i.customer_id, AVG(p.payment_date - i.invoice_date) AS avg_days_to_pay FROM payments p JOIN invoices i ON i.invoice_no = p.invoice_no GROUP BY 1)\nSELECT c.customer_name, c.channel, ROUND(s.net_sales, 2) AS net_sales, s.invoices, ROUND(d.avg_days_to_pay, 1) AS avg_days_to_pay\nFROM customers c JOIN s ON s.customer_id = c.customer_id LEFT JOIN d ON d.customer_id = c.customer_id",
+    "analysis": {
+     "type": "clustering",
+     "id": "customer_name",
+     "k": 4
+    }
+   },
+   {
+    "question": "Which days had unusual net sales?",
+    "sql": "SELECT invoice_date, ROUND(SUM(net_amount), 2) AS net_sales\nFROM invoices\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "anomaly",
+     "date": "invoice_date",
+     "target": "net_sales"
+    }
+   }
+  ],
+  "Sample: Manufacturing": [
+   {
+    "question": "Forecast monthly units produced for the next 6 months",
+    "sql": "SELECT DATE_TRUNC('month', production_date) AS month, SUM(units_produced) AS units_produced\nFROM production\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "forecast",
+     "date": "month",
+     "target": "units_produced",
+     "horizon": 6
+    }
+   },
+   {
+    "question": "Which production runs are likely to have high scrap (over 2%), and why?",
+    "sql": "SELECT m.machine_name, m.line, p.shift, f.product_family, p.run_minutes, p.downtime_minutes,\n       CASE WHEN p.units_scrapped > 0.02 * p.units_produced THEN 'High scrap' ELSE 'Normal' END AS scrap\nFROM production p JOIN machines m ON m.machine_id = p.machine_id JOIN products f ON f.sku = p.sku\nWHERE p.units_produced > 0",
+    "analysis": {
+     "type": "classification",
+     "target": "scrap",
+     "features": [
+      "machine_name",
+      "line",
+      "shift",
+      "product_family",
+      "run_minutes",
+      "downtime_minutes"
+     ]
+    }
+   },
+   {
+    "question": "What drives scrap on our production runs?",
+    "sql": "SELECT m.machine_name, m.line, p.shift, f.product_family, p.run_minutes, p.downtime_minutes, p.units_produced, p.units_scrapped\nFROM production p JOIN machines m ON m.machine_id = p.machine_id JOIN products f ON f.sku = p.sku",
+    "analysis": {
+     "type": "regression",
+     "target": "units_scrapped",
+     "features": [
+      "machine_name",
+      "line",
+      "shift",
+      "product_family",
+      "run_minutes",
+      "downtime_minutes",
+      "units_produced"
+     ]
+    }
+   },
+   {
+    "question": "Group our machines by output, downtime and scrap rate",
+    "sql": "SELECT m.machine_name, m.line, SUM(p.units_produced) AS units_produced,\n       ROUND(100.0 * SUM(p.downtime_minutes) / NULLIF(SUM(p.planned_minutes), 0), 1) AS downtime_pct,\n       ROUND(100.0 * SUM(p.units_scrapped) / NULLIF(SUM(p.units_produced), 0), 2) AS scrap_pct\nFROM production p JOIN machines m ON m.machine_id = p.machine_id\nGROUP BY 1, 2",
+    "analysis": {
+     "type": "clustering",
+     "id": "machine_name",
+     "k": 3
+    }
+   },
+   {
+    "question": "Which days had unusual scrap?",
+    "sql": "SELECT production_date, SUM(units_scrapped) AS units_scrapped FROM production GROUP BY 1 ORDER BY 1",
+    "analysis": {
+     "type": "anomaly",
+     "date": "production_date",
+     "target": "units_scrapped"
+    }
+   }
+  ],
+  "Sample: Insurance": [
+   {
+    "question": "Forecast monthly gross written premium for the next 6 months",
+    "sql": "SELECT DATE_TRUNC('month', start_date) AS month, ROUND(SUM(premium), 2) AS written_premium\nFROM policies\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "forecast",
+     "date": "month",
+     "target": "written_premium",
+     "horizon": 6
+    }
+   },
+   {
+    "question": "Group our agents by premium, number of policies and renewal rate",
+    "sql": "SELECT a.agent_name, a.channel, ROUND(SUM(p.premium), 2) AS premium, COUNT(*) AS policies,\n       ROUND(100.0 * AVG(CASE WHEN p.is_renewal THEN 1 ELSE 0 END), 1) AS renewal_pct\nFROM policies p JOIN agents a ON a.agent_id = p.agent_id\nGROUP BY 1, 2",
+    "analysis": {
+     "type": "clustering",
+     "id": "agent_name",
+     "k": 3
+    }
+   },
+   {
+    "question": "Which claims look unusual for their size and timing?",
+    "sql": "SELECT c.claim_no, c.product_line, c.claimed_amount, p.sum_insured, c.reported_date - c.loss_date AS days_to_report\nFROM claims c JOIN policies p ON p.policy_no = c.policy_no",
+    "analysis": {
+     "type": "anomaly",
+     "id": "claim_no",
+     "features": [
+      "claimed_amount",
+      "sum_insured",
+      "days_to_report"
+     ]
+    }
+   }
+  ],
+  "Sample: Logistics": [
+   {
+    "question": "Forecast monthly freight revenue for the next 6 months",
+    "sql": "SELECT DATE_TRUNC('month', booking_date) AS month, ROUND(SUM(freight_revenue), 2) AS freight_revenue\nFROM shipments\nWHERE status <> 'Cancelled'\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "forecast",
+     "date": "month",
+     "target": "freight_revenue",
+     "horizon": 6
+    }
+   },
+   {
+    "question": "What drives fuel cost per trip?",
+    "sql": "SELECT s.distance_km, s.weight_tonnes, v.vehicle_type, s.lane, s.fuel_cost\nFROM shipments s JOIN vehicles v ON v.vehicle_id = s.vehicle_id\nWHERE s.status = 'Delivered'",
+    "analysis": {
+     "type": "regression",
+     "target": "fuel_cost",
+     "features": [
+      "distance_km",
+      "weight_tonnes",
+      "vehicle_type",
+      "lane"
+     ]
+    }
+   },
+   {
+    "question": "Which days had unusual freight revenue?",
+    "sql": "SELECT booking_date, ROUND(SUM(freight_revenue), 2) AS freight_revenue FROM shipments WHERE status <> 'Cancelled' GROUP BY 1 ORDER BY 1",
+    "analysis": {
+     "type": "anomaly",
+     "date": "booking_date",
+     "target": "freight_revenue"
+    }
+   }
+  ],
+  "Sample: SaaS": [
+   {
+    "question": "Forecast total MRR for the next 6 months",
+    "sql": "SELECT snapshot_date AS month, ROUND(SUM(mrr), 2) AS mrr\nFROM mrr_snapshots\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "forecast",
+     "date": "month",
+     "target": "mrr",
+     "horizon": 6
+    }
+   },
+   {
+    "question": "Group our customers by MRR, seats and product usage",
+    "sql": "WITH last AS (SELECT customer_id, mrr, seats FROM mrr_snapshots WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM mrr_snapshots)),\nuse AS (SELECT customer_id, AVG(active_users) AS active_users, AVG(sessions) AS sessions FROM usage_monthly GROUP BY 1)\nSELECT c.company_name, c.segment, l.mrr, l.seats, ROUND(u.active_users, 1) AS active_users, ROUND(u.sessions, 1) AS sessions\nFROM last l JOIN customers c ON c.customer_id = l.customer_id LEFT JOIN use u ON u.customer_id = l.customer_id",
+    "analysis": {
+     "type": "clustering",
+     "id": "company_name",
+     "k": 4
+    }
+   },
+   {
+    "question": "Which customers' usage looks unusual for their plan size?",
+    "sql": "WITH last AS (SELECT customer_id, mrr, seats FROM mrr_snapshots WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM mrr_snapshots)),\nuse AS (SELECT customer_id, AVG(active_users) AS active_users, AVG(sessions) AS sessions FROM usage_monthly GROUP BY 1)\nSELECT c.company_name, l.mrr, l.seats, ROUND(u.active_users, 1) AS active_users, ROUND(u.sessions, 1) AS sessions\nFROM last l JOIN customers c ON c.customer_id = l.customer_id LEFT JOIN use u ON u.customer_id = l.customer_id",
+    "analysis": {
+     "type": "anomaly",
+     "id": "company_name",
+     "features": [
+      "mrr",
+      "seats",
+      "active_users",
+      "sessions"
+     ]
+    }
+   }
+  ],
+  "Sample: Healthcare": [
+   {
+    "question": "Forecast monthly admissions for the next 6 months",
+    "sql": "SELECT DATE_TRUNC('month', admit_date) AS month, COUNT(*) AS admissions\nFROM admissions\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "forecast",
+     "date": "month",
+     "target": "admissions",
+     "horizon": 6
+    }
+   },
+   {
+    "question": "Which admissions are likely to stay longer than 4 days, and why?",
+    "sql": "SELECT d.department_name, a.payer_type, a.bill_amount,\n       CASE WHEN a.discharge_date - a.admit_date > 4 THEN 'Long stay (over 4 days)' ELSE 'Short stay' END AS stay\nFROM admissions a JOIN departments d ON d.department_id = a.department_id\nWHERE a.status = 'Discharged'",
+    "analysis": {
+     "type": "classification",
+     "target": "stay",
+     "features": [
+      "department_name",
+      "payer_type",
+      "bill_amount"
+     ]
+    }
+   },
+   {
+    "question": "Which days had an unusual number of OPD visits?",
+    "sql": "SELECT visit_date, SUM(visits) AS visits\nFROM opd_visits\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "anomaly",
+     "date": "visit_date",
+     "target": "visits"
+    }
+   }
+  ],
+  "Sample: CRM": [
+   {
+    "question": "Forecast the number of support tickets per month for the next 6 months",
+    "sql": "SELECT DATE_TRUNC('month', opened_on) AS month, COUNT(*) AS tickets FROM tickets\nWHERE opened_on < DATE_TRUNC('month', (SELECT MAX(opened_on) FROM tickets))\nGROUP BY 1 ORDER BY 1",
+    "analysis": {
+     "type": "forecast",
+     "date": "month",
+     "target": "tickets",
+     "horizon": 6
+    }
+   },
+   {
+    "question": "Which tickets are likely to take more than 5 days to close, and why?",
+    "sql": "SELECT t.category, t.priority, a.segment, a.industry, CASE WHEN t.closed_on - t.opened_on > 5 THEN 'Slow (over 5 days)' ELSE 'Fast' END AS resolution\nFROM tickets t JOIN accounts a ON a.account_id = t.account_id WHERE t.status = 'Closed'",
+    "analysis": {
+     "type": "classification",
+     "target": "resolution",
+     "features": [
+      "category",
+      "priority",
+      "segment",
+      "industry"
+     ]
+    }
+   },
+   {
+    "question": "Group accounts by number of tickets, urgent tickets and satisfaction",
+    "sql": "SELECT a.account_name, a.segment, COUNT(*) AS tickets,\n       COUNT(*) FILTER (WHERE t.priority IN ('High', 'Urgent')) AS urgent_tickets,\n       ROUND(AVG(t.satisfaction), 2) AS avg_satisfaction\nFROM tickets t JOIN accounts a ON a.account_id = t.account_id\nGROUP BY 1, 2",
+    "analysis": {
+     "type": "clustering",
+     "id": "account_name",
+     "k": 3
+    }
+   }
+  ],
+  "Sample: Retail sales": [
+   {
+    "question": "Group customers by how recently, how often and how much they buy",
+    "sql": "SELECT o.customer_id,\n       DATE_DIFF('day', MAX(o.order_date), (SELECT MAX(order_date) FROM orders)) AS days_since_last_order,\n       COUNT(DISTINCT o.order_id) AS orders,\n       ROUND(SUM(i.quantity * i.unit_price * (1 - i.discount)), 2) AS revenue\nFROM orders o JOIN order_items i ON i.order_id = o.order_id\nWHERE o.status = 'completed'\nGROUP BY 1",
+    "analysis": {
+     "type": "clustering",
+     "id": "customer_id",
+     "k": 4
+    }
+   },
+   {
+    "question": "What explains the value of completed orders?",
+    "sql": "SELECT o.channel, COUNT(*) AS items, SUM(i.quantity) AS units, ROUND(AVG(i.discount), 3) AS avg_discount, MAX(i.unit_price) AS max_unit_price,\n       ROUND(SUM(i.quantity * i.unit_price * (1 - i.discount)), 2) AS order_value\nFROM orders o JOIN order_items i ON i.order_id = o.order_id\nWHERE o.status = 'completed'\nGROUP BY o.order_id, o.channel",
+    "analysis": {
+     "type": "regression",
+     "target": "order_value",
+     "features": [
+      "channel",
+      "items",
+      "units",
+      "avg_discount",
+      "max_unit_price"
+     ]
+    }
+   },
+   {
+    "question": "Which days had unusual revenue?",
+    "sql": "SELECT o.order_date, ROUND(SUM(i.quantity * i.unit_price * (1 - i.discount)), 2) AS revenue\nFROM orders o JOIN order_items i ON i.order_id = o.order_id\nWHERE o.status = 'completed'\nGROUP BY 1\nORDER BY 1",
+    "analysis": {
+     "type": "anomaly",
+     "date": "order_date",
+     "target": "revenue"
+    }
+   }
+  ]
+ }
+}

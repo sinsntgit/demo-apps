@@ -200,6 +200,21 @@
 </table>
 <p>Amber notes at the top are warnings worth reading: too little history, an incomplete latest period, a result that is “too good” (an input probably contains the answer), or gaps that were filled in.</p>
 <p>Below the predictive output, <b>Data used</b> shows the rows the SQL returned (the first 1,000 on screen; the analysis used all of them).</p>
+<h3>Examples to try on the samples</h3>
+<p>Every sample data model has verified predictive questions - forecasts, predictions, segments, drivers and unusual points - each checked on its data to give a meaningful result. Tick <b>🔮 Use predictive capability</b>, choose the sample and ask one of these (they are also in the sample's <b>Training → Question → SQL</b>, with the analysis they use). Installations that already have the samples receive them once, after the update. Some forecasts are for steady series, where the forecast is within a few per cent but no better than “repeat last month”; the answer says so.</p>
+<div class="scroll"><table>
+<tr><th>Sample</th><th>Questions</th></tr>
+<tr><td>Sample: SAP Sales &amp; Finance</td><td>“Forecast monthly order intake for sales organisation 1000 for the next 6 months” <span class="dim">(forecast)</span><br>“Group our German customers into segments by net sales, number of invoices and average days to pay” <span class="dim">(segments)</span><br>“What drives how many days customers take to pay?” <span class="dim">(drivers (regression))</span><br>“Which days had unusual net sales in company code 1000?” <span class="dim">(unusual points)</span></td></tr>
+<tr><td>Sample: FMCG distribution</td><td>“Forecast monthly net sales for the next 6 months” <span class="dim">(forecast)</span><br>“Group customers into segments by sales, order frequency and how fast they pay” <span class="dim">(segments)</span><br>“Which days had unusual net sales?” <span class="dim">(unusual points)</span></td></tr>
+<tr><td>Sample: Manufacturing</td><td>“Forecast monthly units produced for the next 6 months” <span class="dim">(forecast)</span><br>“Which production runs are likely to have high scrap (over 2%), and why?” <span class="dim">(prediction (classification))</span><br>“What drives scrap on our production runs?” <span class="dim">(drivers (regression))</span><br>“Group our machines by output, downtime and scrap rate” <span class="dim">(segments)</span><br>“Which days had unusual scrap?” <span class="dim">(unusual points)</span></td></tr>
+<tr><td>Sample: Insurance</td><td>“Forecast monthly gross written premium for the next 6 months” <span class="dim">(forecast)</span><br>“Group our agents by premium, number of policies and renewal rate” <span class="dim">(segments)</span><br>“Which claims look unusual for their size and timing?” <span class="dim">(unusual points)</span></td></tr>
+<tr><td>Sample: Logistics</td><td>“Forecast monthly freight revenue for the next 6 months” <span class="dim">(forecast)</span><br>“What drives fuel cost per trip?” <span class="dim">(drivers (regression))</span><br>“Which days had unusual freight revenue?” <span class="dim">(unusual points)</span></td></tr>
+<tr><td>Sample: SaaS</td><td>“Forecast total MRR for the next 6 months” <span class="dim">(forecast)</span><br>“Group our customers by MRR, seats and product usage” <span class="dim">(segments)</span><br>“Which customers' usage looks unusual for their plan size?” <span class="dim">(unusual points)</span></td></tr>
+<tr><td>Sample: Healthcare</td><td>“Forecast monthly admissions for the next 6 months” <span class="dim">(forecast)</span><br>“Which admissions are likely to stay longer than 4 days, and why?” <span class="dim">(prediction (classification))</span><br>“Which days had an unusual number of OPD visits?” <span class="dim">(unusual points)</span></td></tr>
+<tr><td>Sample: CRM</td><td>“Forecast the number of support tickets per month for the next 6 months” <span class="dim">(forecast)</span><br>“Which tickets are likely to take more than 5 days to close, and why?” <span class="dim">(prediction (classification))</span><br>“Group accounts by number of tickets, urgent tickets and satisfaction” <span class="dim">(segments)</span></td></tr>
+<tr><td>Sample: Retail sales</td><td>“Group customers by how recently, how often and how much they buy” <span class="dim">(segments)</span><br>“What explains the value of completed orders?” <span class="dim">(drivers (regression))</span><br>“Which days had unusual revenue?” <span class="dim">(unusual points)</span></td></tr>
+</table></div>
+
 <h3>The code that ran</h3>
 <p>The <b>Code</b> part shows the exact Python script that was executed on the server for this answer, from the rows returned by the SQL to the final figures: data preparation, feature engineering, the models tried, the accuracy check and the final fit. Press <b>Copy</b> to take it away; with the SQL above it, a data scientist can reproduce the result.</p>
 <figure><img src="/static/help/img/predictive-code.png" alt="The code panel showing the Python script with comments for each step"><figcaption>The script that produced the answer, feature engineering included.</figcaption></figure>
@@ -1188,6 +1203,14 @@ python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install -r requirements.txt -r requirements-drivers.txt
 python -m uvicorn app.main:app --port 8000</pre>
 <p>Open <code>http://localhost:8000</code>. To let other machines connect add <code>--host 0.0.0.0</code>.</p>
+<h3>Choose the database for AskData's own data: SQLite or PostgreSQL</h3>
+<p>AskData keeps its own records - users, data models, training, chats, reports - in a database of its own (not the business data it queries). Choose it with the installer, before the first start or later:</p>
+<pre>py -3.14 -m app.install</pre>
+<ul>
+<li><b>1) SQLite</b> (the default) - one file in the data folder, nothing to set up. For one server and small teams. Run <b>one</b> app process: several processes on SQLite lock each other out.</li>
+<li><b>2) PostgreSQL</b> - a database server. For many people at once, several app processes (<code>--workers 4</code>) and backups managed by IT. Create an empty database and a user that owns it first (for example <code>CREATE USER askdata PASSWORD '…'; CREATE DATABASE askdata OWNER askdata;</code>), install the driver (<code>py -3.14 -m pip install psycopg2-binary</code>, already in <code>requirements-drivers.txt</code>), then run the installer: it asks for the server, port, database, user and password, checks that AskData can create its tables there, and - when you move from SQLite - offers to <b>copy everything</b> AskData already has. The SQLite file is kept as a backup.</li>
+</ul>
+<p>The choice is saved in the data folder (<code>database.json</code>; the password encrypted with the installation's secret key) and used from the next start. Without questions: <code>py -3.14 -m app.install --sqlite</code>, or <code>--postgres --host db1 --database askdata --user askdata --copy-data</code> with the password in the <code>T2S_PG_PASSWORD</code> environment variable. <code>T2S_DATABASE_URL</code>, when set, takes precedence. Uploaded Excel/CSV files, report snapshots and logos stay in the data folder either way.</p>
 <p><code>requirements-drivers.txt</code> holds the database drivers. You may remove the lines for databases you do not use.</p>
 <h3>First sign-in</h3>
 <p>On the very first start an administrator account is created. Unless you set the variables below, the email is <code>admin@example.com</code> and a random password is printed once in the server window.</p>
@@ -1197,7 +1220,7 @@ python -m uvicorn app.main:app --port 8000</pre>
 <tr><td><code>T2S_SECRET_KEY</code></td><td>Signs sign-in sessions and encrypts stored database passwords and API keys. <b>Set this yourself in production and keep a copy.</b> If it changes, stored passwords and keys can no longer be read and must be re-entered. If unset, one is generated and saved in the data folder.</td></tr>
 <tr><td><code>T2S_ADMIN_EMAIL</code>, <code>T2S_ADMIN_PASSWORD</code></td><td>The first administrator. Only used when the database is empty.</td></tr>
 <tr><td><code>T2S_COOKIE_SECURE</code></td><td>Set to <code>1</code> when served over HTTPS.</td></tr>
-<tr><td><code>T2S_DATABASE_URL</code></td><td>Where AskData keeps its own records (users, training, history). Default: a SQLite file in the data folder. For production use PostgreSQL: <code>postgresql+psycopg2://user:password@host:5432/askdata</code>.</td></tr>
+<tr><td><code>T2S_DATABASE_URL</code></td><td>Where AskData keeps its own records (users, training, history), overriding the installer's choice. Default: the installer's choice, else a SQLite file in the data folder. PostgreSQL: <code>postgresql+psycopg2://user:password@host:5432/askdata</code>.</td></tr>
 <tr><td><code>T2S_DATA_DIR</code></td><td>The data folder: SQLite file, uploaded data files, generated secret. Default <code>./data</code>.</td></tr>
 <tr><td><code>T2S_APP_NAME</code></td><td>The product name shown in the interface.</td></tr>
 <tr><td><code>T2S_SCHEDULER</code></td><td>Scheduled reports run inside the server. Set to <code>0</code> to switch the scheduler off on an instance. Default <code>1</code>.</td></tr>
@@ -1211,7 +1234,7 @@ docker compose up --build</pre>
 <ul>
 <li><b>HTTPS:</b> put AskData behind a reverse proxy (nginx, IIS, a cloud load balancer) that terminates TLS, and set <code>T2S_COOKIE_SECURE=1</code>.</li>
 <li><b>Metadata store:</b> use PostgreSQL rather than SQLite.</li>
-<li><b>One process per instance.</b> Scale by running more instances against the same PostgreSQL store.</li>
+<li><b>Several people at once:</b> one app process handles many people (with SQLite, questions are saved in one short write after the AI model has answered, so they do not hold each other up). With PostgreSQL you can run several processes on one server (<code>--workers 4</code>) or several servers against the same database; on start-up they take turns setting up, and scheduled reports are claimed by one process only.</li>
 <li><b>Turn on mandatory 2FA</b> in Admin → Settings.</li>
 <li><b>Read-only database accounts</b> for every data model.</li>
 </ul>

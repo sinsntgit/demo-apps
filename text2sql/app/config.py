@@ -9,9 +9,8 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 FILES_DIR = DATA_DIR / "files"          # managed folders for Excel/CSV connections
 FILES_DIR.mkdir(parents=True, exist_ok=True)
 
-# Metadata store (users, connections, training, history). SQLite by default;
-# point at Postgres for multi-instance deployments.
-DATABASE_URL = os.environ.get("T2S_DATABASE_URL", f"sqlite:///{DATA_DIR / 'text2sql.db'}")
+SQLITE_URL = f"sqlite:///{DATA_DIR / 'text2sql.db'}"
+DATABASE_FILE = DATA_DIR / "database.json"   # written by the installer (python -m app.install): SQLite or PostgreSQL
 
 APP_NAME = os.environ.get("T2S_APP_NAME", "AskData")
 APP_TAGLINE = os.environ.get("T2S_APP_TAGLINE", "An AI Powered BI Assistant")
@@ -38,6 +37,43 @@ def _load_secret() -> str:
 
 
 SECRET_KEY = _load_secret()
+
+
+def _db_fernet():
+    import base64
+    import hashlib
+    from cryptography.fernet import Fernet
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(("db:" + SECRET_KEY).encode()).digest()))
+
+
+def save_database_choice(url: str | None) -> None:
+    """The installer's choice of database for AskData's own data. None = SQLite. The PostgreSQL address (with its password)
+    is stored encrypted with this installation's secret key, readable only by this data folder."""
+    import json
+    if not url or url.startswith("sqlite"):
+        DATABASE_FILE.write_text(json.dumps({"engine": "sqlite"}))
+    else:
+        DATABASE_FILE.write_text(json.dumps({"engine": "postgresql", "url_enc": _db_fernet().encrypt(url.encode()).decode()}))
+    try:
+        DATABASE_FILE.chmod(0o600)
+    except OSError:
+        pass
+
+
+def _database_url() -> str:
+    """Metadata store (users, data models, training, chats, reports): T2S_DATABASE_URL if set, else the installer's choice
+    (data/database.json), else SQLite in the data folder."""
+    if os.environ.get("T2S_DATABASE_URL"):
+        return os.environ["T2S_DATABASE_URL"]
+    if DATABASE_FILE.exists():
+        import json
+        choice = json.loads(DATABASE_FILE.read_text() or "{}")
+        if choice.get("engine") == "postgresql" and choice.get("url_enc"):
+            return _db_fernet().decrypt(choice["url_enc"].encode()).decode()
+    return SQLITE_URL
+
+
+DATABASE_URL = _database_url()
 
 DEFAULT_SETTINGS = {
     "enforce_2fa": False,          # every user must enrol in 2FA before using the app

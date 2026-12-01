@@ -88,7 +88,9 @@ def test_the_sample_is_installed_in_rupees_with_its_training(fmcg):
     kinds = defaultdict(int)
     for it in items:
         kinds[it["kind"]] += 1
-    assert kinds["sql_pair"] == len(SPEC["examples"]) == 20 and kinds["documentation"] == len(SPEC["documentation"]) and kinds["ddl"] == 1
+    predictive = json.loads((Path(__file__).parent.parent / "sample_data" / "predictive_examples.json").read_text(encoding="utf-8"))
+    extra = len(predictive["samples"].get(SPEC["name"], []))                       # checked by tests/test_predictive_examples.py
+    assert kinds["sql_pair"] - extra == len(SPEC["examples"]) == 20 and kinds["documentation"] == len(SPEC["documentation"]) and kinds["ddl"] == 1
 
 
 def test_every_verified_example_runs(fmcg):

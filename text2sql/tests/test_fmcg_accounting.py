@@ -8,6 +8,7 @@ belongs to a receipt, an allocated receipt equals its allocations."""
 from collections import defaultdict
 from datetime import date
 
+import json
 import pytest
 
 from tests.test_bi_pilot import AS_OF, SPEC, _csv, _f, _open_items, _sales
@@ -152,7 +153,8 @@ def test_an_installed_first_version_sample_is_upgraded_once_keeping_steward_chan
         assert {f.name for f in (config.FILES_DIR / str(conn_id)).iterdir()} >= {"receipts.csv", "credit_notes.csv", "write_offs.csv"}
         assert "receipts" in str(conn.schema_json)
         pairs = {t.question: t.sql for t in db.query(TrainingItem).filter(TrainingItem.connection_id == conn_id, TrainingItem.kind == "sql_pair")}
-        assert len(pairs) == 20 and "credit_note_lines" in pairs["What is monthly net sales?"]
+        predictive = {e["question"] for e in json.loads((config.BASE_DIR / "sample_data" / "predictive_examples.json").read_text(encoding="utf-8"))["samples"]["Sample: FMCG distribution"]}
+        assert len(set(pairs) - predictive) == 20 and "credit_note_lines" in pairs["What is monthly net sales?"]
         assert pairs["What is net sales by region?"].endswith("-- a steward's change")      # kept as the steward left it
         m = db.query(BusinessMeasure).filter(BusinessMeasure.connection_id == conn_id, BusinessMeasure.key == "net_sales").one()
         assert m.status == "approved" and m.version == 2 and "credit notes" in m.approved["formula"]

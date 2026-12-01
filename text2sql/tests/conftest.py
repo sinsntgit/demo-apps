@@ -11,6 +11,8 @@ os.environ["T2S_ADMIN_EMAIL"] = "admin@test.local"
 os.environ["T2S_ADMIN_PASSWORD"] = "Admin-Passw0rd!"
 os.environ["T2S_SECRET_KEY"] = "test-secret-key"
 os.environ.pop("T2S_DATABASE_URL", None)
+if os.environ.get("T2S_TEST_META_DB"):          # run the whole suite with AskData's own data in PostgreSQL (an empty database)
+    os.environ["T2S_DATABASE_URL"] = os.environ["T2S_TEST_META_DB"]
 
 FAKE_PORT = 8791
 H = {"X-Requested-With": "fetch"}

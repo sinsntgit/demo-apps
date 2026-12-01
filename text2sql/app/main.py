@@ -2,7 +2,7 @@ import logging
 import os
 import json
 import shutil
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -126,8 +126,52 @@ def _first_company():
         log.info("Multi-company upgrade: existing data is now company '%s'", c.name)
 
 
+@contextmanager
+def _startup_lock():
+    """One process at a time does the start-up work (tables, first administrator, samples, upgrades). With several app
+    processes (uvicorn --workers N) they all start together; without this they raced on a new database and failed.
+    PostgreSQL: an advisory lock. SQLite: a lock file in the data folder (a stale one, older than 10 minutes, is taken over)."""
+    import time
+    from sqlalchemy import text
+    if engine.dialect.name == "postgresql":
+        with engine.connect() as c:
+            c.execute(text("SELECT pg_advisory_lock(727410)"))
+            try:
+                yield
+            finally:
+                c.execute(text("SELECT pg_advisory_unlock(727410)"))
+                c.commit()
+        return
+    path = config.DATA_DIR / "startup.lock"
+    deadline = time.time() + 900
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime > 600:
+                    path.unlink(missing_ok=True)
+                    continue
+            except FileNotFoundError:
+                continue
+            if time.time() > deadline:
+                raise RuntimeError(f"Another AskData process is still starting (lock file {path}). If none is running, delete that file.")
+            time.sleep(0.5)
+    try:
+        yield
+    finally:
+        os.close(fd)
+        path.unlink(missing_ok=True)
+
+
 def bootstrap():
     """Create tables; on first run add the first company, its platform administrator and sample data models."""
+    with _startup_lock():
+        _bootstrap()
+
+
+def _bootstrap():
     Base.metadata.create_all(engine)
     upgrade_schema()
     from .models import Company
@@ -278,6 +322,39 @@ def add_samples(company_id: int):
         add_sample_model(f, company_id)
         add_sample_measures(f, company_id)
         add_sample_report(f, company_id)
+    add_predictive_examples(company_id)
+
+
+def add_predictive_examples(company_id: int):
+    """Verified predictive questions for the bundled samples (sample_data/predictive_examples.json: forecast, classification,
+    regression, clustering, anomaly - each checked on its data) - once per company and file version, into each installed sample
+    that does not have the question yet, so new and existing installations get them. Asked with "Use predictive capability"."""
+    from .models import Setting
+    path = config.BASE_DIR / "sample_data" / "predictive_examples.json"
+    if not path.is_file():
+        return
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    flag = _sample_flag(f"predictive_examples:v{spec.get('version', 1)}", company_id)
+    with SessionLocal() as db:
+        if db.get(Setting, flag):
+            return
+        added = 0
+        for name, examples in spec.get("samples", {}).items():
+            conn = db.scalar(select(Connection).where(Connection.company_id == company_id, Connection.name == name,
+                                                      Connection.db_type == "files"))
+            if conn is None:
+                continue                                 # not installed, or deleted by the company's admin
+            have = {(q or "").strip().lower() for q in db.scalars(select(TrainingItem.question).where(
+                TrainingItem.connection_id == conn.id, TrainingItem.kind == "sql_pair"))}
+            for e in examples:
+                if e["question"].strip().lower() not in have:
+                    db.add(TrainingItem(connection_id=conn.id, kind="sql_pair", question=e["question"], sql=e["sql"],
+                                        content=json.dumps(e["analysis"])))
+                    added += 1
+        db.add(Setting(key=flag, value={"v": True, "added": added}))
+        db.commit()
+        if added:
+            log.info("Added %d predictive example(s) to the samples of company #%s", added, company_id)
 
 
 

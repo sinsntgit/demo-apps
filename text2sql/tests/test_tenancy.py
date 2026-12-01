@@ -223,7 +223,7 @@ except sqlite3.IntegrityError:
 print('fk', c.execute('pragma foreign_key_check').fetchall(), c.execute('pragma integrity_check').fetchone())
 """ % db
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=".",
-                         env={**__import__("os").environ, "T2S_DATA_DIR": str(tmp_path), "T2S_ADMIN_PASSWORD": "Upgrade-Passw0rd"})
+                         env={k: v for k, v in __import__("os").environ.items() if k != "T2S_DATABASE_URL"} | {"T2S_DATA_DIR": str(tmp_path), "T2S_ADMIN_PASSWORD": "Upgrade-Passw0rd"})   # an old SQLite folder
     assert out.returncode == 0, out.stderr[-800:]
     o = out.stdout
     assert "companies [(1, 'Default company')]" in o
@@ -334,7 +334,9 @@ def test_a_new_data_model_never_inherits_a_deleted_ones_files(admin):
     folder.mkdir(parents=True)                              # what older versions left behind
     (folder / "left_over.csv").write_bytes(b"a\n1\n")
     b = client.post("/api/connections", headers=H, json={"name": "Fresh files", "db_type": "files", "config": {}}).json()
-    assert b["id"] == a["id"]                               # SQLite reuses the freed id: the case that leaked
+    from app import db as app_db
+    if app_db._is_sqlite:
+        assert b["id"] == a["id"]                           # SQLite reuses the freed id: the case that leaked (PostgreSQL never does)
     stale = config.FILES_DIR / str(b["id"])
     assert not (stale / "left_over.csv").exists() and not (stale / "secret_salaries.csv").exists()
     client.post(f"/api/connections/{b['id']}/sync", headers=H)

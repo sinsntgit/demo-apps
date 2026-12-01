@@ -95,8 +95,9 @@ Python 3.11+ · FastAPI · SQLAlchemy 2 (metadata store: SQLite by default, Post
 
 | File | Responsibility |
 |---|---|
-| `main.py` | App, security-header/CSRF middleware, `bootstrap()` (create tables, first admin, retail sample), `add_sample_model()` (adds a bundled sample such as the SAP one once per installation, new or existing — a `sample_added:*` setting stops a deleted sample coming back), `upgrade_schema()` (adds new columns to existing tables; migrates legacy settings), `add_sample_additions()` (training items marked `added_in` in a sample spec, added once per company to an installed sample when its question/title is missing - e.g. the SAP trial balance), starts the report scheduler. |
-| `config.py` | Env vars, data dirs, `DEFAULT_SETTINGS` (admin-editable settings and their defaults). |
+| `main.py` | App, security-header/CSRF middleware, `bootstrap()` (under `_startup_lock`: a PostgreSQL advisory lock or a lock file, so `--workers N` processes do not race on a new database; create tables, first admin, retail sample), `add_predictive_examples()` (sample_data/predictive_examples.json: verified forecast/classification/regression/clustering/anomaly questions per sample, once per company and file version; `tests/test_predictive_examples.py` requires a meaningful result for each), `add_sample_model()` (adds a bundled sample such as the SAP one once per installation, new or existing — a `sample_added:*` setting stops a deleted sample coming back), `upgrade_schema()` (adds new columns to existing tables; migrates legacy settings), `add_sample_additions()` (training items marked `added_in` in a sample spec, added once per company to an installed sample when its question/title is missing - e.g. the SAP trial balance), starts the report scheduler. |
+| `config.py` | Env vars, data dirs, `DEFAULT_SETTINGS` (admin-editable settings and their defaults). `DATABASE_URL` = `T2S_DATABASE_URL`, else the installer's `data/database.json` (PostgreSQL URL encrypted with a key derived from the secret), else SQLite. |
+| `install.py` | `python -m app.install`: SQLite or PostgreSQL for AskData's own data (interactive, or `--sqlite` / `--postgres --host --database --user [--copy-data]`, password from `T2S_PG_PASSWORD`); `check_postgres` (driver, connect, may create tables), `copy_data` (every model table from SQLite into an empty PostgreSQL database, columns both have, sequences reset; refuses a database that already has users). `tests/test_install.py` (needs `T2S_TEST_PG_ADMIN`). |
 | `db.py` / `models.py` | Engine/session; all tables. `now()` is naive UTC everywhere. |
 | `security.py` | bcrypt passwords + policy, JWT session cookie, TOTP + recovery codes, Fernet encryption, lockout, in-memory rate limiter. |
 | `deps.py` | `current_user` (also enforces forced password change / mandatory 2FA on every request), role guards, `get_settings`, `audit`, `can_use` (data-model access incl. groups). |
@@ -142,7 +143,7 @@ still shows/stores at most `max_rows`. A failed analysis never fails the answer.
 
 `engine.answer_source` labels each successful run (`context.source`: demo when `LLMModel.is_demo`, edited, verified = same canonical
 SQL as an approved example via `_sql_key`, else live); `run_dto` exposes it as `answer_source` (removed for results-only users by `shaped`).
-`QueryRun` is at once the chat message, the audit record and the dashboard row. `run_dto` recomputes
+`chat.ask` writes nothing before the answer is ready (a new chat is added with its first run, then one short write): an open write held SQLite's lock for the whole model call and other people's questions failed with "database is locked"; SQLite `busy_timeout` is 30 s. One process on SQLite, several only on PostgreSQL (both checked with 40 simultaneous questions). `QueryRun` is at once the chat message, the audit record and the dashboard row. `run_dto` recomputes
 the summary on read so old chats benefit from summary improvements.
 
 ### Results-only users and reported problems
@@ -301,6 +302,8 @@ tests/e2e/run.sh                          # browser suites against a fresh insta
 tests/e2e/run.sh reports                  # one suite: features | reports | groups | predictive | sharing | rephrase | resultsonly | tenancy | graph | combined | bi | accuracy | answers | session
 T2S_TEST_PG=reader:r3ader@host:5432/shop T2S_TEST_PG_OWNER=writer:wr1ter python -m pytest tests/test_postgres.py
                                           # live Postgres, optional; set up with tests/fixtures/pg_shop.sql
+T2S_TEST_META_DB=postgresql+psycopg2://u:p@host/empty_db python -m pytest -q   # the whole suite with AskData's own data in PostgreSQL
+T2S_TEST_PG_ADMIN=postgresql+psycopg2://u:p@host/postgres python -m pytest tests/test_install.py   # installer: SQLite -> PostgreSQL copy
 ```
 
 - `tests/fake_llm.py` is a stand-in model (OpenAI- and Anthropic-shaped endpoints) with canned SQL for
@@ -413,6 +416,8 @@ No filler, no internal identifiers, no claiming more than the checks showed.
   email against a local test server, row filters, group access, schema upgrade of an older database.
 - **Not** run against live servers: MySQL, SingleStore, SQL Server, Oracle, Snowflake (same SQLAlchemy
   path as Postgres, own drivers).
+- AskData's own data in PostgreSQL 16: the whole pytest suite passes (`T2S_TEST_META_DB`), the installer's SQLite → PostgreSQL copy
+  (`test_install.py`), and 3 workers with 40 simultaneous questions (no errors). Browser suites run on SQLite only.
 - **Not** run against the real services: Anthropic / OpenAI APIs (stand-in servers only), a real
   SMTP provider, Docker image and compose file, Python 3.14 (developed on 3.13).
 - Predictive analysis is verified on the sample data with a stand-in model only: whether a real model

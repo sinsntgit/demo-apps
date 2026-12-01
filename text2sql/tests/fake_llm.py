@@ -96,6 +96,22 @@ def _sap_examples() -> dict:
 SAP = _sap_examples()       # question -> [verified SQL]; several samples ask the same question ("What is monthly net sales?")
 
 
+def _predictive_examples() -> dict:
+    """The samples' verified predictive questions (sample_data/predictive_examples.json): exact question -> [(sql, analysis)]."""
+    out = {}
+    try:
+        spec = json.load(open(os.path.join(os.path.dirname(__file__), "..", "sample_data", "predictive_examples.json"), encoding="utf-8"))
+        for examples in spec["samples"].values():
+            for e in examples:
+                out.setdefault(e["question"].strip().lower().rstrip("?"), []).append((e["sql"], e["analysis"]))
+    except Exception:
+        pass
+    return out
+
+
+PREDICTIVE_EXAMPLES = _predictive_examples()
+
+
 def _tables(sql: str) -> set:
     ctes = set(re.findall(r"(?:WITH|,)\s+([a-z_][a-z0-9_]*)\s+AS\s*\(", sql, re.I))
     return {t.lower() for t in re.findall(r"(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)", sql, re.I)} - {c.lower() for c in ctes}
@@ -267,6 +283,12 @@ def answer(system: str, user: str) -> dict:
         sql = "SELECT status, COUNT(*) AS orders FROM orders GROUP BY status" if repairing \
             else "SELECT no_such_column FROM orders"
         return {"sql": sql, "explanation": "Counts orders by status.", "followups": ["Which status is most common?"]}
+    exact = PREDICTIVE_EXAMPLES.get(question.strip().rstrip("?"))
+    if exact:                                            # a sample's verified predictive question, before the keyword rules below
+        sql = _pick([s for s, _ in exact], system + user)
+        analysis = next(a for s, a in exact if s == sql)
+        return {"sql": sql, "explanation": f"Prepares the data for a {analysis['type']} analysis.", "analysis": analysis,
+                "followups": ["What drives this?", "Any unusual days?"]}
     for key, sql, analysis in PREDICTIVE:
         if key in question:
             return {"sql": sql, "explanation": f"Prepares the data for a {analysis['type']} analysis.", "analysis": analysis,

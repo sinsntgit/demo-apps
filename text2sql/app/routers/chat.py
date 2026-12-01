@@ -269,10 +269,9 @@ def ask(body: AskIn, request: Request, user: User = Depends(current_user), db: S
         history = [r for r in conv.runs if r.status == "success"]
     else:
         conv = Conversation(user_id=user.id, connection_id=conn.id, title=question[:80])
-        db.add(conv)
-        db.flush()
         history = []
-
+    # Nothing is written until the answer is ready: the AI model and the query can take many seconds, and an open write
+    # would hold SQLite's lock that long, making other people's questions fail with "database is locked" (multi-user test).
     run = QueryRun(conversation_id=conv.id, user_id=user.id, connection_id=conn.id, model_id=model.id, company_id=conn.company_id,
                    model_label=model.name, question=question, attempts=0, input_tokens=0, output_tokens=0,
                    llm_ms=0, cost=0.0)
@@ -280,7 +279,6 @@ def ask(body: AskIn, request: Request, user: User = Depends(current_user), db: S
         log = db.get(RephraseLog, body.rephrase_id)
         if log and log.user_id == user.id:
             log.used, run.rephrase_id = True, log.id
-    db.add(run)
     # predictive analysis is used only when the user ticked it for this question and an admin allows it
     gen_cfg = {**cfg, "predictive_enabled": bool(cfg["predictive_enabled"] and body.predictive)}
     if combined:
@@ -291,6 +289,12 @@ def ask(body: AskIn, request: Request, user: User = Depends(current_user), db: S
         prompt = engine.generate(db, run, conn, model, history, gen_cfg)
         if prompt and not review_first:
             engine.execute(db, run, conn, cfg, model, prompt, user=user)
+    if conv.id is None:                                      # a new chat: saved together with its first answer
+        db.add(conv)
+        db.flush()
+        run.conversation_id = conv.id
+    db.add(run)
+    db.flush()                                               # the run's number, for the audit entries below
     conv.updated_at = now()
     audit(db, request, user, "query.asked", conn.name, f"run status={run.status}")
     _audit_blocked(db, request, user, conn, run)
