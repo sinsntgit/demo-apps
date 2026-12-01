@@ -95,7 +95,7 @@ Python 3.11+ · FastAPI · SQLAlchemy 2 (metadata store: SQLite by default, Post
 
 | File | Responsibility |
 |---|---|
-| `main.py` | App, security-header/CSRF middleware, `bootstrap()` (create tables, first admin, retail sample), `add_sample_model()` (adds a bundled sample such as the SAP one once per installation, new or existing — a `sample_added:*` setting stops a deleted sample coming back), `upgrade_schema()` (adds new columns to existing tables; migrates legacy settings), starts the report scheduler. |
+| `main.py` | App, security-header/CSRF middleware, `bootstrap()` (create tables, first admin, retail sample), `add_sample_model()` (adds a bundled sample such as the SAP one once per installation, new or existing — a `sample_added:*` setting stops a deleted sample coming back), `upgrade_schema()` (adds new columns to existing tables; migrates legacy settings), `repair_sample_files()` (every start-up: an installed bundled sample's 0-byte files - or all files when its managed folder has none - are copied back from `sample_data/` and the schema reloaded; files with content and admin server folders are never touched; owner-reported empty SAP CSVs; `tests/test_sample_repair.py`), starts the report scheduler. |
 | `config.py` | Env vars, data dirs, `DEFAULT_SETTINGS` (admin-editable settings and their defaults). |
 | `db.py` / `models.py` | Engine/session; all tables. `now()` is naive UTC everywhere. |
 | `security.py` | bcrypt passwords + policy, JWT session cookie, TOTP + recovery codes, Fernet encryption, lockout, in-memory rate limiter. |

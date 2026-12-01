@@ -137,6 +137,55 @@ def bootstrap():
     if first:
         add_samples(first)
     set_sample_industries()
+    repair_sample_files()
+
+
+def repair_sample_files():
+    """Owner-reported: the SAP sample's CSV files were empty on an existing installation. For every installed bundled sample
+    (an Excel/CSV data model with a sample's name and the app-managed folder), copy back each file that is missing from an
+    otherwise empty folder or is 0 bytes, from the app's own copy - never over a file that has content, never into a server
+    folder - and reload its schema. An empty file in the app's own copy (an incomplete download) is logged, not copied."""
+    import json
+    from .db import now
+    samples = {"Sample: Retail sales": config.BASE_DIR / "sample_data" / "retail"}
+    for spec_path in (config.BASE_DIR / "sample_data").glob("*_training.json"):
+        try:
+            spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if spec.get("name") and spec.get("folder"):
+            samples[spec["name"]] = config.BASE_DIR / "sample_data" / spec["folder"]
+    with SessionLocal() as db:
+        for conn in db.scalars(select(Connection).where(Connection.db_type == "files", Connection.name.in_(list(samples)))):
+            bundled = samples[conn.name]
+            try:
+                cfg = security.decrypt_json(conn.config_enc) if conn.config_enc else {}
+            except Exception:
+                continue
+            if cfg.get("folder") or not bundled.is_dir():
+                continue                                    # a server folder an admin chose is never touched
+            dest = config.FILES_DIR / str(conn.id)
+            have = {p.name: p for p in dest.glob("*")} if dest.is_dir() else {}
+            empty_folder = not any(p.suffix.lower() in (".csv", ".xlsx", ".xls", ".parquet", ".tsv") for p in have.values())
+            fixed = []
+            for src in sorted(bundled.glob("*.csv")):
+                if src.stat().st_size == 0:
+                    log.warning("The app's own copy of %s is empty - the download of the app looks incomplete; download it again.", src)
+                    continue
+                cur = have.get(src.name)
+                if (cur is None and empty_folder) or (cur is not None and cur.is_file() and cur.stat().st_size == 0):
+                    dest.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(src, dest / src.name)
+                    fixed.append(src.name)
+            if fixed:
+                from . import connectors
+                try:
+                    conn.schema_json = connectors.introspect(conn, {})
+                    conn.schema_synced_at = now()
+                except Exception as e:
+                    log.warning("Sample data model %s could not be reloaded: %s", conn.name, e)
+                db.commit()
+                log.info("Restored %d empty or missing file(s) of %s: %s", len(fixed), conn.name, ", ".join(fixed))
 
 
 SAMPLE_INDUSTRIES = {"Sample: FMCG distribution": "distribution", "Sample: Retail sales": "retail"}
