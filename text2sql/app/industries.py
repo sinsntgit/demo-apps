@@ -27,7 +27,7 @@ _RECEIVABLES = ["outstanding", "overdue", "ageing", "aging", "receivable", "coll
                 "days overdue", "due"]
 _PROFIT = ["profit", "margin", "cogs", "cost"]
 _RECV_DESC = ""
-_RANKINGS = "Rankings are short lists; the full lists are in the appendix."
+_RANKINGS = "Rankings and statements by customer, product or account."
 
 BUILT_IN = {
     "general": {"name": "General business", "kpi_title": "Key figures", "kpi_words": ["sales", "revenue", "profit", "outstanding"], "sections": [

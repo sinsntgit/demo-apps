@@ -246,7 +246,7 @@
 <section id="table" data-title="Table, summary &amp; export">
 <h2>Table, summary and export</h2>
 <h3>Table</h3>
-<p>Click a column heading to sort; click again to reverse. Results longer than 50 rows are paged. Empty values show as <i>null</i>.</p>
+<p>Click a column heading to sort; click again to reverse. Results longer than 50 rows are paged. In reports, tables show every row of their answer (up to 500), on screen, in the PDF and in PowerPoint (split over several slides); the PDF prints up to 12 columns per table, and the Excel export always has every row and column. A table’s <b>Rows to show</b> in the editor can make it shorter. Empty values show as <i>null</i>.</p>
 <h3>Summary</h3>
 <p>The Summary explains in words what the result shows. It looks at the shape of the result and writes the explanation that fits:</p>
 <table>
@@ -521,7 +521,7 @@
 <h3>PDF, PowerPoint and table exports</h3>
 <ul>
 <li><b>⬇ Export → PDF</b> is made on the server with <i>your</i> figures. Every page shows the report title and its period at the top, and at the bottom when it was generated, for whom, when the data was refreshed, and the page number. Tables that run over a page repeat their headings; KPI cards, headings and short tables are never split from what follows. It ends with <b>Notes and caveats</b>: how the figures were made, which answers were left out and which columns changed.</li>
-<li><b>For an executive review</b>, the <b>PDF</b> is the main part only - three to five pages for the six FMCG answers - and <b>PDF — with the appendix</b> adds the detail tables after it. <b>PowerPoint…</b> first shows the slides it will make: about five to eight for the main part (title, executive summary with the KPI cards, one slide per topic with two charts - or a chart and a short table - side by side, management attention, definitions and caveats); tick <b>Include the appendix</b> to add the detail slides, then <b>⬇ Download</b>.</li>
+<li><b>For an executive review</b>, the <b>PDF</b> is the main part only - every table with <b>all</b> its rows (up to 500 per table, as in the Excel export), so its length depends on the answers - and <b>PDF — with the appendix</b> adds the detail tables after it. <b>PowerPoint…</b> first shows the slides it will make: about five to eight for the main part (title, executive summary with the KPI cards, one slide per topic with two charts - or a chart and a short table - side by side, management attention, definitions and caveats); tick <b>Include the appendix</b> to add the detail slides, then <b>⬇ Download</b>.</li>
 <li><b>PowerPoint (.pptx)</b> is also made on the server with your figures, on your company's PowerPoint template when one is uploaded (otherwise the standard 16:9 design with your logo): a title slide, then for each section a slide with its KPI cards and statements, one slide per chart with the statements based on it beside it, the tables (over several slides when long), and a <b>Notes and caveats</b> slide. Statements keep their labels; reports in rupees use lakh and crore; illustrative data is said on the title slide and in every footer.</li>
 <li><b>Excel — every table</b> gives one sheet per question (with readable column headings) and an <i>About</i> sheet: report, version, period, who it was generated for and when. No SQL is included. <b>CSV</b> gives one question's table.</li>
 <li>Every export is recorded in the audit log. People the report is shared with get their own figures, filtered by their access.</li>

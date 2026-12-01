@@ -1,5 +1,6 @@
 import logging
 import os
+import json
 import shutil
 from contextlib import asynccontextmanager
 
@@ -137,6 +138,41 @@ def bootstrap():
     if first:
         add_samples(first)
     set_sample_industries()
+    show_all_table_rows()
+
+
+def show_all_table_rows():
+    """Owner: report tables must show every record, as the Excel export does. Executive-layout reports saved before this
+    showed 10 rows per table in the main part and 50 in the appendix (the layout's old defaults); once, those tables are
+    switched to every row. A row count a person chose in the editor (any other number, or their own tables) is kept."""
+    from .models import Report, Setting
+    from . import bi
+    flag = "upgrade:bi_tables_all_rows"
+    with SessionLocal() as db:
+        if db.get(Setting, flag):
+            return
+        changed = 0
+        for r in db.scalars(select(Report).where(Report.kind == "bi")):
+            spec = r.spec or {}
+            if spec.get("layout") != "executive":
+                continue
+            new = json.loads(json.dumps(spec))
+            for sec in new.get("sections", []):
+                if sec.get("description") == "Rankings are short lists; the full lists are in the appendix.":
+                    sec["description"] = "Rankings and statements by customer, product or account."
+                for c in sec.get("components", []):
+                    d = c.get("data") or {}
+                    cid = str(c.get("component_id", ""))
+                    if c.get("type") == "table" and ((cid.startswith("x_table_") and d.get("max_rows") == 10) or
+                                                     (cid.startswith("x_detail_") and d.get("max_rows") == 50)):
+                        d["max_rows"] = bi.MAX_TABLE_ROWS
+                        changed += 1
+            if new != spec:
+                r.spec = new
+        db.add(Setting(key=flag, value={"v": True, "tables": changed}))
+        db.commit()
+        if changed:
+            log.info("Report tables now show every row: %d table(s) updated", changed)
 
 
 SAMPLE_INDUSTRIES = {"Sample: FMCG distribution": "distribution", "Sample: Retail sales": "retail"}

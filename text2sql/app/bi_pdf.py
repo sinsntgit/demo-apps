@@ -98,6 +98,9 @@ def blank_text(meta: dict) -> str:
     return "n/a" if ratio else "(blank)"
 
 
+MAX_PDF_COLUMNS = 12      # beyond this a portrait page cannot be read; the Excel export always has every column
+
+
 def table_cells(c: dict, res: dict, value: dict) -> dict:
     """A table part as text (PDF and PowerPoint): headings, right-aligned flags, formatted rows, a totals row and notes."""
     d = c["data"]
@@ -108,7 +111,7 @@ def table_cells(c: dict, res: dict, value: dict) -> dict:
         si = d["columns"].index(d["sort_column"])
         rows.sort(key=lambda r: (r[si] is None, r[si] if r[si] is not None else 0), reverse=d.get("sort") != "asc")
     shown = rows[:d.get("max_rows") or 25]
-    cols = d["columns"][:9]
+    cols = d["columns"][:MAX_PDF_COLUMNS]
     metas = [_meta(res, n) for n in cols]
     cur = (res.get("contract") or {}).get("reporting_context", {}).get("currency")
     numeric = [m.get("semantic_type") in ("currency", "quantity", "percentage", "number") for m in metas]

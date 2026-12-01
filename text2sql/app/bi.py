@@ -36,7 +36,9 @@ UNSAFE = re.compile(r"<\s*[a-z/!?]|javascript:|vbscript:|data:\w+/|https?://|www
 _CURRENCY_WORDS = re.compile(r"(amount|amt|sales|revenue|turnover|value|cost|cogs|price|profit|margin_amount|balance|spend|"
                              r"receivable|payable|outstanding|overdue|netwr|dmbtr|wrbtr|income|expense|budget|target_value|"
                              r"invoice_total|gross|net\b|_net|net_|credit_limit|over_limit|collected|exposure)", re.I)
-_PERCENT_WORDS = re.compile(r"(pct|percent|percentage|share|margin(?!_amount)|rate|ratio|growth|yoy|mom|conversion)", re.I)
+_PERCENT_WORDS = re.compile(r"(pct|percent|percentage|share|margin(?!_amount)|rate|ratio|conversion)", re.I)
+_PERIOD_WORDS = re.compile(r"(growth|yoy|mom)", re.I)              # a percentage only when the name does not say it is an amount
+_AMOUNT_WORDS = re.compile(r"(change|diff|delta|amount|value|abs)", re.I)   # yoy_change = 912,506.68 is an amount, not 912,506.7%
 _QUANTITY_WORDS = re.compile(r"(count|qty|quantity|units|orders|invoices|tickets|customers|items|lines|number_of|num_|n_)", re.I)
 _ID_WORDS = re.compile(r"(?:^|_)(id|code|no|nr|number|key|sku|kunnr|vbeln|matnr|belnr)$", re.I)
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
@@ -63,7 +65,7 @@ def column_meta(columns: list[dict], rows: list[list], currency: str = "") -> li
         elif name == time_col:
             sem = "time"
         elif summarize.is_measure(c):
-            if _PERCENT_WORDS.search(name):
+            if _PERCENT_WORDS.search(name) or (_PERIOD_WORDS.search(name) and not _AMOUNT_WORDS.search(name)):
                 sem = "percentage"
             elif currency and _CURRENCY_WORDS.search(name):
                 sem = "currency"
@@ -650,7 +652,7 @@ def _table(data, res, where, r):
     if not cols:
         r.err(where, "has no columns - removed.")
         return None
-    out = {"columns": cols, "max_rows": data.get("max_rows") if isinstance(data.get("max_rows"), int) and 1 <= data["max_rows"] <= MAX_TABLE_ROWS else 25}
+    out = {"columns": cols, "max_rows": data.get("max_rows") if isinstance(data.get("max_rows"), int) and 1 <= data["max_rows"] <= MAX_TABLE_ROWS else MAX_TABLE_ROWS}   # default: every row
     if data.get("sort_column"):
         m = _col(res, data["sort_column"], where, r, "sort_column")
         if m is None:

@@ -42,7 +42,8 @@ def test_the_review_is_grouped_by_topic_not_one_part_per_question(cfo):
     appendix = [s for s in spec["sections"] if s["role"] == "appendix"]
     assert appendix and sorted(c["data"]["result_id"] for s in appendix for c in s["components"]) == sorted(ids)
     tables = {c["data"]["result_id"]: c for s in _main(spec) for c in s["components"] if c["type"] == "table"}
-    assert all(t["data"]["max_rows"] <= 10 for t in tables.values())                    # rankings are short in the main part
+    from app import bi
+    assert all(t["data"]["max_rows"] == bi.MAX_TABLE_ROWS for t in tables.values())     # every row (owner: not just 10)
 
 
 def test_key_figures_are_never_totals_of_a_top_n_list(cfo):
@@ -73,13 +74,13 @@ def test_the_executive_summary_has_three_to_five_findings_and_says_who_wrote_wha
     assert "City Fresh Mart" not in sent                                                 # still names only for the AI
 
 
-def test_the_pdf_is_three_to_five_pages_with_the_appendix_on_request(cfo):
+def test_the_pdf_has_a_short_main_part_with_the_appendix_on_request(cfo):
     import pypdfium2
     c, rid = cfo["c"], cfo["id"]
     short = c.get(f"/api/bi/reports/{rid}/pdf").content
     full = c.get(f"/api/bi/reports/{rid}/pdf", params={"appendix": True}).content
     n_short, n_full = len(pypdfium2.PdfDocument(short)), len(pypdfium2.PdfDocument(full))
-    assert 3 <= n_short <= 5 and n_full > n_short
+    assert 3 <= n_short <= 9 and n_full > n_short                     # every table row is printed, so longer than the old 3-5 pages
     text = _pdf_text(short)
     at = [text.index(t) for t in MAIN + ["Definitions and caveats", "Source and as-of"]]
     assert at == sorted(at)                                                              # in the reading order of the review

@@ -17,8 +17,8 @@ ATTENTION = ("Management attention", "Observations written by the AI are interpr
                                      "someone checks them. The report sets no owners or due dates.")
 KPI_DESC = "The latest period with the change on the one before. A caution marks a period that may not be complete yet."
 MAX_KPIS = 4
-TOP_ROWS = 10
-APPENDIX_ROWS = 50
+ALL_ROWS = 500          # tables show every row of the answer (bi.MAX_TABLE_ROWS) - owner: "show all records, not just 10"
+TOP_ROWS = APPENDIX_ROWS = ALL_ROWS
 
 
 def topic(contract: dict, industry: dict | None = None) -> str:
@@ -168,7 +168,7 @@ def executive(spec: dict, contracts: dict, audience: str = "", industry: dict | 
                                 "total_row": bool(not k.get("limit") and any(c.get("additive") for c in k["columns"]))},
                        "layout": _layout(12, len(tables))})
     appendix.append({"section_id": "x_appendix", "title": "Appendix: the answers in detail",
-                     "description": f"Each answer's rows (at most {APPENDIX_ROWS} per answer), as the main part used them.", "components": tables, "role": "appendix"})
+                     "description": "Each answer's rows in full, as the main part used them.", "components": tables, "role": "appendix"})
     return {"schema_version": spec.get("schema_version", "1.0"), "title": spec.get("title"), "description": spec.get("description", ""),
             "audience": spec.get("audience") or audience, "reporting_period": spec.get("reporting_period") or {},
             "source_result_ids": spec.get("source_result_ids") or list(contracts), "theme": spec.get("theme"), "layout": "executive",
