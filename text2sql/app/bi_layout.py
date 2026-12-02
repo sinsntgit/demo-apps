@@ -193,3 +193,126 @@ def concentration(contract: dict, rows: list[list]) -> str | None:
     who = contract["columns"][cat]["name"].replace("_", " ")
     listed = f"the {len(rows)} listed" if contract.get("limit") or contract.get("truncated") else f"all {len(rows)}"
     return f"Concentration: the top 5 by {who} hold {share:.0f}% of the {contract['columns'][amt]['name'].replace('_', ' ')} of {listed}."
+
+
+# ---- dashboards: pages of KPI cards, charts side by side, tables, and filters at the top --------------------------------
+def dashboard(contracts: dict, title: str = "", theme: str = "ocean", visuals: dict | None = None) -> dict:
+    """A first dashboard from the chosen answers (the editor changes it freely): an Overview page with KPI cards (with their
+    trend) and charts two per row, and a Details page with each answer's table (in-cell bars on its main figure).
+    Filters are suggested separately (suggest_filters)."""
+    kpis, charts, tables = [], [], []
+    for n, (rid, k) in enumerate(contracts.items(), 1):
+        k_parts, visual = _parts(n, rid, k, False)
+        k_parts, visual = _as_chosen((visuals or {}).get(rid), n, rid, k, k_parts, visual)
+        for c in k_parts:
+            c["data"]["sparkline"] = c["data"].get("aggregation") == "latest"
+            c["format"] = {"icon": _icon(c["data"]["value_column"])}
+        kpis += k_parts
+        for v in visual:
+            if v["type"] == "line_chart":
+                v["type"] = "area_chart"
+            if v["type"] in ("line_chart", "area_chart", "bar_chart", "donut_chart") or v["component_id"].startswith("x_list_"):
+                charts.append(v)
+            else:
+                tables.append(v)
+        main = _main_measure(k)
+        tables.append({"component_id": f"d_table_{n}", "type": "table", "title": (k.get("question") or rid).rstrip("?"),
+                       "data": {"result_id": rid, "columns": [c["name"] for c in k["columns"]], "max_rows": ALL_ROWS,
+                                **({"bars": [main["name"]]} if main else {})}, "layout": _layout(12, 0)})
+    seen, chosen = set(), []
+    for c in sorted(kpis, key=lambda c: not c["data"].get("sparkline")):      # a figure with its trend first
+        if c["data"]["value_column"] not in seen and len(chosen) < MAX_KPIS:
+            seen.add(c["data"]["value_column"])
+            chosen.append(c)
+    for c in charts:
+        c["layout"] = _layout(12 if c["type"] == "table" or len(charts) == 1 else 6, 0)
+    tables = [t for t in tables if not t["component_id"].startswith("x_table_")]     # the Details page has every answer's table
+    ordered = lambda comps: [{**c, "layout": {**c["layout"], "order": i}} for i, c in enumerate(comps)]   # noqa: E731
+    sections = []
+    if chosen:
+        sections.append({"section_id": "d_kpis", "title": "", "components": ordered(chosen), "page": "overview"})
+    if charts:
+        sections.append({"section_id": "d_charts", "title": "", "components": ordered(charts), "page": "overview"})
+    sections.append({"section_id": "d_details", "title": "", "components": ordered(tables), "page": "details"})
+    return {"schema_version": "1.0", "title": title or "Dashboard", "description": "", "layout": "dashboard", "theme": theme,
+            "pages": [{"page_id": "overview", "title": "Overview"}, {"page_id": "details", "title": "Details"}],
+            "source_result_ids": list(contracts), "filters": [], "sections": sections}
+
+
+def _as_chosen(choice, n, rid, k, kpis, visual):
+    """The KPI cards and visual for an answer when the person chose how to show it (kpi, trend, bar, donut, table)."""
+    if not choice:
+        return kpis, visual
+    main = _main_measure(k)
+    cat = next((c for c in k["columns"] if c["semantic_type"] in ("category", "identifier")), None)
+    q = (k.get("question") or "").rstrip("?")
+    if choice == "kpi":
+        return (kpis, []) if kpis else ([], [_table(n, rid, k, q, 12)])
+    if choice == "trend":
+        return kpis, [v for v in visual if v["type"] in ("line_chart", "area_chart")] or visual
+    if choice == "table":
+        return [], [_table(n, rid, k, q, 12)]
+    if main is None or cat is None:
+        return kpis, visual
+    if choice == "donut" and main.get("additive") and not main.get("negative") and cat.get("distinct", 99) <= 8 and not k.get("truncated"):
+        return [], [{"component_id": f"x_donut_{n}", "type": "donut_chart", "title": f"{_label(main['name'])} by {cat['name'].replace('_', ' ')}",
+                     "data": {"result_id": rid, "category_column": cat["name"], "value_column": main["name"]}, "layout": _layout(6, 1)}]
+    return [], [{"component_id": f"x_bars_{n}", "type": "bar_chart", "title": f"{_label(main['name'])} by {cat['name'].replace('_', ' ')}",
+                 "data": {"result_id": rid, "x_column": cat["name"], "series": [{"column": main["name"], "label": _label(main["name"])}],
+                          "orientation": "horizontal", "sort": "none" if cat.get("ranges") else "desc", "limit": 12}, "layout": _layout(6, 1)}]
+
+
+def _table(n, rid, k, title, span):
+    return {"component_id": f"x_list_{n}", "type": "table", "title": title,
+            "data": {"result_id": rid, "columns": [c["name"] for c in k["columns"]], "max_rows": ALL_ROWS}, "layout": _layout(span, 1)}
+
+
+_ICONS = (("profit", "profit"), ("margin", "percent"), ("pct", "percent"), ("rate", "percent"), ("target", "target"),
+          ("customer", "customers"), ("order", "orders"), ("unit", "units"), ("qty", "units"), ("stock", "stock"),
+          ("inventory", "stock"), ("overdue", "alert"), ("outstanding", "money"), ("sales", "sales"), ("revenue", "sales"),
+          ("premium", "money"), ("amount", "money"), ("days", "time"))
+
+
+def _icon(name: str) -> str:
+    n = name.lower()
+    return next((icon for word, icon in _ICONS if word in n), "growth")
+
+
+def suggest_filters(sources: dict, contracts: dict, tables_of) -> list[dict]:
+    """Filters worth offering on a dashboard of these answers, already linked per data model: a Year filter on the date
+    column the answers use, and up to three category filters (region, channel, category ...) found as columns of the
+    tables the answers read. `tables_of(connection_id)` gives {lower table: (table, {lower column: column, ...}, {lower column: type})}.
+    Only names are looked at, never data."""
+    import re as _re
+    by_conn: dict[int, list[str]] = {}
+    for rid, src in sources.items():
+        if src.get("plan"):
+            continue                                       # combined answers are not filtered (said on the dashboard)
+        by_conn.setdefault(src["connection_id"], []).append(src.get("sql") or "")
+    year_links, cats = [], {}
+    for cid, sqls in by_conn.items():
+        tables = tables_of(cid)
+        text = " ".join(sqls)
+        used = [t for t in tables.values() if _re.search(r"\b" + _re.escape(t[0].split(".")[-1]) + r"\b", text, _re.I)]
+        for t in used:                                     # every table the answers read by one of its date columns
+            col = next((col for low, col in t[1].items()
+                        if any(w in (t[2].get(low) or "").upper() for w in ("DATE", "TIME")) and _re.search(r"\b" + _re.escape(col) + r"\b", text, _re.I)), None)
+            if col and not any(x["source_id"] == cid and x["table"] == t[0] for x in year_links):
+                year_links.append({"source_id": cid, "table": t[0], "column": col})
+        for rid, k in contracts.items():
+            if sources.get(rid, {}).get("connection_id") != cid:
+                continue
+            for m in k["columns"]:
+                if m["semantic_type"] != "category" or not 2 <= m.get("distinct", 0) <= 30:
+                    continue
+                hit = next(((t[0], t[1][m["name"].lower()]) for t in used if m["name"].lower() in t[1]), None)
+                if hit:
+                    cats.setdefault(m["name"].lower(), {"label": m.get("label") or m["name"], "links": {}})["links"].setdefault(
+                        cid, {"source_id": cid, "table": hit[0], "column": hit[1]})
+    out = []
+    if year_links:
+        out.append({"filter_id": "year", "label": "Year", "kind": "year", "multi": True, "links": year_links})
+    for key, c in list(cats.items())[:3]:
+        out.append({"filter_id": ("f_" + _re.sub(r"[^a-z0-9_]", "_", key))[:40], "label": c["label"], "kind": "values", "multi": True,
+                    "links": list(c["links"].values())})
+    return out

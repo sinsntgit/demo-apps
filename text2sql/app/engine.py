@@ -340,7 +340,8 @@ def _mask(conn: Connection, checked, res: dict):
         res["columns"][i].pop("additive", None)
 
 
-def run_sql(db: Session, conn: Connection, sql: str, cfg: dict, user, spec: dict | None = None, plan: dict | None = None) -> dict:
+def run_sql(db: Session, conn: Connection, sql: str, cfg: dict, user, spec: dict | None = None, plan: dict | None = None,
+            extra_filters: list | None = None) -> dict:
     """Guard, apply the user's data filters, run and mask. Used for stored SQL (reports, shared chats).
     A combined data model runs its stored `plan` instead (every step guarded, filtered and masked for this user).
     With `spec`, also runs that predictive analysis on the fresh rows.
@@ -353,10 +354,12 @@ def run_sql(db: Session, conn: Connection, sql: str, cfg: dict, user, spec: dict
         res = planner.run(db, conn, planner.clean(plan, planner.members_by_alias(db, conn)), cfg, user, cap)
     else:
         checked = sqlguard.check(sql, conn.db_type)
-        to_run, applied = rowfilter.apply(checked, rowfilter.applicable(db, user, conn), conn.db_type, user)
+        # the person's data filters, and (dashboards) the filters they picked on the page - negative ids, reported apart
+        to_run, applied = rowfilter.apply(checked, rowfilter.applicable(db, user, conn) + list(extra_filters or []), conn.db_type, user)
         res = connectors.run_query(conn, security.decrypt_json(conn.config_enc), to_run, cap, cfg["query_timeout_s"])
         _mask(conn, checked, res)
-        res["filters"] = applied
+        res["filters"] = [i for i in applied if i > 0]
+        res["picked_filters"] = [i for i in applied if i < 0]
     res["summary"] = summarize.summarize(res["columns"], res["rows"], res["truncated"])
     res["row_count"] = len(res["rows"])
     if spec:

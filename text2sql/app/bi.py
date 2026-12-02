@@ -27,6 +27,9 @@ NUMBER_STYLES = ("plain", "compact", "currency", "percent")
 DATE_STYLES = ("day", "month", "quarter", "year")
 AGGREGATIONS = ("none", "sum", "avg", "min", "max", "count", "latest")
 KPI_DETAILS = ("period", "change", "definition", "source", "notes")    # what a KPI card shows under its figure (all by default)
+KPI_ICONS = ("sales", "target", "profit", "percent", "money", "orders", "customers", "units", "time", "alert", "growth", "stock")
+MAX_PAGES, MAX_FILTERS, MAX_FILTER_LINKS = 8, 6, 12
+FILTER_KINDS = ("values", "year", "date_range")       # a list to tick, years, or a from-to date range
 KINDS = ("fact", "interpretation", "recommendation")
 MAX_SERIES, MAX_DONUT, MAX_TABLE_ROWS = 8, 8, 500
 ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -204,12 +207,13 @@ def contract(db, run, conn, columns: list[dict], rows: list[list], truncated: bo
 # ---- the report specification v1.0 ----------------------------------------------------------------------------------------
 COMPONENTS = {
     # type: (allowed keys of "data", needs a result)
-    "kpi": ({"result_id", "value_column", "aggregation", "comparison"}, True),
+    "kpi": ({"result_id", "value_column", "aggregation", "comparison", "sparkline"}, True),
     "line_chart": ({"result_id", "x_column", "series", "split_column"}, True),
-    "bar_chart": ({"result_id", "x_column", "series", "orientation", "sort", "limit"}, True),
+    "area_chart": ({"result_id", "x_column", "series"}, True),
+    "bar_chart": ({"result_id", "x_column", "series", "orientation", "sort", "limit", "reference_column", "reference_label"}, True),
     "stacked_bar_chart": ({"result_id", "x_column", "split_column", "value_column", "orientation"}, True),
     "donut_chart": ({"result_id", "category_column", "value_column"}, True),
-    "table": ({"result_id", "columns", "sort_column", "sort", "total_row", "max_rows"}, True),
+    "table": ({"result_id", "columns", "sort_column", "sort", "total_row", "max_rows", "bars"}, True),
     "text_insight": (set(), False),
     "executive_summary": (set(), False),
     "recommendations": (set(), False),
@@ -217,12 +221,12 @@ COMPONENTS = {
     "filter_bar": (set(), False),
 }
 TOP_KEYS = {"schema_version", "report_id", "title", "description", "audience", "reporting_period", "currency", "source_result_ids",
-            "theme", "layout", "industry", "sections", "narrative", "warnings"}
-SECTION_KEYS = {"section_id", "title", "description", "components", "role"}
-LAYOUTS = ("standard", "executive")      # executive = the grouped review of bi_layout.py: short main part + appendix
+            "theme", "layout", "industry", "sections", "narrative", "warnings", "pages", "filters"}
+SECTION_KEYS = {"section_id", "title", "description", "components", "role", "page"}
+LAYOUTS = ("standard", "executive", "dashboard")   # executive = the grouped review of bi_layout.py; dashboard = pages + filters
 COMPONENT_KEYS = {"component_id", "type", "title", "subtitle", "data", "format", "layout", "text", "items", "kind", "evidence", "alt_text", "source"}
 SOURCES = ("computed", "ai", "user")     # who wrote a statement: the server from the data, the AI, or a person
-THEMES = ("enterprise_light", "enterprise_dark", "print")
+THEMES = ("enterprise_light", "enterprise_dark", "print", "ocean", "earth", "teal", "slate")   # the last four: dashboard colours
 
 
 class Report:
@@ -331,6 +335,20 @@ def validate(spec, results: dict[str, dict]) -> tuple[dict, list[str], list[str]
     if len({res["reporting_context"]["currency"] for res in results.values() if res["reporting_context"].get("currency")}) > 1:
         r.warn("report", "the selected results are in different currencies; amounts are shown in their own currency and never added up.")
 
+    pages = []
+    if out["layout"] == "dashboard":
+        for i, p in enumerate(spec.get("pages") if isinstance(spec.get("pages"), list) else [], 1):
+            if not isinstance(p, dict) or len(pages) >= MAX_PAGES:
+                r.warn("pages", f"page {i} ignored (at most {MAX_PAGES} pages).")
+                continue
+            pid = p.get("page_id") if isinstance(p.get("page_id"), str) and ID.match(p["page_id"]) else f"page_{i}"
+            if any(x["page_id"] == pid for x in pages):
+                pid = f"page_{i}"
+            pages.append({"page_id": pid, "title": _text(p.get("title"), 60, pid, r, "title") or f"Page {i}"})
+        if not pages:
+            pages = [{"page_id": "overview", "title": "Overview"}]
+        out["pages"] = pages
+        out["filters"] = validate_filters(spec.get("filters"), r)
     sections_in = spec.get("sections") if isinstance(spec.get("sections"), list) else []
     narrative = spec.get("narrative") if isinstance(spec.get("narrative"), dict) else {}
     if any(narrative.get(k) for k in ("executive_summary", "observations", "recommendations")):
@@ -358,6 +376,8 @@ def validate(spec, results: dict[str, dict]) -> tuple[dict, list[str], list[str]
         sec = {"section_id": sid, "title": _text(s.get("title"), 200, sid, r, "title"),
                "description": _text(s.get("description"), 400, sid, r, "description"), "components": [],
                "role": "appendix" if s.get("role") == "appendix" else "main"}
+        if pages:
+            sec["page"] = s.get("page") if any(p["page_id"] == s.get("page") for p in pages) else pages[0]["page_id"]
         for ci, c in enumerate(s.get("components") or [], 1):
             comp = _component(c, f"{sid} component {ci}", results, r, seen_ids, all_ids)
             if comp:
@@ -419,7 +439,12 @@ def _component_inner(c, where: str, results: dict, r: Report, seen: set, all_ids
     fmt = c.get("format") if isinstance(c.get("format"), dict) else {}
     out["format"] = {}
     if fmt:
-        fmt = _drop_unknown(fmt, {"number_style", "decimals", "currency", "date_style", "hide"}, where, r)
+        fmt = _drop_unknown(fmt, {"number_style", "decimals", "currency", "date_style", "hide", "icon"}, where, r)
+        if fmt.get("icon") is not None:
+            if fmt["icon"] in KPI_ICONS:
+                out["format"]["icon"] = fmt["icon"]
+            else:
+                r.warn(where, f"icon dropped: use one of {', '.join(KPI_ICONS)}.")
         if fmt.get("hide") is not None:                   # KPI card details left off: period, change, definition, source, notes
             hide = [x for x in fmt["hide"] if x in KPI_DETAILS] if isinstance(fmt["hide"], list) else []
             if hide:
@@ -469,7 +494,7 @@ def _component_inner(c, where: str, results: dict, r: Report, seen: set, all_ids
     if res["execution_status"] != "success":
         r.err(where, f"result {rid} did not run successfully - removed.")
         return None
-    checker = {"kpi": _kpi, "line_chart": _line, "bar_chart": _bar, "stacked_bar_chart": _stacked, "donut_chart": _donut,
+    checker = {"kpi": _kpi, "line_chart": _line, "area_chart": _area, "bar_chart": _bar, "stacked_bar_chart": _stacked, "donut_chart": _donut,
                "table": _table}[typ]
     clean = checker(data, res, where, r)
     if clean is None:
@@ -528,7 +553,11 @@ def _kpi(data, res, where, r):
     if comp and time is None:
         r.warn(where, "comparison dropped: the result has no time column to compare periods.")
         comp = None
-    return {"value_column": m["name"], "aggregation": agg, **({"comparison": comp} if comp else {})}
+    spark = bool(data.get("sparkline"))
+    if spark and time is None:
+        r.warn(where, "small trend chart dropped: the result has no time column.")
+        spark = False
+    return {"value_column": m["name"], "aggregation": agg, **({"comparison": comp} if comp else {}), **({"sparkline": True} if spark else {})}
 
 
 def _series(data, res, where, r):
@@ -574,6 +603,17 @@ def _line(data, res, where, r):
     return out
 
 
+def _area(data, res, where, r):
+    """A filled line over time: as a line chart, one or more series, never split."""
+    clean = _line({k: v for k, v in data.items() if k != "split_column"}, res, where, r)
+    if clean and len(clean["series"]) > 1:
+        names = [next(c for c in res["columns"] if c["name"] == s["column"]) for s in clean["series"]]
+        if not all(m["additive"] for m in names):
+            r.warn(where, "stacked areas add up; only the first series is kept because the others cannot be added.")
+            clean["series"] = clean["series"][:1]
+    return clean
+
+
 def _bar(data, res, where, r):
     x = _col(res, data.get("x_column"), where, r, "x_column")
     if x is None:
@@ -599,7 +639,17 @@ def _bar(data, res, where, r):
         sort = "none"
     if limit and res["truncated"]:
         r.warn(where, "the result was cut off at the row limit; a top-N may miss rows.")
-    return {"x_column": x["name"], "series": series, "orientation": orient, "sort": sort, **({"limit": limit} if limit else {})}
+    out = {"x_column": x["name"], "series": series, "orientation": orient, "sort": sort, **({"limit": limit} if limit else {})}
+    if data.get("reference_column"):          # a dashed marker per bar: a target, budget or last period, in the same unit
+        ref = _col(res, data["reference_column"], where, r, "reference_column")
+        if ref is None or not _numeric(ref):
+            r.err(where, "reference_column must be a number in the same unit as the bars - removed.")
+            return None
+        if not _same_unit([next(c for c in res["columns"] if c["name"] == s["column"]) for s in series] + [ref], where, r):
+            return None
+        out["reference_column"] = ref["name"]
+        out["reference_label"] = _text(data.get("reference_label"), 40, where, r, "reference_label") or ref["label"]
+    return out
 
 
 def _stacked(data, res, where, r):
@@ -658,6 +708,16 @@ def _table(data, res, where, r):
         if m is None:
             return None
         out["sort_column"], out["sort"] = m["name"], data.get("sort") if data.get("sort") in ("asc", "desc") else "desc"
+    if data.get("bars"):                      # numeric columns drawn as bars inside their cells
+        bars = []
+        for n in data["bars"] if isinstance(data["bars"], list) else []:
+            m = next((c for c in res["columns"] if c["name"] == n and c["name"] in cols), None)
+            if m is not None and _numeric(m):
+                bars.append(m["name"])
+            else:
+                r.warn(where, f"bars dropped for “{n}”: only number columns of the table can have bars.")
+        if bars:
+            out["bars"] = bars
     if data.get("total_row"):
         metas = [next(c for c in res["columns"] if c["name"] == n) for n in cols]
         bad = [m["name"] for m in metas if _numeric(m) and not m["additive"]]
@@ -690,6 +750,8 @@ def resolve(spec: dict, data: dict[str, dict]) -> dict:
             names = [m["name"] for m in res["meta"]]
             if c["type"] == "kpi":
                 out[c["component_id"]] = kpi_value(d, res["meta"], res["rows"])
+                if d.get("sparkline"):
+                    out[c["component_id"]]["trend"] = kpi_trend(d, res["meta"], res["rows"])
             elif c["type"] == "table" and d.get("total_row"):
                 totals = {}
                 for n in d["columns"]:
@@ -744,6 +806,114 @@ def kpi_value(d: dict, meta: list[dict], rows: list[list]) -> dict:
     if isinstance(out["value"], float):
         out["value"] = round(out["value"], 6)
     return out
+
+
+def kpi_trend(d: dict, meta: list[dict], rows: list[list], points: int = 24) -> list[dict]:
+    """The small chart inside a KPI card: one value per period (rows of a period added up only when the measure adds up),
+    the last `points` periods, oldest first. Blank values are left out."""
+    names = [m["name"] for m in meta]
+    i = names.index(d["value_column"])
+    t = next((k for k, c in enumerate(meta) if c["semantic_type"] == "time"), None)
+    if t is None:
+        return []
+    by: dict[str, list] = {}
+    for r in rows:
+        if r[t] is not None and _num(r[i]) is not None:
+            by.setdefault(str(r[t]), []).append(_num(r[i]))
+    out = []
+    for p in sorted(by)[-points:]:
+        v = by[p]
+        val = v[0] if len(v) == 1 else (sum(v) if meta[i]["additive"] else None)
+        if val is not None:
+            out.append({"period": p, "value": round(val, 6)})
+    return out
+
+
+def validate_filters(raw, r: "Report") -> list[dict]:
+    """Dashboard filters: [{filter_id, label, kind, multi, links: [{source_id, table, column}], default}]. A link says which
+    column the filter means in one table of a data model (a Year filter may link several tables of one data model, such as
+    invoice dates and credit-note dates); the router checks the table and column against that data model's schema.
+    Values chosen later are only ever used as literals."""
+    out, seen = [], set()
+    for i, f in enumerate(raw if isinstance(raw, list) else [], 1):
+        w = f"filter {i}"
+        if not isinstance(f, dict) or len(out) >= MAX_FILTERS:
+            r.warn(w, f"ignored (at most {MAX_FILTERS} filters).")
+            continue
+        fid = f.get("filter_id") if isinstance(f.get("filter_id"), str) and ID.match(f["filter_id"]) else f"filter_{i}"
+        if fid in seen:
+            fid = f"filter_{i}"
+        kind = f.get("kind") if f.get("kind") in FILTER_KINDS else "values"
+        links = []
+        for ln in (f.get("links") if isinstance(f.get("links"), list) else [])[:MAX_FILTER_LINKS]:
+            if not isinstance(ln, dict) or not isinstance(ln.get("source_id"), int) or not all(
+                    isinstance(ln.get(k), str) and 0 < len(ln[k]) <= 200 and IDENT.match(ln[k]) for k in ("table", "column")):
+                r.warn(w, "a link was not readable and was dropped.")
+                continue
+            if any(x["source_id"] == ln["source_id"] and x["table"].lower() == ln["table"].lower() for x in links):
+                r.warn(w, "a table is linked twice; the extra link was dropped.")
+                continue
+            links.append({"source_id": ln["source_id"], "table": ln["table"], "column": ln["column"]})
+        label = _text(f.get("label"), 40, w, r, "label") or (links[0]["column"].replace("_", " ").capitalize() if links else f"Filter {i}")
+        default = clean_selection({fid: f.get("default")}, [{"filter_id": fid, "kind": kind, "multi": True}]).get(fid)
+        seen.add(fid)
+        out.append({"filter_id": fid, "label": label, "kind": kind, "multi": f.get("multi") is not False, "links": links,
+                    **({"default": default} if default else {})})
+    return out
+
+
+IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_$#@ .\-]*$")       # a table or column name as the schema lists it (no quotes)
+MAX_CHOSEN = 200
+
+
+def clean_selection(raw, filters: list[dict]) -> dict:
+    """What a viewer chose, cleaned: {filter_id: {"values": [...]}} or {"from": "YYYY-MM-DD", "to": ...} or {"years": [...]}.
+    Unknown filters and unreadable values are dropped; nothing here is ever put into SQL except as a literal."""
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    kinds = {f["filter_id"]: f for f in filters}
+    for fid, sel in raw.items():
+        f = kinds.get(fid)
+        if f is None or not isinstance(sel, dict):
+            continue
+        if f["kind"] == "date_range":
+            rng = {k: str(sel[k])[:10] for k in ("from", "to") if isinstance(sel.get(k), str) and _ISO_DATE.match(sel[k])}
+            if rng:
+                out[fid] = rng
+        elif f["kind"] == "year":
+            ys = sorted({int(y) for y in (sel.get("years") or []) if str(y).isdigit() and 1900 <= int(y) <= 2200})[:MAX_CHOSEN]
+            if ys:
+                out[fid] = {"years": ys}
+        else:
+            vals = []
+            for v in (sel.get("values") or [])[:MAX_CHOSEN] if isinstance(sel.get("values"), list) else []:
+                if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+                    continue
+                if isinstance(v, str) and (len(v) > 200 or "\x00" in v):
+                    continue
+                vals.append(v)
+            if vals:
+                out[fid] = {"values": list(dict.fromkeys(vals)) if f.get("multi", True) else vals[:1]}
+    return out
+
+
+def filters_text(spec: dict, selection: dict) -> str:
+    """The filters a dashboard was seen with, in words, for PDF, PowerPoint and email: "Region: North, East · Year: 2025"."""
+    parts = []
+    for f in (spec or {}).get("filters") or []:
+        sel = (selection or {}).get(f["filter_id"])
+        if not sel:
+            continue
+        if f["kind"] == "date_range":
+            text = f"{sel.get('from', '…')} to {sel.get('to', '…')}"
+        elif f["kind"] == "year":
+            text = ", ".join(map(str, sel["years"]))
+        else:
+            vals = [str(v) for v in sel["values"]]
+            text = ", ".join(vals[:6]) + (f" and {len(vals) - 6} more" if len(vals) > 6 else "")
+        parts.append(f"{f['label']}: {text}")
+    return " · ".join(parts)
 
 
 def today() -> str:

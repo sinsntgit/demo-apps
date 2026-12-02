@@ -189,6 +189,7 @@ class SaveIn(BaseModel):
     spec: dict
     result_ids: list[str] = []
     note: str = ""
+    selection: dict | None = None      # dashboards: what the editor picked in the filters (preview only)
 
 
 class SectionIn(BaseModel):
@@ -211,8 +212,11 @@ def _sources_from_runs(db: Session, user: User, ids: list[str]) -> dict:
     return out
 
 
-def gather_sources(db: Session, user: User, sources: dict) -> tuple[dict, dict, list[dict]]:
-    """Re-run a saved report's queries for this viewer (their access, filters and masking)."""
+def gather_sources(db: Session, user: User, sources: dict, filters: list | None = None, selection: dict | None = None
+                   ) -> tuple[dict, dict, list[dict]]:
+    """Re-run a saved report's queries for this viewer (their access, filters and masking). Dashboards: with the filters the
+    viewer picked (app/dashfilter.py) - each answer's contract says which filters narrowed it and which could not."""
+    from .. import dashfilter
     cfg = get_settings(db, user.company_id)
     contracts, data, problems = {}, {}, []
     for rid, src in sources.items():
@@ -220,8 +224,11 @@ def gather_sources(db: Session, user: User, sources: dict) -> tuple[dict, dict, 
         if not conn or conn.company_id != user.company_id or not conn.is_active or not can_use(db, user, conn):
             problems.append({"result_id": rid, "status": "no_access", "message": f"“{src['question']}” uses a data model you do not have access to."})
             continue
+        extra = []
+        if filters and selection and conn.db_type != "combined":
+            extra, _ = dashfilter.for_source(db, conn, filters, selection, user)
         try:
-            res = engine.run_sql(db, conn, src["sql"], cfg, user, plan=src.get("plan"))
+            res = engine.run_sql(db, conn, src["sql"], cfg, user, plan=src.get("plan"), extra_filters=extra)
         except (sqlguard.SQLBlocked, connectors.ConnectorError) as e:
             problems.append({"result_id": rid, "status": "failed", "message": f"“{src['question']}” could not be run: {e}"})
             continue
@@ -229,6 +236,12 @@ def gather_sources(db: Session, user: User, sources: dict) -> tuple[dict, dict, 
                               plan=src.get("plan"))
         c = bi.contract(db, run, conn, res["columns"], res["rows"], res["truncated"], sees_sql(user), len(res["filters"]))
         c["result_id"] = rid
+        if not src.get("plan"):                       # answers not from verified SQL are shown "not yet verified" on dashboards
+            from .. import dashbuild
+            c["verified"] = dashbuild.verified_sql(db, conn, src["sql"])
+        if filters and selection:
+            applied = dashfilter.ids_to_filters(res.get("picked_filters") or [], filters)
+            c["picked_filters"] = {"applied": applied, "not_applied": [fid for fid in selection if fid not in applied]}
         contracts[rid] = c
         data[rid] = {"columns": res["columns"], "rows": res["rows"], "meta": c["columns"]}
     return contracts, data, problems
@@ -263,9 +276,26 @@ def _hide_foreign_figures(spec: dict, contracts: dict, data: dict) -> int:
     return len(bi_ai._check_statements(spec, bi_ai.allowed_numbers(views), ("ai", "user") if filtered else ("ai",)))
 
 
-def _payload(db: Session, user: User, r: Report, spec: dict | None = None, sources: dict | None = None) -> dict:
+def _selection(spec: dict, raw) -> tuple[list, dict]:
+    """(the dashboard's filters, the viewer's choice cleaned) - the saved defaults when the viewer chose nothing."""
+    filters = (spec or {}).get("filters") or [] if (spec or {}).get("layout") == "dashboard" else []
+    if not filters:
+        return [], {}
+    if isinstance(raw, str):
+        import json
+        try:
+            raw = json.loads(raw) if raw else None
+        except ValueError:
+            raw = None
+    if raw is None:
+        raw = {f["filter_id"]: f["default"] for f in filters if f.get("default")}
+    return filters, bi.clean_selection(raw, filters)
+
+
+def _payload(db: Session, user: User, r: Report, spec: dict | None = None, sources: dict | None = None, selection=None) -> dict:
     from .. import reporting
-    contracts, data, problems = gather_sources(db, user, sources if sources is not None else (r.sources or {}))
+    filters, chosen = _selection(spec or r.spec, selection)
+    contracts, data, problems = gather_sources(db, user, sources if sources is not None else (r.sources or {}), filters, chosen)
     clean, errors, warnings = bi.validate(_without(spec or r.spec, {p["result_id"] for p in problems}), contracts)
     if clean:
         clean = bi_ai.refresh_computed(clean, contracts, data)
@@ -288,7 +318,7 @@ def _payload(db: Session, user: User, r: Report, spec: dict | None = None, sourc
     return {"spec": clean, "errors": [], "warnings": warnings, "values": bi.resolve(clean, data) if clean else {},
             "results": {rid: {"contract": contracts[rid], "columns": data[rid]["columns"], "rows": data[rid]["rows"]} for rid in contracts},
             "refreshed_at": now().isoformat(timespec="seconds") + "Z", "valid": bool(clean),
-            "problems": problems, "changes": changes,
+            "problems": problems, "changes": changes, "selection": chosen,
             "status": "failed" if problems and not contracts else "partial" if problems else "changed" if changes else "ok",
             "report": {"id": r.id, "title": r.title, "version": r.version, "updated_at": r.updated_at.isoformat(),
                        "owner": (owner.name or owner.email) if owner else "", "can_edit": reporting.can_edit(db, user, r),
@@ -337,6 +367,8 @@ def save_new(body: SaveIn, request: Request, user: User = Depends(current_user),
     contracts, data, problems = gather_sources(db, user, sources)
     if problems:
         raise HTTPException(400, problems[0]["message"])
+    body.spec = dict(body.spec)
+    check_links(db, user, body.spec, sources)
     spec, errors, _ = bi.validate(body.spec, contracts)
     spec = bi_ai.refresh_computed(spec, contracts, data) if spec else spec
     if errors:
@@ -353,16 +385,19 @@ def save_new(body: SaveIn, request: Request, user: User = Depends(current_user),
 
 
 @router.get("/reports/{report_id}")
-def open_report(report_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """A saved report, re-run now for this viewer."""
-    return _payload(db, user, _report(db, user, report_id))
+def open_report(report_id: int, filters: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A saved report, re-run now for this viewer (a dashboard: with the filters they picked, as JSON; else its defaults)."""
+    return _payload(db, user, _report(db, user, report_id), selection=filters or None)
 
 
 @router.post("/reports/{report_id}/preview")
 def preview_edit(report_id: int, body: SaveIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """The editor's unsaved changes, checked and computed like a saved report (nothing is stored)."""
     r = _report(db, user, report_id, edit=True)
-    out = _payload(db, user, r, body.spec, _with_added(db, user, r, body.result_ids))
+    spec = dict(body.spec)
+    warns = check_links(db, user, spec, _with_added(db, user, r, body.result_ids))
+    out = _payload(db, user, r, spec, _with_added(db, user, r, body.result_ids), body.selection)
+    out["warnings"] = warns + out["warnings"]
     contracts = {rid: v["contract"] for rid, v in out["results"].items()}
     _, errors, _ = bi.validate(body.spec, contracts)
     out["errors"] = errors
@@ -382,6 +417,8 @@ def save_edit(report_id: int, body: SaveIn, request: Request, user: User = Depen
     r = _report(db, user, report_id, edit=True)
     sources = _with_added(db, user, r, body.result_ids)
     contracts, data, problems = gather_sources(db, user, sources)
+    body.spec = dict(body.spec)
+    check_links(db, user, body.spec, sources)
     spec, errors, _ = bi.validate(_without(body.spec, {p["result_id"] for p in problems}), contracts)
     spec = bi_ai.refresh_computed(spec, contracts, data) if spec else spec
     if problems:
@@ -486,7 +523,7 @@ def regenerate_section(report_id: int, body: SectionIn, request: Request, user: 
 def refresh(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Re-run every answer now for this viewer, report what failed or changed at the source, and keep it in the history."""
     r = _report(db, user, report_id)
-    out = _payload(db, user, r)
+    out = _payload(db, user, r, selection=filters or None)
     details = {"failed": [{"question": (r.sources or {}).get(p["result_id"], {}).get("question", p["result_id"]), "message": p["message"]}
                           for p in out["problems"]],
                "changed": [{k: ch[k] for k in ("question", "gone", "new", "changed_type")} for ch in out["changes"]],
@@ -513,13 +550,13 @@ def _file_name(title: str) -> str:
 
 
 @router.get("/reports/{report_id}/pdf")
-def pdf(report_id: int, request: Request, appendix: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def pdf(report_id: int, request: Request, appendix: bool = False, filters: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     """The report as a PDF, built on the server from the viewer's own refreshed data; the appendix only when asked for."""
     from fastapi.responses import Response
     from .. import bi_pdf
     from .companies import logo_path
     r = _report(db, user, report_id)
-    out = _payload(db, user, r)
+    out = _payload(db, user, r, selection=filters or None)
     if not out["spec"] or not out["spec"].get("sections"):
         raise HTTPException(400, "There is nothing in this report that you can see, so no PDF was made.")
     try:
@@ -534,7 +571,7 @@ def pdf(report_id: int, request: Request, appendix: bool = False, user: User = D
 
 
 @router.get("/reports/{report_id}/pptx")
-def pptx(report_id: int, request: Request, appendix: bool = False, outline: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def pptx(report_id: int, request: Request, appendix: bool = False, outline: bool = False, filters: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     """The report as a PowerPoint deck, built on the server from the viewer's own refreshed data (company template if set)."""
     from fastapi.responses import Response
     try:
@@ -546,7 +583,7 @@ def pptx(report_id: int, request: Request, appendix: bool = False, outline: bool
     from ..models import Company
     from .companies import logo_path, template_path
     r = _report(db, user, report_id)
-    out = _payload(db, user, r)
+    out = _payload(db, user, r, selection=filters or None)
     if not out["spec"] or not out["spec"].get("sections"):
         raise HTTPException(400, "There is nothing in this report that you can see, so no deck was made.")
     company = db.get(Company, r.company_id) if r.company_id else None
@@ -600,14 +637,14 @@ def _sheet_name(text: str, used: set) -> str:
 
 
 @router.get("/reports/{report_id}/export.xlsx")
-def export_xlsx(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def export_xlsx(report_id: int, request: Request, filters: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     """The underlying tables as the viewer may see them (their filters, masked columns): one sheet per answer + About."""
     import io
     import openpyxl
     from fastapi.responses import StreamingResponse
     from openpyxl.styles import Font
     r = _report(db, user, report_id)
-    out = _payload(db, user, r)
+    out = _payload(db, user, r, selection=filters or None)
     wb = openpyxl.Workbook()
     about = wb.active
     about.title = "About"
@@ -647,13 +684,13 @@ def export_xlsx(report_id: int, request: Request, user: User = Depends(current_u
 
 
 @router.get("/reports/{report_id}/export.csv")
-def export_csv(report_id: int, result: str, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def export_csv(report_id: int, result: str, request: Request, filters: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     """One underlying table as CSV (the viewer's own view of it)."""
     import csv
     import io
     from fastapi.responses import Response
     r = _report(db, user, report_id)
-    out = _payload(db, user, r)
+    out = _payload(db, user, r, selection=filters or None)
     res = out["results"].get(result)
     if not res:
         raise HTTPException(404, "That table is not part of this report, or you cannot see it.")
@@ -665,3 +702,192 @@ def export_csv(report_id: int, result: str, request: Request, user: User = Depen
     db.commit()
     return Response(buf.getvalue().encode("utf-8-sig"), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="report-{r.id}-{result}.csv"'})
+
+
+# ---- dashboards: filters linked to data models ------------------------------------------------------------------------------
+def _tables(conn: Connection) -> dict:
+    """{lower-case table name: (table name as the schema lists it, {lower-case column: column name})} of a data model."""
+    from .. import graph
+    out = {}
+    for key, t in graph.tables_of(conn).items():          # the full name and, when unambiguous, the bare name
+        out[key] = (connectors.table_fqn(t), {c["name"].lower(): c["name"] for c in t["columns"]})
+    return out
+
+
+def check_links(db: Session, user: User, spec: dict, sources: dict) -> list[str]:
+    """Keep only filter links to a data model this report uses (and the viewer may use), and to a table and column its
+    schema has; names are taken from the schema. Returns what was dropped, in words."""
+    if spec.get("layout") != "dashboard" or not isinstance(spec.get("filters"), list):
+        return []
+    used = {s["connection_id"] for s in sources.values()}
+    warns, out = [], []
+    for f in spec["filters"]:
+        if not isinstance(f, dict):
+            continue
+        links = []
+        for ln in f.get("links") or []:
+            conn = db.get(Connection, ln.get("source_id")) if isinstance(ln, dict) and isinstance(ln.get("source_id"), int) else None
+            if not conn or conn.id not in used or conn.company_id != user.company_id or not can_use(db, user, conn) or conn.db_type == "combined":
+                warns.append(f"Filter “{f.get('label', '')}”: a link to a data model this dashboard does not use was dropped.")
+                continue
+            t = _tables(conn).get(str(ln.get("table", "")).lower())
+            col = t and t[1].get(str(ln.get("column", "")).lower())
+            if not col:
+                warns.append(f"Filter “{f.get('label', '')}”: {ln.get('table')}.{ln.get('column')} is not in {conn.name} - link dropped.")
+                continue
+            links.append({"source_id": conn.id, "table": t[0], "column": col})
+        out.append({**f, "links": links})
+    spec["filters"] = out
+    return warns
+
+
+@router.get("/columns")
+def columns(source_ids: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Tables and columns of the given data models (names and types only), for linking dashboard filters."""
+    out = []
+    for sid in dict.fromkeys(x for x in source_ids.split(",") if x.strip().isdigit()):
+        conn = db.get(Connection, int(sid))
+        if not conn or conn.company_id != user.company_id or not can_use(db, user, conn) or conn.db_type == "combined":
+            continue
+        from .. import graph
+        unique = {connectors.table_fqn(t): t for t in graph.tables_of(conn).values()}       # fqn and bare names point at one table
+        tables = [{"table": name, "columns": [{"name": c["name"], "type": c.get("type", "")} for c in t["columns"]]} for name, t in unique.items()]
+        out.append({"source_id": conn.id, "source_name": conn.name, "tables": sorted(tables, key=lambda x: x["table"].lower())})
+    return out
+
+
+class FilterValuesIn(BaseModel):
+    kind: str = "values"
+    links: list[dict]
+
+
+@router.post("/filter-values")
+def filter_values(body: FilterValuesIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The values a dashboard filter offers: the distinct values (or years) of its linked columns, read with the viewer's
+    own access - a filtered viewer sees only the values they may see. At most 500."""
+    from .. import dashfilter
+    cfg = get_settings(db, user.company_id)
+    values, problems, more = set(), [], False
+    for ln in body.links[:bi.MAX_FILTER_LINKS]:
+        conn = db.get(Connection, ln.get("source_id")) if isinstance(ln.get("source_id"), int) else None
+        if not conn or conn.company_id != user.company_id or not conn.is_active or not can_use(db, user, conn) or conn.db_type == "combined":
+            continue
+        t = _tables(conn).get(str(ln.get("table", "")).lower())
+        col = t and t[1].get(str(ln.get("column", "")).lower())
+        if not col:
+            problems.append(f"{ln.get('table')}.{ln.get('column')} is not in {conn.name}.")
+            continue
+        try:
+            res = engine.run_sql(db, conn, dashfilter.values_sql({"table": t[0], "column": col}, body.kind, conn.db_type), cfg, user)
+        except (sqlguard.SQLBlocked, connectors.ConnectorError) as e:
+            problems.append(f"{conn.name}: {e}")
+            continue
+        more = more or len(res["rows"]) > 500
+        for (v,) in res["rows"][:500]:
+            if v is not None:
+                values.add(int(v) if body.kind == "year" and isinstance(v, float) else v)
+    ordered = sorted(values, key=lambda v: (isinstance(v, str), v if not isinstance(v, str) else v.lower()))
+    return {"values": ordered[:500], "more": more or len(ordered) > 500, "problems": problems}
+
+
+
+class DashboardIn(BaseModel):
+    result_ids: list[str]
+    title: str = ""
+    theme: str = "ocean"
+
+
+class DashboardPlanIn(BaseModel):
+    goal: str
+    connection_ids: list[int]
+    model_id: int | None = None
+
+
+class DashboardBuildIn(BaseModel):
+    items: list[dict]                 # [{question, connection_id, visual}] as reviewed by the person
+    title: str = ""
+    theme: str = "ocean"
+    model_id: int | None = None
+
+
+def _dash_conns(db: Session, user: User, ids: list[int]) -> dict:
+    out = {}
+    for cid in ids[:6]:
+        c = db.get(Connection, cid)
+        if not c or c.company_id != user.company_id or not c.is_active or not can_use(db, user, c):
+            raise HTTPException(404, "Data model not found")
+        if c.db_type == "combined":
+            raise HTTPException(400, f"{c.name} is a combined data model; choose its data models instead.")
+        out[c.id] = c
+    if not out:
+        raise HTTPException(400, "Choose at least one data model.")
+    return out
+
+
+@router.post("/dashboard-plan")
+def dashboard_plan(body: DashboardPlanIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """What a dashboard for this description should show: questions proposed by the AI from names and training only (no data),
+    verified ones marked. Nothing is run or saved; the person reviews the list."""
+    from .. import dashbuild
+    from .chat import _pick_model
+    if len(body.goal.strip()) < 5:
+        raise HTTPException(400, "Describe what you want to analyse, for example “Product analysis and inventory turnover”.")
+    conns = _dash_conns(db, user, body.connection_ids)
+    model = _pick_model(db, user, body.model_id)
+    out = dashbuild.plan(db, user, body.goal, list(conns.values()), model)
+    audit(db, request, user, "bi.dashboard_planned", body.goal[:200], f"{len(out['items'])} question(s) · {dashbuild.PROMPT_VERSION}")
+    db.commit()
+    return out
+
+
+@router.post("/dashboard-build")
+def dashboard_build(body: DashboardBuildIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Answer the reviewed questions (verified SQL where there is one, else the normal ask pipeline with the person's access)
+    and lay them out as a first dashboard with suggested filters. The answers are kept in a chat; the dashboard is saved
+    only when the person saves it."""
+    from .. import dashbuild
+    from .chat import _pick_model
+    items = [it for it in body.items if isinstance(it, dict)][:dashbuild.MAX_ITEMS]
+    if not items:
+        raise HTTPException(400, "Tick at least one question.")
+    conns = _dash_conns(db, user, list(dict.fromkeys(int(it.get("connection_id") or 0) for it in items)))
+    model = _pick_model(db, user, body.model_id)
+    title = (body.title or "Dashboard").strip()[:120]
+    ids, problems = dashbuild.build(db, user, items, conns, model, get_settings(db, user.company_id), title)
+    db.commit()
+    if not ids:
+        raise HTTPException(400, "None of the questions could be answered: " + "; ".join(p["message"] for p in problems[:3]))
+    draft = _draft(db, user, DashboardIn(result_ids=[rid for rid, _ in ids], title=title, theme=body.theme), dict(ids))
+    audit(db, request, user, "bi.dashboard_built", title, f"{len(ids)} answer(s), {len(problems)} not answered")
+    db.commit()
+    return {**draft, "problems": problems}
+
+
+@router.post("/dashboard-draft")
+def dashboard_draft(body: DashboardIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A first dashboard from the person's own answers (pages, KPI cards with trends, charts, tables) with suggested
+    filters already linked to each data model. Nothing is saved: the editor shows it and saves it as a report."""
+    return _draft(db, user, body, {})
+
+
+def _draft(db: Session, user: User, body: DashboardIn, visuals: dict) -> dict:
+    from .. import bi_layout, graph
+    sources = _sources_from_runs(db, user, body.result_ids[:MAX_RESULTS])
+    contracts, data, problems = gather_sources(db, user, sources)
+    if problems:
+        raise HTTPException(400, problems[0]["message"])
+
+    def tables_of(cid):
+        conn = db.get(Connection, cid)
+        out = {}
+        for key, t in graph.tables_of(conn).items():
+            out[key] = (connectors.table_fqn(t), {c["name"].lower(): c["name"] for c in t["columns"]},
+                        {c["name"].lower(): str(c.get("type", "")) for c in t["columns"]})
+        return out
+    from .. import dashbuild
+    spec = bi_layout.dashboard(contracts, body.title, body.theme if body.theme in bi.THEMES else "ocean",
+                               dashbuild.visuals_for(contracts, visuals or {}))
+    spec["filters"] = bi_layout.suggest_filters(sources, contracts, tables_of)
+    check_links(db, user, spec, sources)
+    clean, errors, warnings = bi.validate(spec, contracts)
+    return {"spec": clean, "errors": errors, "warnings": warnings, "result_ids": list(sources)}

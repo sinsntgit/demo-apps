@@ -139,7 +139,7 @@ def source_text(res: dict) -> str:
 def chart_cfg(c: dict, res: dict) -> tuple[dict, list]:
     """Component -> (chart settings, rows), exactly as bireport.js maps it."""
     d, rows = c["data"], res["rows"]
-    if c["type"] == "line_chart":
+    if c["type"] in ("line_chart", "area_chart"):        # an area chart prints as its line
         return {"type": "line", "x": d["x_column"], "y": [s["column"] for s in d["series"]], "series": d.get("split_column")}, rows
     if c["type"] == "bar_chart":
         names = [col["name"] for col in res["columns"]]
@@ -250,6 +250,10 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
             f"Currency {spec['currency']}" if spec.get("currency") else "",
             f"Live data, refreshed {refreshed} with the access of {viewer}"]
     para(pdf.l_margin, W, " · ".join(b for b in bits if b), 8.5, "", 120, 5 if not sample else 2)
+    from .bi import filters_text
+    chosen = filters_text(spec, payload.get("selection") or {}) if spec.get("layout") == "dashboard" else ""
+    if spec.get("layout") == "dashboard":                 # a dashboard says which filters it was printed with
+        para(pdf.l_margin, W, "Filters: " + (chosen or "none - everything you may see"), 9, "B", 40, 3)
     if sample:
         pdf.set_fill_color(253, 243, 220)
         pdf.set_text_color(130, 80, 0)
@@ -420,8 +424,14 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
         pdf.ln(2)
 
     executive = spec.get("layout") == "executive"
+    pages = {p["page_id"]: p["title"] for p in spec.get("pages") or []}
+    page = None
     for s in spec.get("sections", []):
         if s.get("role") != "appendix":
+            if pages and s.get("page") != page:          # a dashboard prints its pages one after another
+                page = s.get("page")
+                room(30)
+                para(pdf.l_margin, W, pages.get(page, ""), 14, "B", 25, 2)
             draw_section(s)
 
     notes = payload.get("warnings") or []

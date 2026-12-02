@@ -112,7 +112,7 @@ def linked_filters(db, conn, direct: list, user) -> list:
     conds: dict[str, tuple[list, int]] = {}
     for f in direct:
         try:
-            c = _parse(_fill(f.condition, user), conn.db_type)
+            c = f.tree.copy() if getattr(f, "tree", None) is not None else _parse(_fill(f.condition, user), conn.db_type)
         except ValueError:
             continue                                      # an invalid filter is refused where it is applied
         key = f.table_name.split(".")[-1].strip('"`[]').lower()

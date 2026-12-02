@@ -266,9 +266,27 @@ def _measures(user: str) -> dict:
         {"key": "Bad Key!", "name": "Broken", "formula": "x", "aggregation": "sometimes", "unit": "number"}]}
 
 
+def _dashboard_plan(user: str) -> dict:
+    """Stand-in for the dashboard planner: the first verified questions listed for each data model, plus one new question
+    (not verified) so the "not yet verified" label can be tested. "unplannable" in the goal = an unreadable answer."""
+    if "unplannable" in user:
+        return {"raw": "I cannot help with that."}
+    qs, model = [], None
+    for line in user.splitlines():
+        if line.startswith("## Data model: "):
+            model = line[len("## Data model: "):].split(" (")[0]
+        elif line.startswith("  * ") and model and sum(1 for q in qs if q["data_model"] == model) < 5:
+            qs.append({"question": line[4:], "data_model": model, "visual": "", "why": "Verified, and it fits the description."})
+    if model and "Retail" in model:
+        qs.append({"question": "What is revenue by region?", "data_model": model, "visual": "bar", "why": "A breakdown worth watching."})
+    return {"raw": json.dumps({"title": "Product and inventory dashboard", "questions": qs})}
+
+
 def answer(system: str, user: str) -> dict:
     if "propose the business measures" in system:
         return _measures(user)
+    if "You plan business dashboards" in system:
+        return _dashboard_plan(user)
     if "enterprise BI report planner" in system:
         return _bi(system, user)
     if "rewrite a business user's question" in system:
