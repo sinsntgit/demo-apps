@@ -290,9 +290,9 @@ a.report-card { display: block; text-decoration: none; color: inherit; } a.repor
 .bi-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .bi-cell { min-width: 0; }
 .bi-cell.card { padding: 14px 16px; margin: 0; }
-.span-3 { grid-column: span 3; } .span-4 { grid-column: span 4; } .span-6 { grid-column: span 6; }
+.span-2 { grid-column: span 2; } .span-3 { grid-column: span 3; } .span-4 { grid-column: span 4; } .span-6 { grid-column: span 6; }
 .span-8 { grid-column: span 8; } .span-12 { grid-column: span 12; }
-@media (max-width: 900px) { .span-3, .span-4 { grid-column: span 6; } .span-6, .span-8 { grid-column: span 12; } }
+@media (max-width: 900px) { .span-2 { grid-column: span 4; } .span-3, .span-4 { grid-column: span 6; } .span-6, .span-8 { grid-column: span 12; } }
 @media (max-width: 560px) { .bi-grid > .bi-cell { grid-column: span 12; } }
 .bi-title { margin: 0 0 6px; font-size: 15px; }
 .bi-kpi { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--surface); }
@@ -377,7 +377,7 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .bi-report.dashboard .bi-title { color: var(--dash); }
 .bi-report.dashboard .bi-kpi { border-top: 3px solid var(--dash); }
 .bi-kpi-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--dash-soft, var(--accent-soft)); font-size: 16px; float: right; }
-.bi-spark { display: block; width: 100%; height: 34px; margin-top: 4px; }
+.bi-spark { display: block; width: 100%; height: auto; max-height: 56px; margin-top: 4px; }
 .bi-spark .line { fill: none; stroke: var(--dash, var(--accent)); stroke-width: 1.6; }
 .bi-spark .hi { fill: var(--good); } .bi-spark .lo { fill: var(--bad); }
 .bi-cellbar { position: relative; min-width: 90px; }
@@ -407,3 +407,7 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .dash-proposal input[type=text] { width: 100%; }
 @media (max-width: 860px) { .dash-editor { grid-template-columns: 1fr; } .dash-side { position: static; max-height: 40vh; } }
 .bi-report.dashboard .bi-cell .tbl-wrap { max-height: 420px; overflow: auto; }
+.bi-cell.over-before { box-shadow: -4px 0 0 0 var(--accent); }
+.bi-cell.over-after { box-shadow: 4px 0 0 0 var(--accent); }
+.bi-cell.dragging { opacity: .45; }
+.bi-cell.span-2 .dash-tools select { max-width: 100%; }

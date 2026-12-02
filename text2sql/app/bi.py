@@ -23,6 +23,7 @@ from . import summarize
 
 SPEC_VERSION = "1.0"
 SPANS = (3, 4, 6, 8, 12)                 # of a 12-column grid
+KPI_NARROW = 2                           # a KPI card may also take 1/6 (six in a row on a dashboard)
 NUMBER_STYLES = ("plain", "compact", "currency", "percent")
 DATE_STYLES = ("day", "month", "quarter", "year")
 AGGREGATIONS = ("none", "sum", "avg", "min", "max", "count", "latest")
@@ -428,7 +429,7 @@ def _component_inner(c, where: str, results: dict, r: Report, seen: set, all_ids
     lay = c.get("layout") if isinstance(c.get("layout"), dict) else {}
     span = lay.get("column_span", 12 if typ not in ("kpi",) else 3)
     order = lay.get("order", 0)
-    if span not in SPANS or not isinstance(order, int) or not 0 <= order <= 1000:
+    if (span not in SPANS and not (typ == "kpi" and span == KPI_NARROW)) or not isinstance(order, int) or not 0 <= order <= 1000:
         r.err(where, f"layout must use a column_span of {', '.join(map(str, SPANS))} and an order from 0 to 1000 - removed.")
         return None
     out = {"component_id": cid, "type": typ, "title": _text(c.get("title"), 200, where, r, "title"),

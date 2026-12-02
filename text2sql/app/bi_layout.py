@@ -224,6 +224,9 @@ def dashboard(contracts: dict, title: str = "", theme: str = "ocean", visuals: d
         if c["data"]["value_column"] not in seen and len(chosen) < MAX_KPIS:
             seen.add(c["data"]["value_column"])
             chosen.append(c)
+    kspan = 3 if len(chosen) <= 4 else 2                       # every KPI card in one row (¼ each, ⅙ from five on)
+    for c in chosen:
+        c["layout"] = {**c["layout"], "column_span": kspan}
     halves = [c for c in charts if c["type"] != "table"]
     wide = [c for c in charts if c["type"] == "table"]
     for i, c in enumerate(halves):                    # two charts per row; one left over takes the whole row

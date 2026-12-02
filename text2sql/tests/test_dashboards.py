@@ -260,3 +260,22 @@ def test_planning_falls_back_to_verified_questions_and_checks_access(dash):
     finally:
         c.put(f"/api/connections/{cid}", headers=H, json={**cc, "restricted": False})
         c.delete(f"/api/admin/users/{uid}", headers=H)
+
+
+def test_kpi_cards_may_take_a_sixth_charts_may_not_and_the_draft_puts_kpis_in_one_row(dash):
+    from app import bi
+    c = dash["c"]
+    res = c.get("/api/bi/results", params={"ids": ",".join(dash["ids"])}).json()
+    contracts = {k["result_id"]: k for k in res["results"]}
+    rid = dash["ids"][2]
+    net = next(m["name"] for m in contracts[rid]["columns"] if "net" in m["name"])
+    spec = {"schema_version": "1.0", "title": "T", "layout": "dashboard", "pages": [{"page_id": "a", "title": "A"}],
+            "sections": [{"section_id": "s", "page": "a", "components": [
+                {"component_id": "k1", "type": "kpi", "data": {"result_id": rid, "value_column": net, "aggregation": "sum"}, "layout": {"column_span": 2, "order": 0}},
+                {"component_id": "b1", "type": "bar_chart", "data": {"result_id": rid, "x_column": "channel", "series": [{"column": net}]},
+                 "layout": {"column_span": 2, "order": 1}}]}]}
+    clean, errors, _ = bi.validate(spec, contracts)
+    ids = {x["component_id"]: x for x in clean["sections"][0]["components"]}
+    assert ids["k1"]["layout"]["column_span"] == 2 and "b1" not in ids and any("b1" in e for e in errors)
+    kpis = [x for s in dash["draft"]["spec"]["sections"] for x in s["components"] if x["type"] == "kpi"]
+    assert kpis and sum(x["layout"]["column_span"] for x in kpis) <= 12          # one row

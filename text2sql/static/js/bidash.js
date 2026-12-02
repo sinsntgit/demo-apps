@@ -7,7 +7,7 @@ import { renderReport } from './bireport.js';
 import { shareReport, scheduleReport, savedCopies, dataModelFilter, chatFilter } from './reports.js';
 
 const VISUALS = [['kpi', 'KPI card'], ['trend', 'Trend over time'], ['bar', 'Bar chart'], ['donut', 'Donut'], ['table', 'Table']];
-const WIDTHS = [[3, '¼ width'], [4, '⅓ width'], [6, '½ width'], [8, '⅔ width'], [12, 'Full width']];
+const WIDTHS = [[2, '⅙ width'], [3, '¼ width'], [4, '⅓ width'], [6, '½ width'], [8, '⅔ width'], [12, 'Full width']];
 const THEMES = [['ocean', 'Ocean blue'], ['earth', 'Earth brown'], ['teal', 'Teal'], ['slate', 'Slate'], ['enterprise_light', 'Light'], ['enterprise_dark', 'Dark']];
 const KINDS = [['values', 'A list to tick (region, channel, product …)'], ['year', 'Year'], ['date_range', 'Date range (from – to)']];
 const DRAFT_KEY = 't2s-dashboard-draft';
@@ -97,7 +97,7 @@ export async function dashboardView(root, id, def, data) {
       r.is_owner ? h('button', { class: 'btn', onclick: () => scheduleReport(id, def, show) }, def.scheduled ? '🕒 Scheduled' : '🕒 Schedule') : null,
       r.is_owner ? h('button', { class: 'btn', onclick: () => savedCopies(id, def) }, '🗂 Saved copies') : null,
       r.is_owner ? h('button', { class: 'btn', onclick: () => shareReport(id, def) }, '👥 Share') : null,
-      r.can_edit ? h('button', { class: 'btn primary', onclick: () => { current?.destroy(); editDashboard(root, { id, spec: data.spec, results: data.results }); } }, '✎ Edit') : null),
+      r.can_edit ? h('button', { class: 'btn primary', onclick: () => { current?.destroy(); editDashboard(root, { id, spec: data.spec, results: data.results }); }, title: 'Change, add, remove and rearrange the cards (drag and drop), pages and filters' }, '✎ Edit / rearrange') : null),
     h('div', { class: 'small dim', style: 'margin:-6px 0 10px' }, `📊 Dashboard · version ${r.version} · saved ${fmtTime(r.updated_at)}${r.owner ? ' · owner ' + r.owner : ''}`),
     current.el);
   }
@@ -133,8 +133,10 @@ export function editDashboard(root, { id = null, spec: start, results = {}, resu
   function tools(c) {
     const where = () => { const s = spec.sections.find(x => x.components.some(y => y.component_id === c.component_id)); return [s, s.components.findIndex(y => y.component_id === c.component_id)]; };
     const handle = h('div', { class: 'dash-handle', role: 'button', tabindex: 0, draggable: 'true', title: 'Drag to move', 'aria-label': 'Move this tile' }, '⠿');
-    handle.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', 'tile:' + c.component_id); });
-    const width = select(WIDTHS, c.layout.column_span, v => { const [s, i] = where(); s.components[i].layout.column_span = Number(v); refresh(); }, { 'aria-label': 'Width', class: 'inline' });
+    handle.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', 'tile:' + c.component_id); e.dataTransfer.effectAllowed = 'move';
+      const cell = handle.closest('.bi-cell'); if (cell) { e.dataTransfer.setDragImage(cell, 20, 20); setTimeout(() => cell.classList.add('dragging')); } });
+    handle.addEventListener('dragend', () => handle.closest('.bi-cell')?.classList.remove('dragging'));
+    const width = select(c.type === 'kpi' ? WIDTHS : WIDTHS.slice(1), c.layout.column_span, v => { const [s, i] = where(); s.components[i].layout.column_span = Number(v); refresh(); }, { 'aria-label': 'Width', class: 'inline' });
     const asSel = c.data?.result_id ? select([['', 'Show as…'], ...VISUALS], '', v => v && busy(canvas, () => replaceAnswer(c, v)), { 'aria-label': 'Show as', class: 'inline' }) : null;
     const movePage = spec.pages.length > 1 ? select([['', 'Move to page…'], ...spec.pages.filter(p => p.page_id !== tab).map(p => [p.page_id, p.title])], '', v => {
       if (!v) return; const [s, i] = where(); const [comp] = s.components.splice(i, 1); secOf(v).components.push(comp); refresh(); }, { 'aria-label': 'Move to page', class: 'inline' }) : null;
@@ -148,11 +150,12 @@ export function editDashboard(root, { id = null, spec: start, results = {}, resu
     const main = secs.filter(s => s.page !== 'details').flatMap(s => s.components);
     return (main.length ? main : secs.flatMap(s => s.components)).map(c => ({ ...c, component_id: uid() }));
   }
-  async function addAnswer(rid, before = null) {
+  const placeAt = (s, target, after) => { const i = target ? s.components.findIndex(c => c.component_id === target) : -1; return i < 0 ? s.components.length : i + (after ? 1 : 0); };
+  async function addAnswer(rid, before = null, after = false) {
     const parts = await partsFor(rid);
     if (!ids.has(rid)) { ids.add(rid); if (id && !stored.has(rid)) added.add(rid); }
     const s = secOf(tab);
-    const at = before ? s.components.findIndex(c => c.component_id === before) : -1;
+    const at = placeAt(s, before, after) === s.components.length ? -1 : placeAt(s, before, after);
     s.components.splice(at < 0 ? s.components.length : at, 0, ...parts);
     await refresh();
   }
@@ -163,17 +166,27 @@ export function editDashboard(root, { id = null, spec: start, results = {}, resu
     s.components.splice(i, 1, ...parts.slice(0, visual === 'kpi' ? 4 : 1));
     await refresh();
   }
-  function onDrop(e, before) {
+  function tidy(s) {        // KPI cards in one row (up to six), charts in pairs (one left over: full row), tables full width
+    const kpis = s.components.filter(c => c.type === 'kpi'), tables = s.components.filter(c => c.type === 'table');
+    const charts = s.components.filter(c => c.type !== 'kpi' && c.type !== 'table');
+    const kspan = kpis.length <= 4 ? 3 : 2;
+    kpis.forEach(c => { c.layout.column_span = kspan; });
+    const halves = charts.filter(c => !['section_heading', 'text_insight', 'executive_summary', 'recommendations'].includes(c.type));
+    halves.forEach((c, i) => { c.layout.column_span = halves.length % 2 && i === halves.length - 1 ? 12 : 6; });
+    tables.forEach(c => { c.layout.column_span = 12; });
+    s.components = [...kpis, ...charts, ...tables];
+  }
+  function onDrop(e, before, after = false) {
     e.preventDefault(); e.stopPropagation();
     const what = e.dataTransfer.getData('text/plain');
-    if (what.startsWith('ans:')) return busy(canvas, () => addAnswer(what.slice(4), before));
+    if (what.startsWith('ans:')) return busy(canvas, () => addAnswer(what.slice(4), before, after));
     if (what.startsWith('tile:')) {
       const cid = what.slice(5);
       if (cid === before) return;
       const from = spec.sections.find(x => x.components.some(y => y.component_id === cid));
       const [comp] = from.components.splice(from.components.findIndex(y => y.component_id === cid), 1);
-      const s = secOf(tab), at = before ? s.components.findIndex(c => c.component_id === before) : -1;
-      s.components.splice(at < 0 ? s.components.length : at, 0, comp);
+      const s = secOf(tab);
+      s.components.splice(placeAt(s, before, after), 0, comp);
       refresh();
     }
   }
@@ -195,13 +208,14 @@ export function editDashboard(root, { id = null, spec: start, results = {}, resu
       } }, '🗑 Page') : null);
     fill(head, h('div', { class: 'page-head', style: 'flex-wrap:wrap;row-gap:8px' }, title, h('span', { class: 'spacer' }),
       field('Colours', select(THEMES, spec.theme || 'ocean', v => { spec.theme = v; refresh(); }, { class: 'inline' })),
+      h('button', { class: 'btn', title: 'On this page: every KPI card in one row at the top (¼ width each, ⅙ from five cards on), then charts two per row, then tables full width', onclick: () => { tidy(secOf(tab)); refresh(); } }, '▦ Tidy layout'),
       h('button', { class: 'btn', onclick: () => editFilters(spec, payload, () => draw()) }, `⚙ Filters (${(spec.filters || []).length})`),
       h('button', { class: 'btn', onclick: () => id ? location.reload() : (location.hash = '#/reports') }, 'Cancel'),
       h('button', { class: 'btn primary', onclick: e => busy(e.target, save) }, 'Save')),
     pageTabs(spec, tab, p => { tab = p; draw(); }, [addPage, pageTools]));
     fill(msg, [...notes, ...(payload?.errors || []), ...(payload?.warnings || [])].length
       ? h('details', { class: 'banner warn small' }, h('summary', {}, 'Notes on this dashboard'), h('ul', {}, [...notes, ...(payload?.errors || []), ...(payload?.warnings || [])].map(n => h('li', {}, n)))) : null);
-    const end = h('div', { class: 'dash-drop', role: 'region', 'aria-label': 'Drop here to add at the end' }, 'Drag an answer here (or onto a tile to put it before that tile)');
+    const end = h('div', { class: 'dash-drop', role: 'region', 'aria-label': 'Drop here to add at the end' }, 'Drag an answer here to add it at the end. Drop on the left or right half of a tile to put it before or after that tile; drag a tile by ⠿ to move it.');
     end.addEventListener('dragover', e => { e.preventDefault(); end.classList.add('over'); });
     end.addEventListener('dragleave', () => end.classList.remove('over'));
     end.addEventListener('drop', e => { end.classList.remove('over'); onDrop(e, null); });
@@ -209,9 +223,11 @@ export function editDashboard(root, { id = null, spec: start, results = {}, resu
       const shown = { ...payload, spec: { ...payload.spec, layout: 'dashboard', theme: spec.theme } };
       rendered = renderReport(shown, { page: tab, showWarnings: false, tileTools: tools, top: filterBar(spec, {}, () => toast('Filters work on the saved dashboard; here every figure is unfiltered.'), { editing: true }) });
       rendered.el.querySelectorAll('[data-component]').forEach(cell => {
-        cell.addEventListener('dragover', e => { e.preventDefault(); cell.classList.add('over'); });
-        cell.addEventListener('dragleave', () => cell.classList.remove('over'));
-        cell.addEventListener('drop', e => { cell.classList.remove('over'); onDrop(e, cell.dataset.component); });
+        const right = e => { const b = cell.getBoundingClientRect(); return e.clientX > b.left + b.width / 2; };   // right half = after this tile
+        const clear = () => cell.classList.remove('over-before', 'over-after');
+        cell.addEventListener('dragover', e => { e.preventDefault(); clear(); cell.classList.add(right(e) ? 'over-after' : 'over-before'); });
+        cell.addEventListener('dragleave', clear);
+        cell.addEventListener('drop', e => { clear(); onDrop(e, cell.dataset.component, right(e)); });
       });
       fill(canvas, rendered.el, end);
     } else fill(canvas, h('div', { class: 'empty' }, 'This page is empty. Drag answers from the list on the left onto it.'), end);

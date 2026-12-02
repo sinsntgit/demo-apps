@@ -365,6 +365,9 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
             return 14
         return 12
 
+    def pdf_span(c):                         # a 1/6 KPI card is too narrow on paper: four to a row there
+        return 12 if c["type"] == "table" else max(c["layout"]["column_span"], 3)
+
     def draw_section(s):
         comps = [c for c in s["components"] if c["type"] != "filter_bar"]
         if not comps:
@@ -372,7 +375,7 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
         row, used = [], 0
         rows = []
         for c in comps:
-            span = 12 if c["type"] == "table" else c["layout"]["column_span"]
+            span = pdf_span(c)
             if row and used + span > 12:
                 rows.append(row)
                 row, used = [], 0
@@ -387,7 +390,7 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
         def widths_of(row):
             if len(row) == 1 and row[0]["layout"]["column_span"] >= 8:
                 return [W]                         # wide parts use the whole width; half-width ones keep theirs
-            return [(W + gap) * c["layout"]["column_span"] / 12 - gap for c in row]
+            return [(W + gap) * pdf_span(c) / 12 - gap for c in row]
         first = rows[0]
         first_h = 40 if first[0]["type"] == "table" else max(est(c, w) for c, w in zip(first, widths_of(first)))
         room(14 + min(first_h, 150))                    # a section heading stays with its first row of parts

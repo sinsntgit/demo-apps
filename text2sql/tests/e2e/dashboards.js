@@ -87,7 +87,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await page.waitForFunction(b => [...document.querySelectorAll('.bi-cell tbody tr')].map(r => r.textContent).join('|') === b, before);
   });
 
-  await step('build by hand: drag answers onto the grid, move a tile, save', async () => {
+  await step('build by hand: drag answers onto the grid, move a tile after another, tidy the layout, save', async () => {
     await call('POST', '/api/chat/ask', { connection_id: retail.id, model_id: model.id, question: 'revenue by month' });
     await page.goto(B + '#/reports'); await page.reload();
     await page.click('button:has-text("New dashboard")');
@@ -99,11 +99,20 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await item('revenue by month').dragTo(page.locator('.dash-drop'));
     await page.waitForSelector('.dash-canvas .bi-cell');
     const one = await page.locator('.dash-canvas .bi-cell').count();
-    await item('What is revenue by region').dragTo(page.locator('.dash-canvas .bi-cell').first());
+    await item('What is revenue by region').dragTo(page.locator('.dash-canvas .bi-cell').first(), { targetPosition: { x: 12, y: 40 } });
     await page.waitForFunction(n => document.querySelectorAll('.dash-canvas .bi-cell').length > n, one);
     const order = await page.locator('.dash-canvas .bi-title').allTextContents();
     await page.locator('.dash-canvas .bi-cell').first().locator('select[aria-label="Show as"]').selectOption('table');
     await page.waitForFunction(() => document.querySelector('.dash-canvas .bi-cell table'));
+    const ids = () => page.$$eval('.dash-canvas .bi-cell', els => els.map(e => e.dataset.component));
+    const before = await ids();
+    const lastBox = await page.locator('.dash-canvas .bi-cell').last().boundingBox();
+    await page.locator('.dash-canvas .bi-cell').first().locator('.dash-handle').dragTo(page.locator('.dash-canvas .bi-cell').last(), { targetPosition: { x: lastBox.width - 12, y: 40 } });
+    await page.waitForFunction(([b]) => { const now = [...document.querySelectorAll('.dash-canvas .bi-cell')].map(e => e.dataset.component); return now[now.length - 1] === b[0]; }, [before]);
+    await page.click('button:has-text("Tidy layout")');
+    await page.waitForFunction(() => { const f = document.querySelector('.dash-canvas .bi-cell'); return f && f.querySelector('.bi-kpi') && !f.querySelector('table'); });
+    const kpiCells = await page.$$eval('.dash-canvas .bi-cell', els => els.filter(e => e.querySelector('.bi-kpi')).map(e => e.className));
+    if (!kpiCells.length || kpiCells.some(c => !c.includes('span-3'))) throw new Error('tidy: ' + kpiCells);
     await page.fill('.dash-title-input', 'Hand-built dashboard');
     await page.screenshot({ path: `${OUT}/dashboard-dragdrop.png`, fullPage: true });
     await page.click('button:text-is("Save")');
