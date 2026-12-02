@@ -332,7 +332,7 @@ export function emptyLegend(kinds) {
   return k.length ? h('div', { class: 'small dim empty-legend' }, 'In this table: 0 is a real zero', k.map(x => ` · ${EMPTY[x][0]} ${x === 'blank' ? 'blank, nothing recorded' : x === 'na' ? 'not applicable, nothing to work it out from' : 'hidden by policy'}`)) : null;
 }
 
-export function dataTable(run, opts = {}) {      // opts (reports): format(i, v) -> text, label(column) -> heading, blank -> text
+export function dataTable(run, opts = {}) {      // opts (reports): format(i, v) -> text, label(column) -> heading, blank -> text, rowClick(row) (dashboards)
   let sort = null, dir = 1, page = 0;
   const size = 50, wrap = h('div', {});
   const draw = () => {
@@ -346,7 +346,7 @@ export function dataTable(run, opts = {}) {      // opts (reports): format(i, v)
           class: 'sortable' + (c.type === 'number' ? ' num' : ''), title: c.masked ? 'Masked by policy' : 'Sort',
           onclick: () => { dir = sort === i ? -dir : 1; sort = i; draw(); },
         }, opts.label ? opts.label(c) : c.name, c.masked ? ' 🔒' : '', sort === i ? (dir > 0 ? ' ▲' : ' ▼') : '')))),
-        h('tbody', {}, rows.slice(page * size, (page + 1) * size).map(r => h('tr', {}, r.map((v, i) =>
+        h('tbody', {}, rows.slice(page * size, (page + 1) * size).map(r => h('tr', opts.rowClick ? { class: 'pick', tabindex: 0, title: opts.rowTitle || '', onclick: () => opts.rowClick(r), onkeydown: e => { if (e.key === 'Enter') opts.rowClick(r); } } : {}, r.map((v, i) =>
           v == null && opts.blank != null ? h('td', { class: 'null' }, opts.blank)
             : emptyKind(run, i, v) ? h('td', { class: 'null ' + emptyKind(run, i, v) + (run.columns[i].type === 'number' ? ' num' : ''), title: EMPTY[emptyKind(run, i, v)][1] }, EMPTY[emptyKind(run, i, v)][0])
             : opts.drill && typeof v === 'number' && isMeasure(run.columns[i]) && !run.columns[i].masked
@@ -397,7 +397,7 @@ export function summaryBlock(run, { table = true } = {}) {
  * A chart with its controls. `run` needs {columns, rows}; `cfg` is edited in place.
  * Returns { el, destroy(), repaint() }.
  */
-export function chartBlock(run, cfg, { controls = true, onChange } = {}) {
+export function chartBlock(run, cfg, { controls = true, onChange, onPick } = {}) {
   const el = h('div', {});
   let charts = [];
   const destroy = () => { charts.forEach(c => c.destroy()); charts = []; };
@@ -438,6 +438,11 @@ export function chartBlock(run, cfg, { controls = true, onChange } = {}) {
       el.append(h('div', { class: 'chart-box', style: panels.length > 1 ? 'height:230px' : '' }, canvas));
       if (conf.$grouped && !notes.length) notes.push(panel.y[0] === COUNT ? `Counting result rows for each ${cfg.x}.` : `Several rows share the same ${cfg.x}; their values are combined (added, or averaged for rates and prices).`);
       delete conf.$grouped;
+      if (onPick && cfg.type !== 'scatter') {          // dashboards: a click on a bar or slice filters the rest by its category
+        conf.options = { ...(conf.options || {}),
+          onClick: (e, els, ch) => { if (els.length) onPick(cfg.x, ch.data.labels[els[0].index]); },
+          onHover: (e, els) => { e.native.target.style.cursor = els.length ? 'pointer' : 'default'; } };
+      }
       charts.push(new Chart(canvas, conf));
     }
     if (panels.length > 1) notes.push('These two measures are on very different scales, so each gets its own panel rather than sharing one axis.');

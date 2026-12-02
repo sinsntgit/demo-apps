@@ -214,6 +214,7 @@ COMPONENTS = {
     "bar_chart": ({"result_id", "x_column", "series", "orientation", "sort", "limit", "reference_column", "reference_label"}, True),
     "stacked_bar_chart": ({"result_id", "x_column", "split_column", "value_column", "orientation"}, True),
     "donut_chart": ({"result_id", "category_column", "value_column"}, True),
+    "map_chart": ({"result_id", "country_column", "value_column"}, True),
     "table": ({"result_id", "columns", "sort_column", "sort", "total_row", "max_rows", "bars"}, True),
     "text_insight": (set(), False),
     "executive_summary": (set(), False),
@@ -496,7 +497,7 @@ def _component_inner(c, where: str, results: dict, r: Report, seen: set, all_ids
         r.err(where, f"result {rid} did not run successfully - removed.")
         return None
     checker = {"kpi": _kpi, "line_chart": _line, "area_chart": _area, "bar_chart": _bar, "stacked_bar_chart": _stacked, "donut_chart": _donut,
-               "table": _table}[typ]
+               "map_chart": _map, "table": _table}[typ]
     clean = checker(data, res, where, r)
     if clean is None:
         return None
@@ -692,6 +693,21 @@ def _donut(data, res, where, r):
     return {"category_column": cat["name"], "value_column": v["name"]}
 
 
+def _map(data, res, where, r):
+    """A country map: one colour per country, from a column of country codes or names and a figure."""
+    cat = _col(res, data.get("country_column"), where, r, "country_column")
+    v = _col(res, data.get("value_column"), where, r, "value_column")
+    if None in (cat, v):
+        return None
+    if cat["semantic_type"] not in ("category", "identifier"):
+        r.err(where, f"“{cat['name']}” is not a list of countries - removed.")
+        return None
+    if not _numeric(v):
+        r.err(where, f"“{v['name']}” is not a figure to colour the countries by - removed.")
+        return None
+    return {"country_column": cat["name"], "value_column": v["name"]}
+
+
 def _table(data, res, where, r):
     names = data.get("columns") or [c["name"] for c in res["columns"]]
     cols = []
@@ -753,6 +769,9 @@ def resolve(spec: dict, data: dict[str, dict]) -> dict:
                 out[c["component_id"]] = kpi_value(d, res["meta"], res["rows"])
                 if d.get("sparkline"):
                     out[c["component_id"]]["trend"] = kpi_trend(d, res["meta"], res["rows"])
+            elif c["type"] == "map_chart":
+                from . import bi_map
+                out[c["component_id"]] = bi_map.values(d, res["meta"], res["rows"])
             elif c["type"] == "table" and d.get("total_row"):
                 totals = {}
                 for n in d["columns"]:
@@ -838,7 +857,7 @@ def validate_filters(raw, r: "Report") -> list[dict]:
     out, seen = [], set()
     for i, f in enumerate(raw if isinstance(raw, list) else [], 1):
         w = f"filter {i}"
-        if not isinstance(f, dict) or len(out) >= MAX_FILTERS:
+        if not isinstance(f, dict) or (len([x for x in out if x["filter_id"] != "click"]) >= MAX_FILTERS and f.get("filter_id") != "click"):
             r.warn(w, f"ignored (at most {MAX_FILTERS} filters).")
             continue
         fid = f.get("filter_id") if isinstance(f.get("filter_id"), str) and ID.match(f["filter_id"]) else f"filter_{i}"

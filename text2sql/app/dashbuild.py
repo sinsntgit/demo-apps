@@ -16,22 +16,22 @@ import re
 
 from sqlalchemy import select
 
-from . import bi, engine, llm, retrieval
+from . import bi, bi_layout, engine, llm, retrieval
 from .db import now
 from .models import Connection, Conversation, QueryRun, TrainingItem
 
 log = logging.getLogger(__name__)
 PROMPT_VERSION = "dashboard-plan-1"
-VISUALS = ("kpi", "trend", "bar", "donut", "table")
+VISUALS = ("kpi", "trend", "bar", "donut", "map", "table")
 MIN_ITEMS, MAX_ITEMS = 4, 12
 
 SYSTEM = """You plan business dashboards. Given what a person wants to analyse and the data models they chose, propose the
 questions a dashboard should answer - concrete, answerable from the listed tables, one figure or breakdown each - and how to show
 each one. Prefer the verified questions when they fit (copy them word for word). Cover the headline figures first (as "kpi"),
-then trends over time ("trend"), breakdowns and rankings ("bar"), shares of a total with few parts ("donut"), and detail lists
-("table"). Answer only with JSON:
+then trends over time ("trend"), breakdowns and rankings ("bar"), shares of a total with few parts ("donut"), figures by country
+("map", only when a country column exists), and detail lists ("table"). Answer only with JSON:
 {"title": "<dashboard title>", "questions": [{"question": "...", "data_model": "<one of the data model names>",
-"visual": "kpi"|"trend"|"bar"|"donut"|"table", "why": "<one short sentence>"}]}
+"visual": "kpi"|"trend"|"bar"|"donut"|"map"|"table", "why": "<one short sentence>"}]}
 Propose 6 to 10 questions. Do not invent tables or columns. Never include data values."""
 
 
@@ -194,6 +194,8 @@ def visuals_for(contracts: dict, wanted: dict) -> dict:
             continue
         has_time = any(c["semantic_type"] == "time" for c in k["columns"])
         if v == "trend" and not has_time:
+            continue
+        if v == "map" and not bi_layout.country_column(k):
             continue
         out[rid] = v
     return out

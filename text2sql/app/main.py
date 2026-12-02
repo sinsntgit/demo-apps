@@ -292,6 +292,103 @@ def add_sample_report(spec_file: str, company_id: int):
         log.info("Added sample report %s to company #%s", r.title, company_id)
 
 
+def add_sample_dashboards(company_id: int):
+    """A ready-made dashboard for each bundled sample (sample_data/sample_dashboards.json), so a new installation has one
+    to look at and an updated one gets them too. Once per company and sample; a deleted dashboard does not come back."""
+    import json
+    path = config.BASE_DIR / "sample_data" / "sample_dashboards.json"
+    if not path.is_file():
+        return
+    for d in json.loads(path.read_text(encoding="utf-8"))["dashboards"]:
+        try:
+            add_sample_dashboard(d, company_id)
+        except Exception as e:                           # never block start-up because of a sample
+            log.warning("Sample dashboard %s was not made: %s", d.get("title"), e)
+
+
+def _pilot_questions(name: str) -> list[str]:
+    import json
+    for f in sorted((config.BASE_DIR / "sample_data").glob("*_training.json")):
+        spec = json.loads(f.read_text(encoding="utf-8"))
+        if spec.get("name") == name:
+            return spec.get("pilot_questions") or []
+    return []
+
+
+def add_sample_dashboard(d: dict, company_id: int):
+    """One sample dashboard: its questions are answered with verified SQL (from the sample's training, or the checked SQL in
+    the file, which is then added to the sample's verified questions) in a chat of the company's first administrator, laid
+    out like "Build it by hand" lays out answers (with suggested filters) and saved as a dashboard - no AI model is called."""
+    from .models import Conversation, QueryRun, Report, Setting, User
+    from .deps import get_settings
+    from .routers import bi as bi_router
+    from .routers.analytics import SAMPLE_LABEL
+    from . import engine
+    flag = _sample_flag("dashboard:" + d["data_model"], company_id)
+    with SessionLocal() as db:
+        if db.get(Setting, flag):
+            return
+        conn = db.scalar(select(Connection).where(Connection.company_id == company_id, Connection.name == d["data_model"]))
+        owner = db.scalar(select(User).where(User.company_id == company_id, User.role == "admin", User.is_active.is_(True)).order_by(User.id))
+        if conn is None or not conn.schema_json or owner is None or not conn.is_active:
+            return                                       # not there (yet): try again on the next start
+        items = d.get("questions") or [{"question": q} for q in _pilot_questions(d["data_model"])]
+        verified = {(t.question or "").strip().lower(): t.sql for t in engine._approved(db, conn.id, "sql_pair")}
+        cfg = get_settings(db, company_id)
+        conv = Conversation(user_id=owner.id, connection_id=conn.id, title=f"{d['title']} - sample questions")
+        db.add(conv)
+        db.flush()
+        ids, visuals, skipped = [], {}, []
+        for it in items:
+            q = it["question"]
+            sql = verified.get(q.strip().lower()) or it.get("sql")
+            if not sql:
+                skipped.append(q)
+                continue
+            try:
+                res = engine.run_sql(db, conn, sql, cfg, owner)
+            except Exception as e:
+                skipped.append(f"{q} ({e})")
+                continue
+            if q.strip().lower() not in verified:        # the file's own checked SQL becomes a verified question of the sample
+                db.add(TrainingItem(connection_id=conn.id, kind="sql_pair", question=q, sql=sql))
+                verified[q.strip().lower()] = sql
+            run = QueryRun(conversation_id=conv.id, user_id=owner.id, connection_id=conn.id, company_id=company_id,
+                           model_label=SAMPLE_LABEL, question=q, generated_sql=sql, final_sql=sql,
+                           explanation="Answered with the sample's verified SQL.", attempts=1)
+            engine._finish(run, res, {**cfg, "store_results": False}, None)
+            db.add(run)
+            db.flush()
+            run.context = {"source": engine.answer_source(db, conn, run)}
+            ids.append(f"r{run.id}")
+            if it.get("visual"):
+                visuals[f"r{run.id}"] = it["visual"]
+        if len(ids) < 2:
+            db.rollback()
+            db.add(Setting(key=flag, value={"v": False, "error": "; ".join(skipped)[:300]}))
+            db.commit()
+            log.warning("Sample dashboard %s was not made: %s", d["title"], "; ".join(skipped)[:300])
+            return
+        db.flush()
+        draft = bi_router._draft(db, owner, bi_router.DashboardIn(result_ids=ids, title=d["title"], theme=d.get("theme", "ocean")), visuals)
+        if draft["errors"]:
+            raise RuntimeError("; ".join(draft["errors"][:3]))
+        spec = {**draft["spec"], "description": f"Sample dashboard on {conn.name} - invented data."}
+        sources = bi_router._sources_from_runs(db, owner, ids)
+        contracts, _, problems = bi_router.gather_sources(db, owner, sources)
+        if problems:
+            raise RuntimeError(problems[0]["message"])
+        bi_router._remember_columns(sources, contracts)
+        r = Report(company_id=company_id, owner_id=owner.id, title=spec["title"][:300], description=spec["description"],
+                   components=[], kind="bi", sources=sources, version=0)
+        db.add(r)
+        db.flush()
+        bi_router._store_version(db, owner, r, spec, "Sample dashboard, made from the sample's verified questions")
+        db.add(Setting(key=flag, value={"v": True, "report_id": r.id, "skipped": skipped}))
+        db.commit()
+        log.info("Added sample dashboard %s to company #%s", r.title, company_id)
+
+
 def set_sample_industries():
     """Report industries for the bundled samples of installations made before industries existed: once, only where none is set."""
     from .models import Setting
@@ -323,6 +420,7 @@ def add_samples(company_id: int):
         add_sample_measures(f, company_id)
         add_sample_report(f, company_id)
     add_predictive_examples(company_id)
+    add_sample_dashboards(company_id)
 
 
 def add_predictive_examples(company_id: int):

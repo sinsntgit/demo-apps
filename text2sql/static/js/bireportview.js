@@ -6,7 +6,7 @@ import { renderReport } from './bireport.js';
 import { shareReport, scheduleReport, savedCopies, dataModelFilter, chatFilter } from './reports.js';
 import { BI_TITLE } from './biassistant.js';
 
-const TYPE = { kpi: 'KPI card', line_chart: 'Line chart', bar_chart: 'Bar chart', stacked_bar_chart: 'Stacked bar chart', donut_chart: 'Donut chart',
+const TYPE = { kpi: 'KPI card', line_chart: 'Line chart', bar_chart: 'Bar chart', stacked_bar_chart: 'Stacked bar chart', donut_chart: 'Donut chart', map_chart: 'Country map',
   table: 'Table', text_insight: 'Insight', executive_summary: 'Summary', recommendations: 'Recommendations', section_heading: 'Heading', filter_bar: 'Period bar' };
 
 /** Chart types a component can change to, given its data (the server checks again; this only offers sensible ones). */

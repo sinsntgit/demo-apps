@@ -279,3 +279,144 @@ def test_kpi_cards_may_take_a_sixth_charts_may_not_and_the_draft_puts_kpis_in_on
     assert ids["k1"]["layout"]["column_span"] == 2 and "b1" not in ids and any("b1" in e for e in errors)
     kpis = [x for s in dash["draft"]["spec"]["sections"] for x in s["components"] if x["type"] == "kpi"]
     assert kpis and sum(x["layout"]["column_span"] for x in kpis) <= 12          # one row
+
+
+def _click(rid, column, value):
+    return {"filters": json.dumps({"click": {"result_id": rid, "column": column, "values": [value]}})}
+
+
+def test_a_click_filters_every_answer_like_the_filter_would_and_is_never_saved(dash):
+    c = dash["c"]
+    spec = {**dash["draft"]["spec"], "filters": []}                       # no filter on region: the click makes one
+    rid = _save(c, spec, dash["ids"])
+    clicked = c.get(f"/api/bi/reports/{rid}", params=_click(dash["ids"][0], "region", "North")).json()
+    assert clicked["click"]["applied"] and clicked["click"]["values"] == ["North"] and clicked["click"]["label"] == "Region"
+    by_region, monthly, _ = (clicked["results"][i] for i in dash["ids"])
+    names = [col["name"] for col in by_region["columns"]]
+    assert {r[names.index("region")] for r in by_region["rows"]} == {"North"}
+    m_names = [col["name"] for col in monthly["columns"]]
+    m_net = next(n for n in m_names if "net" in n)
+    assert abs(sum(r[m_names.index(m_net)] for r in monthly["rows"]) - _net_sales_by_region()["North"]) < 1.0   # through the join
+    assert monthly["contract"]["picked_filters"]["applied"] == ["click"]
+    assert clicked["selection"] == {}                                     # the click is reported apart from the saved filters
+    pdf = c.get(f"/api/bi/reports/{rid}/pdf", params=_click(dash["ids"][0], "region", "North"))
+    assert pdf.status_code == 200
+    from pypdf import PdfReader
+    import io
+    assert "Region: North" in PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
+    # a hostile value is only ever a literal; a computed column cannot filter the others
+    odd = c.get(f"/api/bi/reports/{rid}", params=_click(dash["ids"][0], "region", "x' OR '1'='1")).json()
+    assert odd["results"][dash["ids"][0]]["rows"] == []
+    net = next(n for n in names if "net" in n)
+    calc = c.get(f"/api/bi/reports/{rid}", params=_click(dash["ids"][0], net, 1)).json()
+    assert calc["click"]["applied"] is False and calc["results"][dash["ids"][1]]["rows"]
+    bad = c.get(f"/api/bi/reports/{rid}", params=_click(dash["ids"][0], "region; DROP TABLE x", "North")).json()
+    assert bad["click"]["applied"] is False
+    # saving what the viewer sees never keeps the click
+    seen = {**clicked["spec"]}
+    c.put(f"/api/bi/reports/{rid}", headers=H, json={"spec": seen, "result_ids": []})
+    assert all(f["filter_id"] != "click" for f in c.get(f"/api/bi/reports/{rid}").json()["spec"].get("filters") or [])
+
+
+def test_a_click_never_widens_a_viewers_own_access(dash):
+    c = dash["c"]
+    rid = _save(c, {**dash["draft"]["spec"], "filters": []}, dash["ids"])
+    viewer, uid = _login(c, "dash-click-north@example.com")
+    c.post(f"/api/admin/connections/{dash['conn']['id']}/access", headers=H, json={"user_ids": [uid]})
+    f = c.post("/api/admin/filters", headers=H, json={"connection_id": dash["conn"]["id"], "table_name": "customers",
+                                                       "condition": "region = 'North'", "scope": "user", "user_id": uid}).json()
+    c.put(f"/api/reports/{rid}/shares", headers=H, json={"shares": [{"scope": "user", "user_id": uid, "can_edit": False}]})
+    try:
+        south = viewer.get(f"/api/bi/reports/{rid}", params=_click(dash["ids"][0], "region", "South")).json()
+        assert south["click"]["applied"] and all(south["results"][i]["rows"] == [] for i in dash["ids"][:2])
+    finally:
+        c.delete(f"/api/admin/filters/{f['id']}", headers=H)
+        c.delete(f"/api/admin/users/{uid}", headers=H)
+
+
+# ---- country map card -----------------------------------------------------------------------------------------------------
+def test_the_map_places_codes_names_and_aliases_adds_amounts_and_averages_rates():
+    from app import bi_map
+    assert bi_map.country_of("DE")["name"] == bi_map.country_of("deu")["name"] == bi_map.country_of(" Germany ")["name"]
+    assert bi_map.country_of("USA")["a2"] == "US" and bi_map.country_of("UK")["a2"] == "GB" and bi_map.country_of("Mars") is None
+    meta = [{"name": "c"}, {"name": "v", "additive": True}]
+    rows = [["DE", 1], ["DEU", 2], ["US", 5], ["Mars", 1], [None, 3], ["FR", None]]
+    v = bi_map.values({"country_column": "c", "value_column": "v"}, meta, rows)
+    assert v["countries"] == {"Germany": 3, "United States of America": 5} and v["unmatched"] == ["Mars"]
+    assert (v["min"], v["max"], v["raw"]["Germany"]) == (3, 5, "DE")
+    rate = bi_map.values({"country_column": "c", "value_column": "v"}, [{"name": "c"}, {"name": "v", "additive": False}], [["DE", 10], ["DE", 20]])
+    assert rate["countries"] == {"Germany": 15}                                   # a rate is averaged, never added up
+    assert [bi_map.shade(x, 0, 100) for x in (0, 19, 20, 99, 100)] == [0, 0, 1, 4, 4]
+    assert bi_map.png(v)[:4] == b"\x89PNG"
+    # no outline crosses the whole map (rings over the date line are unwrapped and repeated)
+    for c in bi_map.world()["countries"]:
+        for r in c["rings"]:
+            assert all(abs(a[0] - b[0]) < 180 for a, b in zip(r, r[1:])), c["name"]
+
+
+def _sample_dash(c, title):
+    rep = next(r for r in c.get("/api/reports").json() if r["title"] == title)
+    return rep["id"], c.get(f"/api/bi/reports/{rep['id']}").json()
+
+
+def test_a_map_card_is_checked_and_resolved_on_the_server(admin):
+    c = admin[0]
+    rid, d = _sample_dash(c, "SAP sales and finance dashboard")
+    m = next(x for s in d["spec"]["sections"] for x in s["components"] if x["type"] == "map_chart")
+    v = d["values"][m["component_id"]]
+    assert v["countries"]["Germany"] == 62 and v["countries"]["United States of America"] == 46 and not v["unmatched"]
+    from app import bi
+    rid_m = m["data"]["result_id"]
+    contracts = {rid_m: d["results"][rid_m]["contract"]}
+    bad = {**d["spec"], "sections": [{"section_id": "s", "title": "", "page": "overview", "components": [
+        {**m, "data": {**m["data"], "country_column": "customers", "value_column": "country"}}]}]}
+    out, errors, _ = bi.validate(bad, contracts)
+    assert any("not a list of countries" in e or "not a figure" in e for e in errors)
+    for kind in ("pdf", "pptx"):
+        assert c.get(f"/api/bi/reports/{rid}/{kind}").status_code == 200
+
+
+def test_a_click_on_a_renamed_column_filters_its_table_column(admin):
+    """SAP: the map's country is c.LAND1 AS country - a click on GB filters kna1.LAND1, so the customer lists narrow too."""
+    c = admin[0]
+    rid, d = _sample_dash(c, "SAP sales and finance dashboard")
+    m = next(x for s in d["spec"]["sections"] for x in s["components"] if x["type"] == "map_chart")
+    gb = c.get(f"/api/bi/reports/{rid}", params=_click(m["data"]["result_id"], "country", "GB")).json()
+    assert gb["click"]["applied"] and gb["values"][m["component_id"]]["countries"] == {"United Kingdom": 27}
+    overdue = next(r for r in gb["results"].values() if "overdue" in r["contract"]["question"])
+    assert overdue["rows"] and overdue["contract"]["picked_filters"]["applied"] == ["click"]
+
+
+# ---- sample dashboards ----------------------------------------------------------------------------------------------------
+SAMPLE_DASHBOARDS = ["Retail sales dashboard", "SAP sales and finance dashboard", "FMCG distribution dashboard", "Customer service dashboard",
+                     "Manufacturing dashboard", "Insurance dashboard", "Logistics dashboard", "SaaS dashboard", "Hospital dashboard"]
+
+
+def test_every_sample_has_a_ready_made_dashboard_of_verified_answers(admin):
+    c = admin[0]
+    reps = {r["title"]: r for r in c.get("/api/reports").json()}
+    for title in SAMPLE_DASHBOARDS:
+        assert reps[title]["layout"] == "dashboard", title
+        d = c.get(f"/api/bi/reports/{reps[title]['id']}").json()
+        assert not d.get("problems"), title
+        assert all(r["contract"].get("verified") is not False for r in d["results"].values()), title   # no "not yet verified"
+        kinds = {x["type"] for s in d["spec"]["sections"] for x in s["components"]}
+        assert "kpi" in kinds and "table" in kinds, title
+        assert d["spec"].get("filters"), title
+
+
+def test_sample_dashboards_are_made_once_and_a_deleted_one_does_not_come_back(admin):
+    from app import main
+    c = admin[0]
+    from app.db import SessionLocal
+    from app.models import Company
+    from sqlalchemy import select
+    with SessionLocal() as db:
+        company = db.scalar(select(Company.id).order_by(Company.id).limit(1))
+    before = len(c.get("/api/reports").json())
+    main.add_sample_dashboards(company)
+    assert len(c.get("/api/reports").json()) == before
+    rid = next(r["id"] for r in c.get("/api/reports").json() if r["title"] == "Logistics dashboard")
+    assert c.delete(f"/api/reports/{rid}", headers=H).status_code == 200
+    main.add_sample_dashboards(company)
+    assert "Logistics dashboard" not in {r["title"] for r in c.get("/api/reports").json()}

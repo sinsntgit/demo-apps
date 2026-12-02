@@ -279,17 +279,93 @@ def _hide_foreign_figures(spec: dict, contracts: dict, data: dict) -> int:
     return len(bi_ai._check_statements(spec, bi_ai.allowed_numbers(views), ("ai", "user") if filtered else ("ai",)))
 
 
+def _parse(raw):
+    if isinstance(raw, str):
+        import json
+        try:
+            return json.loads(raw) if raw else None
+        except ValueError:
+            return None
+    return raw
+
+
+CLICK = "click"          # the filter a click on a bar, slice, table row or country makes (never saved with the dashboard)
+
+
+def _renamed(sql: str, column: str) -> tuple[str | None, str | None]:
+    """(table, column) an answer column is a plain rename of (SELECT c.LAND1 AS country -> ("kna1", "LAND1")), else (None, None).
+    Read from the answer's own SQL with sqlglot; anything worked out (sums, CASE ...) is not a rename."""
+    import sqlglot
+    from sqlglot import exp
+    try:
+        tree = sqlglot.parse_one(sql or "", read="duckdb")
+    except Exception:
+        return None, None
+    sel = tree if isinstance(tree, exp.Select) else tree.find(exp.Select)
+    if sel is None:
+        return None, None
+    tables = {t.alias_or_name.lower(): t.name for t in sel.find_all(exp.Table)}
+    for e in sel.expressions:
+        if e.alias_or_name.lower() == column.lower():
+            inner = e.this if isinstance(e, exp.Alias) else e
+            if isinstance(inner, exp.Column):
+                return tables.get(inner.table.lower()) if inner.table else (next(iter(tables.values())) if len(tables) == 1 else None), inner.name
+    return None, None
+
+
+def click_filter(db: Session, user: User, sources: dict, rid: str, column: str) -> dict | None:
+    """The temporary filter for a click on a value of `column` in answer `rid`: linked, in every data model the dashboard
+    uses, to a table its answers read that has a column of that name (names from the schema, never from the browser).
+    None when the clicked answer's own data model has no such table (a computed column cannot filter the others)."""
+    import re as _re
+    src = sources.get(rid)
+    if not src or src.get("plan") or not isinstance(column, str) or not bi.IDENT.match(column or ""):
+        return None
+    renamed = _renamed(src.get("sql") or "", column)
+    order = [src["connection_id"]] + [s["connection_id"] for s in sources.values() if s["connection_id"] != src["connection_id"]]
+    links = []
+    for cid in dict.fromkeys(order):
+        conn = db.get(Connection, cid)
+        if not conn or conn.company_id != user.company_id or not conn.is_active or conn.db_type == "combined" or not can_use(db, user, conn):
+            continue
+        text = " ".join(s.get("sql") or "" for s in sources.values() if s["connection_id"] == cid and not s.get("plan"))
+        own = cid == src["connection_id"]
+        for t in _tables(conn).values():
+            bare = t[0].split(".")[-1]
+            col = t[1].get(column.lower())
+            if own and not col and renamed[1] and (renamed[0] is None or renamed[0].lower() == bare.lower()):
+                col = t[1].get(renamed[1].lower())          # the answer renamed a table column (LAND1 AS country)
+            if col and _re.search(r"\b" + _re.escape(bare) + r"\b", text, _re.I):
+                links.append({"source_id": cid, "table": t[0], "column": col})
+                break
+        if cid == src["connection_id"] and not links:
+            return None
+    return {"filter_id": CLICK, "label": column.replace("_", " ").capitalize(), "kind": "values", "multi": True, "links": links[:bi.MAX_FILTER_LINKS]}
+
+
+def _with_click(db: Session, user: User, spec: dict, sources: dict, raw) -> tuple[dict, object, dict | None]:
+    """A click chosen on a dashboard ({"click": {"result_id", "column", "values"}} in the selection) becomes a temporary
+    values filter of the spec used for this view, export or refresh. Returns (spec, selection, click shown to the viewer)."""
+    raw = _parse(raw)
+    if not isinstance(raw, dict) or not isinstance(raw.get(CLICK), dict) or (spec or {}).get("layout") != "dashboard":
+        return spec, raw, None
+    raw = dict(raw)
+    c = raw.pop(CLICK)
+    f = click_filter(db, user, sources, c.get("result_id"), c.get("column"))
+    if f is None:
+        return spec, raw, {"result_id": c.get("result_id"), "column": c.get("column"), "values": c.get("values"), "applied": False,
+                           "message": "This column is worked out in the answer, so it cannot filter the rest of the dashboard."}
+    spec = {**spec, "filters": [x for x in spec.get("filters") or [] if x.get("filter_id") != CLICK] + [f]}
+    raw[CLICK] = {"values": c.get("values")}
+    return spec, raw, {"result_id": c["result_id"], "column": c["column"], "label": f["label"], "applied": True}
+
+
 def _selection(spec: dict, raw) -> tuple[list, dict]:
     """(the dashboard's filters, the viewer's choice cleaned) - the saved defaults when the viewer chose nothing."""
     filters = (spec or {}).get("filters") or [] if (spec or {}).get("layout") == "dashboard" else []
     if not filters:
         return [], {}
-    if isinstance(raw, str):
-        import json
-        try:
-            raw = json.loads(raw) if raw else None
-        except ValueError:
-            raw = None
+    raw = _parse(raw)
     if raw is None:
         raw = {f["filter_id"]: f["default"] for f in filters if f.get("default")}
     return filters, bi.clean_selection(raw, filters)
@@ -297,9 +373,13 @@ def _selection(spec: dict, raw) -> tuple[list, dict]:
 
 def _payload(db: Session, user: User, r: Report, spec: dict | None = None, sources: dict | None = None, selection=None) -> dict:
     from .. import reporting
-    filters, chosen = _selection(spec or r.spec, selection)
-    contracts, data, problems = gather_sources(db, user, sources if sources is not None else (r.sources or {}), filters, chosen)
-    clean, errors, warnings = bi.validate(_without(spec or r.spec, {p["result_id"] for p in problems}), contracts)
+    srcs = sources if sources is not None else (r.sources or {})
+    spec, selection, click = _with_click(db, user, spec or r.spec, srcs, selection)
+    filters, chosen = _selection(spec, selection)
+    if click and click.get("applied"):
+        click["values"] = (chosen.get(CLICK) or {}).get("values") or []
+    contracts, data, problems = gather_sources(db, user, srcs, filters, chosen)
+    clean, errors, warnings = bi.validate(_without(spec, {p["result_id"] for p in problems}), contracts)
     if clean:
         clean = bi_ai.refresh_computed(clean, contracts, data)
         hidden = _hide_foreign_figures(clean, contracts, data)
@@ -321,7 +401,7 @@ def _payload(db: Session, user: User, r: Report, spec: dict | None = None, sourc
     return {"spec": clean, "errors": [], "warnings": warnings, "values": bi.resolve(clean, data) if clean else {},
             "results": {rid: {"contract": contracts[rid], "columns": data[rid]["columns"], "rows": data[rid]["rows"]} for rid in contracts},
             "refreshed_at": now().isoformat(timespec="seconds") + "Z", "valid": bool(clean),
-            "problems": problems, "changes": changes, "selection": chosen,
+            "problems": problems, "changes": changes, "selection": {k: v for k, v in chosen.items() if k != CLICK}, "click": click,
             "status": "failed" if problems and not contracts else "partial" if problems else "changed" if changes else "ok",
             "report": {"id": r.id, "title": r.title, "version": r.version, "updated_at": r.updated_at.isoformat(),
                        "owner": (owner.name or owner.email) if owner else "", "can_edit": reporting.can_edit(db, user, r),
@@ -725,7 +805,7 @@ def check_links(db: Session, user: User, spec: dict, sources: dict) -> list[str]
     used = {s["connection_id"] for s in sources.values()}
     warns, out = [], []
     for f in spec["filters"]:
-        if not isinstance(f, dict):
+        if not isinstance(f, dict) or f.get("filter_id") == CLICK:      # a click filter is never saved
             continue
         links = []
         for ln in f.get("links") or []:

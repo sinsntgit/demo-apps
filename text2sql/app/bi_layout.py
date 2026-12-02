@@ -203,7 +203,10 @@ def dashboard(contracts: dict, title: str = "", theme: str = "ocean", visuals: d
     kpis, charts, tables = [], [], []
     for n, (rid, k) in enumerate(contracts.items(), 1):
         k_parts, visual = _parts(n, rid, k, False)
-        k_parts, visual = _as_chosen((visuals or {}).get(rid), n, rid, k, k_parts, visual)
+        choice = (visuals or {}).get(rid)
+        if not choice and not any(c["semantic_type"] == "time" for c in k["columns"]) and _map(n, rid, k):
+            choice = "map"                                 # figures by country: a map
+        k_parts, visual = _as_chosen(choice, n, rid, k, k_parts, visual)
         for c in k_parts:
             c["data"]["sparkline"] = c["data"].get("aggregation") == "latest"
             c["format"] = {"icon": _icon(c["data"]["value_column"])}
@@ -211,7 +214,7 @@ def dashboard(contracts: dict, title: str = "", theme: str = "ocean", visuals: d
         for v in visual:
             if v["type"] == "line_chart":
                 v["type"] = "area_chart"
-            if v["type"] in ("line_chart", "area_chart", "bar_chart", "donut_chart") or v["component_id"].startswith("x_list_"):
+            if v["type"] in ("line_chart", "area_chart", "bar_chart", "donut_chart", "map_chart") or v["component_id"].startswith("x_list_"):
                 charts.append(v)
             else:
                 tables.append(v)
@@ -227,8 +230,8 @@ def dashboard(contracts: dict, title: str = "", theme: str = "ocean", visuals: d
     kspan = 3 if len(chosen) <= 4 else 2                       # every KPI card in one row (¼ each, ⅙ from five on)
     for c in chosen:
         c["layout"] = {**c["layout"], "column_span": kspan}
-    halves = [c for c in charts if c["type"] != "table"]
-    wide = [c for c in charts if c["type"] == "table"]
+    halves = [c for c in charts if c["type"] not in ("table", "map_chart")]
+    wide = [c for c in charts if c["type"] in ("table", "map_chart")]
     for i, c in enumerate(halves):                    # two charts per row; one left over takes the whole row
         c["layout"] = _layout(12 if len(halves) % 2 and i == len(halves) - 1 else 6, 0)
     for c in wide:
@@ -247,10 +250,28 @@ def dashboard(contracts: dict, title: str = "", theme: str = "ocean", visuals: d
             "source_result_ids": list(contracts), "filters": [], "sections": sections}
 
 
+def country_column(k: dict) -> dict | None:
+    """The answer's country column, if it has one: a category named like a country (country, land, nation ...) whose values
+    the map can place - only names are looked at, never data."""
+    from . import bi_map
+    return next((c for c in k["columns"] if c["semantic_type"] in ("category", "identifier") and bi_map.looks_like_country(c["name"])), None)
+
+
+def _map(n, rid, k):
+    main, ctry = _main_measure(k), country_column(k)
+    if main is None or ctry is None or main is ctry:
+        return None
+    return {"component_id": f"x_map_{n}", "type": "map_chart", "title": f"{_label(main['name'])} by {ctry['name'].replace('_', ' ')}",
+            "data": {"result_id": rid, "country_column": ctry["name"], "value_column": main["name"]}, "layout": _layout(12, 1)}
+
+
 def _as_chosen(choice, n, rid, k, kpis, visual):
-    """The KPI cards and visual for an answer when the person chose how to show it (kpi, trend, bar, donut, table)."""
+    """The KPI cards and visual for an answer when the person chose how to show it (kpi, trend, bar, donut, map, table)."""
     if not choice:
         return kpis, visual
+    if choice == "map":
+        m = _map(n, rid, k)
+        return ([], [m]) if m else (kpis, visual)
     main = _main_measure(k)
     cat = next((c for c in k["columns"] if c["semantic_type"] in ("category", "identifier")), None)
     q = (k.get("question") or "").rstrip("?")

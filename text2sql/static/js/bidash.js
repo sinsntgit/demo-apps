@@ -6,7 +6,7 @@ import { h, fill, api, busy, fail, toast, modal, field, select, check, confirmDi
 import { renderReport } from './bireport.js';
 import { shareReport, scheduleReport, savedCopies, dataModelFilter, chatFilter } from './reports.js';
 
-const VISUALS = [['kpi', 'KPI card'], ['trend', 'Trend over time'], ['bar', 'Bar chart'], ['donut', 'Donut'], ['table', 'Table']];
+const VISUALS = [['kpi', 'KPI card'], ['trend', 'Trend over time'], ['bar', 'Bar chart'], ['donut', 'Donut'], ['map', 'Map (by country)'], ['table', 'Table']];
 const WIDTHS = [[2, '⅙ width'], [3, '¼ width'], [4, '⅓ width'], [6, '½ width'], [8, '⅔ width'], [12, 'Full width']];
 const THEMES = [['ocean', 'Ocean blue'], ['earth', 'Earth brown'], ['teal', 'Teal'], ['slate', 'Slate'], ['enterprise_light', 'Light'], ['enterprise_dark', 'Dark']];
 const KINDS = [['values', 'A list to tick (region, channel, product …)'], ['year', 'Year'], ['date_range', 'Date range (from – to)']];
@@ -74,16 +74,37 @@ export async function dashboardView(root, id, def, data) {
   const page = h('div', { class: 'page dash-page' });
   fill(root, page);
   let current = null, tab = data.spec?.pages?.[0]?.page_id;
-  const reload = async chosen => { data = await api('GET', `/api/bi/reports/${id}?filters=${sel(chosen)}`); show(); };
+  const clickOf = d => d.click?.applied ? { click: { result_id: d.click.result_id, column: d.click.column, values: d.click.values } } : {};
+  const full = () => ({ ...data.selection, ...clickOf(data) });          // what this viewer chose, including a click
+  const reload = async chosen => {
+    data = await api('GET', `/api/bi/reports/${id}?filters=${sel(chosen)}`);
+    if (data.click && !data.click.applied) toast(data.click.message, true);
+    show();
+  };
+  // a click on a bar, slice, table row or country: through the dashboard's own filter on that column when it has one,
+  // otherwise as a temporary filter the server links to the same column in every data model (never saved)
+  const onPick = ({ result_id, column, value }) => busy(page, () => {
+    const sid = data.results[result_id]?.contract?.data_source?.source_id;
+    const own = (data.spec.filters || []).find(f => f.filter_id !== 'click' && f.kind === 'values'
+      && (f.links || []).some(l => l.source_id === sid && l.column.toLowerCase() === column.toLowerCase()));
+    if (own) return reload({ ...data.selection, ...clickOf(data), [own.filter_id]: { values: [value] } });
+    return reload({ ...data.selection, click: { result_id, column, values: [value] } });
+  });
   function show() {
     current?.destroy();
-    const spec = data.spec || { pages: [] };
+    const spec = { ...(data.spec || { pages: [] }) };
+    spec.filters = (spec.filters || []).filter(f => f.filter_id !== 'click');
     if (!spec.pages?.some(p => p.page_id === tab)) tab = spec.pages?.[0]?.page_id;
+    const chip = data.click?.applied ? h('span', { class: 'dash-click', title: 'You clicked this value; every answer linked to it is narrowed' },
+      `🖱 ${data.click.label}: ${String(data.click.values?.[0] ?? '').replace(/ 00:00:00$/, '')}`,
+      h('button', { class: 'btn ghost sm', 'aria-label': 'Remove this click filter', onclick: () => busy(page, () => reload({ ...data.selection })) }, '✕')) : null;
+    const bar = filterBar(spec, data.selection, chosen => busy(page, () => reload(Object.keys(chosen).length ? { ...chosen, ...clickOf(data) } : {})));
     const top = h('div', { class: 'stack', style: 'gap:8px' },
-      filterBar(spec, data.selection, chosen => busy(page, () => reload(chosen))),
+      bar || chip ? h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, bar ? h('div', { style: 'flex:1;min-width:0' }, bar) : null, chip) : null,
+      h('div', { class: 'small dim' }, 'Tip: click a bar, slice, country or table row to filter the whole dashboard by it.'),
       (spec.pages || []).length > 1 ? pageTabs(spec, tab, p => { tab = p; show(); }) : null);
-    current = renderReport(data, { page: tab, top });
-    const q = `filters=${sel(data.selection)}`;
+    current = renderReport(data, { page: tab, top, onPick });
+    const q = `filters=${sel(full())}`;
     const pop = h('div', { class: 'pop hidden', style: 'min-width:260px' },
       h('button', { onclick: () => { toast('Preparing PDF…'); location.href = `/api/bi/reports/${id}/pdf?${q}`; } }, 'PDF - with the filters chosen'),
       h('button', { onclick: () => { location.href = `/api/bi/reports/${id}/pptx?${q}`; } }, 'PowerPoint (.pptx)'),
@@ -91,13 +112,13 @@ export async function dashboardView(root, id, def, data) {
     pop.addEventListener('click', () => pop.classList.add('hidden'));
     const r = data.report;
     fill(page, h('div', { class: 'page-head', style: 'flex-wrap:wrap;row-gap:8px' }, h('a', { class: 'btn ghost', href: '#/reports' }, '← Reports'), h('span', { class: 'spacer' }),
-      h('button', { class: 'btn', onclick: e => busy(e.target, () => reload(data.selection)) }, '⟳ Refresh'),
+      h('button', { class: 'btn', onclick: e => busy(e.target, () => reload(full())) }, '⟳ Refresh'),
       h('div', { class: 'menu' }, h('button', { class: 'btn', onclick: e => { e.stopPropagation(); pop.classList.toggle('hidden'); } }, '⬇ Export'), pop),
       h('button', { class: 'btn', onclick: e => busy(e.target, async () => { const c = await api('POST', `/api/bi/reports/${id}/duplicate`); toast('Copy created'); location.hash = `#/reports/${c.id}`; }) }, '⧉ Duplicate'),
       r.is_owner ? h('button', { class: 'btn', onclick: () => scheduleReport(id, def, show) }, def.scheduled ? '🕒 Scheduled' : '🕒 Schedule') : null,
       r.is_owner ? h('button', { class: 'btn', onclick: () => savedCopies(id, def) }, '🗂 Saved copies') : null,
       r.is_owner ? h('button', { class: 'btn', onclick: () => shareReport(id, def) }, '👥 Share') : null,
-      r.can_edit ? h('button', { class: 'btn primary', onclick: () => { current?.destroy(); editDashboard(root, { id, spec: data.spec, results: data.results }); }, title: 'Change, add, remove and rearrange the cards (drag and drop), pages and filters' }, '✎ Edit / rearrange') : null),
+      r.can_edit ? h('button', { class: 'btn primary', onclick: () => { current?.destroy(); editDashboard(root, { id, spec: { ...data.spec, filters: (data.spec.filters || []).filter(f => f.filter_id !== 'click') }, results: data.results }); }, title: 'Change, add, remove and rearrange the cards (drag and drop), pages and filters' }, '✎ Edit / rearrange') : null),
     h('div', { class: 'small dim', style: 'margin:-6px 0 10px' }, `📊 Dashboard · version ${r.version} · saved ${fmtTime(r.updated_at)}${r.owner ? ' · owner ' + r.owner : ''}`),
     current.el);
   }

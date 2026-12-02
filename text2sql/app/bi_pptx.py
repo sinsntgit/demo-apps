@@ -14,7 +14,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Emu, Inches
 
-from . import reporting
+from . import bi_map, reporting
 from .bi import ILLUSTRATIVE, illustrative
 from .bi_pdf import KIND, SOURCE, chart_cfg, kpi_text, source_text, table_cells
 from .pptx_export import LINE, MUTED, PALE, Deck, M
@@ -77,6 +77,8 @@ class BIDeck(Deck):
         res = self.results.get(c["data"]["result_id"])
         if not res:
             return []
+        if c["type"] == "map_chart":
+            return [("", bi_map.png(self.values.get(c["component_id"]) or {}, width_in=10))]
         cfg, rows = chart_cfg(c, res)
         panels = reporting.chart_panels([dict(col) for col in res["columns"]], rows, cfg)
         out = []

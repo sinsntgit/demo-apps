@@ -19,7 +19,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     await page.click('.tabs button:has-text("Relationships")'); await page.waitForSelector('svg.kg');            // opens on the diagram
     await page.click('summary:has-text("Where these joins come from")');       // closed when joins already exist
     const found = await page.locator('details:has-text("Where these joins come from")').innerText();
-    if (!found.includes('Approved question → SQL examples: 24, of which')) throw new Error('source panel: ' + found.slice(0, 200));
+    if (!found.includes('Approved question → SQL examples: 25, of which'))       // 24 from the sample + 1 from its sample dashboard throw new Error('source panel: ' + found.slice(0, 200));
     await page.locator('details:has-text("Where these joins come from")').screenshot({ path: `${OUT}/relationships-sources.png` });
     await page.click('button:text-is("☰ List")'); await page.waitForSelector('h2:has-text("Confirmed joins")');
     await page.waitForSelector('code:text("vbrk.VBELN = vbrp.VBELN")');

@@ -118,7 +118,33 @@ def test_a_model_without_confirmed_joins_is_unchanged(admin):
     client.delete(f"/api/connections/{c['id']}", headers=H)
 
 
-def test_steward_decisions_survive_rebuilds(admin):
+@pytest.fixture
+def retail_as_shipped(admin):
+    """The Retail sample as it ships, before its sample dashboard added verified questions that join orders to customers
+    (main.add_sample_dashboards): those are set aside so the orders-customers join is only suggested again, then put back."""
+    import json
+    from pathlib import Path
+    from app.db import SessionLocal
+    from app.models import TrainingItem
+    retail = _conn("Sample: Retail sales")
+    spec = json.loads((Path(__file__).parent.parent / "sample_data" / "sample_dashboards.json").read_text(encoding="utf-8"))
+    qs = {q["question"] for d in spec["dashboards"] if d["data_model"] == "Sample: Retail sales" for q in d["questions"] if q.get("sql")}
+    with SessionLocal() as db:
+        items = db.query(TrainingItem).filter(TrainingItem.connection_id == retail, TrainingItem.question.in_(qs)).all()
+        ids = [i.id for i in items if i.status == "approved"]
+        for i in items:
+            i.status = "pending"
+        db.commit()
+    admin[0].post(f"/api/graph/{retail}/rebuild", headers=H)
+    yield
+    with SessionLocal() as db:
+        for i in db.query(TrainingItem).filter(TrainingItem.id.in_(ids)):
+            i.status = "approved"
+        db.commit()
+    admin[0].post(f"/api/graph/{retail}/rebuild", headers=H)
+
+
+def test_steward_decisions_survive_rebuilds(admin, retail_as_shipped):
     client = admin[0]
     retail = _conn("Sample: Retail sales")
     edges = client.get(f"/api/graph/{retail}").json()["edges"]
@@ -156,7 +182,7 @@ def test_steward_decisions_survive_rebuilds(admin):
         client.delete(f"/api/graph/edges/{mine['id']}", headers=H)
 
 
-def test_new_verified_sql_updates_the_graph(admin):
+def test_new_verified_sql_updates_the_graph(admin, retail_as_shipped):
     client = admin[0]
     retail = _conn("Sample: Retail sales")
     before = _find(client.get(f"/api/graph/{retail}").json()["edges"], "orders", ["customer_id"], "customers", ["customer_id"])

@@ -1,0 +1,5 @@
+world-countries.json is built by tools/build_world_map.py from:
+- Natural Earth 1:110m Admin 0 - Countries. Public domain. https://www.naturalearthdata.com/about/terms-of-use/
+- world-atlas 2.0.2 (TopoJSON packaging of Natural Earth), ISC licence, Copyright 2013-2019 Michael Bostock.
+- ISO 3166 codes and names from pycountry (LGPL 2.1; used only to build the file, not shipped).
+Borders are drawn as Natural Earth shows them and are not a statement on any territorial dispute.

@@ -7,7 +7,7 @@ import datetime as dt
 import io
 import os
 
-from . import reporting
+from . import bi_map, reporting
 
 SYMBOL = {"INR": "₹", "EUR": "€", "USD": "$", "GBP": "£", "JPY": "¥", "CNY": "¥", "AUD": "A$", "CAD": "C$", "SGD": "S$", "HKD": "HK$",
           "NZD": "NZ$", "CHF": "CHF ", "AED": "AED ", "SAR": "SAR ", "ZAR": "R", "BRL": "R$", "MXN": "MX$", "SEK": "SEK ", "NOK": "NOK ",
@@ -136,6 +136,20 @@ def source_text(res: dict) -> str:
             + (" · first rows only (row limit)" if k["truncated"] else ""))
 
 
+def map_note(mv: dict) -> str:
+    """The lowest and highest figure on a map, and any rows that could not be placed on it."""
+    parts = []
+    if mv.get("countries"):
+        lo = min(mv["countries"], key=mv["countries"].get)
+        hi = max(mv["countries"], key=mv["countries"].get)
+        parts.append(f"Darker = higher. Highest: {hi}; lowest: {lo}." if lo != hi else f"Only {hi} has a figure.")
+    else:
+        parts.append("No row could be placed on the map.")
+    if mv.get("unmatched"):
+        parts.append("Not on the map: " + ", ".join(mv["unmatched"][:8]) + ("…" if len(mv["unmatched"]) > 8 else "") + ".")
+    return " ".join(parts)
+
+
 def chart_cfg(c: dict, res: dict) -> tuple[dict, list]:
     """Component -> (chart settings, rows), exactly as bireport.js maps it."""
     d, rows = c["data"], res["rows"]
@@ -251,7 +265,9 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
             f"Live data, refreshed {refreshed} with the access of {viewer}"]
     para(pdf.l_margin, W, " · ".join(b for b in bits if b), 8.5, "", 120, 5 if not sample else 2)
     from .bi import filters_text
-    chosen = filters_text(spec, payload.get("selection") or {}) if spec.get("layout") == "dashboard" else ""
+    click = payload.get("click") or {}
+    picked = {**(payload.get("selection") or {}), **({"click": {"values": click.get("values") or []}} if click.get("applied") else {})}
+    chosen = filters_text(spec, picked) if spec.get("layout") == "dashboard" else ""
     if spec.get("layout") == "dashboard":                 # a dashboard says which filters it was printed with
         para(pdf.l_margin, W, "Filters: " + (chosen or "none - everything you may see"), 9, "B", 40, 3)
     if sample:
@@ -307,6 +323,18 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
 
     def chart(c, x, w, narrow):
         res = results[c["data"]["result_id"]]
+        if c["type"] == "map_chart":
+            if c.get("title"):
+                para(x, w, c["title"], 11, "B", 25, 1)
+            mv = values.get(c["component_id"]) or {}
+            h = w * 150 / 360
+            pdf.image(io.BytesIO(bi_map.png(mv)), x=x, y=pdf.get_y(), w=w, h=h, keep_aspect_ratio=True)
+            pdf.set_y(pdf.get_y() + h + 1)
+            note = map_note(mv)
+            if note:
+                para(x, w, note, 7, "", 110, 0.5)
+            source_line(x, w, c)
+            return
         cfg, rows = chart_cfg(c, res)
         panels = reporting.chart_panels([dict(col) for col in res["columns"]], rows, cfg)
         if c.get("title"):

@@ -411,3 +411,18 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .bi-cell.over-after { box-shadow: 4px 0 0 0 var(--accent); }
 .bi-cell.dragging { opacity: .45; }
 .bi-cell.span-2 .dash-tools select { max-width: 100%; }
+.bi-report.dashboard tr.pick { cursor: pointer; } .bi-report.dashboard tr.pick:hover td { background: var(--accent-soft); }
+.dash-click { display: inline-flex; gap: 6px; align-items: center; padding: 3px 4px 3px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 13px; }
+/* country map card (bireport.js mapChart): five steps of the dashboard colour, grey where there is no figure */
+.bi-map-svg { width: 100%; max-width: 860px; height: auto; display: block; margin: 0 auto; }
+.bi-map-svg path { stroke: var(--surface); stroke-width: .25; fill: var(--border); }
+.bi-map-svg path.s0 { fill: var(--dash, var(--accent)); fill-opacity: .22; } .bi-map-scale .s0 { background: var(--dash, var(--accent)); opacity: .22; }
+.bi-map-svg path.s1 { fill: var(--dash, var(--accent)); fill-opacity: .4; } .bi-map-scale .s1 { background: var(--dash, var(--accent)); opacity: .4; }
+.bi-map-svg path.s2 { fill: var(--dash, var(--accent)); fill-opacity: .58; } .bi-map-scale .s2 { background: var(--dash, var(--accent)); opacity: .58; }
+.bi-map-svg path.s3 { fill: var(--dash, var(--accent)); fill-opacity: .78; } .bi-map-scale .s3 { background: var(--dash, var(--accent)); opacity: .78; }
+.bi-map-svg path.s4 { fill: var(--dash, var(--accent)); fill-opacity: 1; } .bi-map-scale .s4 { background: var(--dash, var(--accent)); opacity: 1; }
+.bi-map-svg path.pick { cursor: pointer; }
+.bi-map-svg path.pick:hover, .bi-map-svg path.pick:focus { stroke: var(--text, #222); stroke-width: .6; outline: none; }
+.bi-map-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.bi-map-scale { display: inline-flex; }
+.bi-map-scale i { display: inline-block; width: 18px; height: 10px; }

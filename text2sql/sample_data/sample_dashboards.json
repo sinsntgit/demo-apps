@@ -1,0 +1,45 @@
+{
+  "about": "A ready-made dashboard for each bundled sample (main.add_sample_dashboards). Each question is one of the sample's verified questions (its SQL is taken from the sample's training) or comes with its own checked SQL, which is then also added to the sample's verified questions. 'visual' is how to show it (kpi, trend, bar, donut, map, table); left out, AskData picks.",
+  "version": 1,
+  "dashboards": [
+    {"data_model": "Sample: Retail sales", "title": "Retail sales dashboard", "theme": "ocean", "questions": [
+      {"question": "What is revenue by month?", "visual": "trend",
+       "sql": "SELECT DATE_TRUNC('month', o.order_date) AS month, ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 2) AS revenue\nFROM order_items oi\nJOIN orders o ON o.order_id = oi.order_id\nWHERE o.status = 'completed'\nGROUP BY 1\nORDER BY 1"},
+      {"question": "What is total revenue by product category?"},
+      {"question": "What is revenue by customer region?",
+       "sql": "SELECT c.region, ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 2) AS revenue\nFROM order_items oi\nJOIN orders o ON o.order_id = oi.order_id\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.status = 'completed'\nGROUP BY c.region\nORDER BY revenue DESC"},
+      {"question": "What is revenue by sales channel?", "visual": "donut",
+       "sql": "SELECT o.channel, ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 2) AS revenue\nFROM order_items oi\nJOIN orders o ON o.order_id = oi.order_id\nWHERE o.status = 'completed'\nGROUP BY o.channel\nORDER BY revenue DESC"},
+      {"question": "Who are the top 10 customers by revenue?", "visual": "table",
+       "sql": "SELECT c.customer_name, c.segment, c.region, ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 2) AS revenue\nFROM order_items oi\nJOIN orders o ON o.order_id = oi.order_id\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.status = 'completed'\nGROUP BY c.customer_name, c.segment, c.region\nORDER BY revenue DESC\nLIMIT 10"}
+    ]},
+    {"data_model": "Sample: SAP Sales & Finance", "title": "SAP sales and finance dashboard", "theme": "slate", "questions": [
+      {"question": "How many customers do we have in each country?", "visual": "map",
+       "sql": "SELECT c.LAND1 AS country, COUNT(*) AS customers\nFROM kna1 c\nGROUP BY c.LAND1\nORDER BY customers DESC"},
+      {"question": "Net sales by sales organisation in 2025"},
+      {"question": "What is our on-time delivery rate by month?"},
+      {"question": "What is the open sales order backlog by sales organisation?"},
+      {"question": "Which customers have the most overdue receivables?", "visual": "table"}
+    ]},
+    {"data_model": "Sample: FMCG distribution", "title": "FMCG distribution dashboard", "theme": "teal", "questions": [
+      {"question": "What is monthly net sales?"},
+      {"question": "What is sales by product category?"},
+      {"question": "What is net sales by region?"},
+      {"question": "What is outstanding receivables by ageing bucket?"},
+      {"question": "Which customers generate the highest gross profit?", "visual": "table"}
+    ]},
+    {"data_model": "Sample: CRM", "title": "Customer service dashboard", "theme": "ocean", "questions": [
+      {"question": "How many accounts do we have in each country?", "visual": "map",
+       "sql": "SELECT country, COUNT(*) AS accounts\nFROM accounts\nGROUP BY country\nORDER BY accounts DESC"},
+      {"question": "How many tickets were opened per month?"},
+      {"question": "How many open tickets do we have by priority?", "visual": "donut"},
+      {"question": "What is the average customer satisfaction by ticket category?"},
+      {"question": "Which accounts have the most open tickets?", "visual": "table"}
+    ]},
+    {"data_model": "Sample: Manufacturing", "title": "Manufacturing dashboard", "theme": "earth", "pilot_questions": true},
+    {"data_model": "Sample: Insurance", "title": "Insurance dashboard", "theme": "ocean", "pilot_questions": true},
+    {"data_model": "Sample: Logistics", "title": "Logistics dashboard", "theme": "teal", "pilot_questions": true},
+    {"data_model": "Sample: SaaS", "title": "SaaS dashboard", "theme": "slate", "pilot_questions": true},
+    {"data_model": "Sample: Healthcare", "title": "Hospital dashboard", "theme": "teal", "pilot_questions": true}
+  ]
+}

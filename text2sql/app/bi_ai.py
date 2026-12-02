@@ -51,6 +51,7 @@ Components (component_id: lower_snake, unique; layout: {"column_span": 3|4|6|8|1
 - {"type": "bar_chart", "title", "data": {"result_id", "x_column": <category or time>, "series": [...], "orientation": "vertical"|"horizontal", "sort": "none"|"desc"|"asc", "limit": 1-50}}
 - {"type": "stacked_bar_chart", "title", "data": {"result_id", "x_column", "split_column": <category>, "value_column": <additive>}}
 - {"type": "donut_chart", "title", "data": {"result_id", "category_column": <at most 8 different values>, "value_column": <additive>}}
+- {"type": "map_chart", "title", "data": {"result_id", "country_column": <country codes or names>, "value_column": <figure>}}   (countries only)
 - {"type": "table", "title", "data": {"result_id", "columns": [..], "sort_column", "sort": "asc"|"desc", "total_row": bool, "max_rows": 1-500, leave it out to show every row}}
 - {"type": "section_heading", "title", "text"}   {"type": "filter_bar"}
 - {"type": "text_insight", "text", "kind": "interpretation", "evidence": [<component_id or result_id>]}

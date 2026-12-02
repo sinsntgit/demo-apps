@@ -127,6 +127,60 @@ const OUT = process.argv[2], B = 'http://localhost:8010/';
     if (!order.length) throw new Error('no titles');
   });
 
+  await step('sample dashboards: each bundled sample has one; a country on the map filters the whole dashboard', async () => {
+    const list = await call('GET', '/api/reports');
+    for (const t of ['Retail sales dashboard', 'SAP sales and finance dashboard', 'FMCG distribution dashboard', 'Customer service dashboard', 'Hospital dashboard'])
+      if (!list.some(r => r.title === t && r.layout === 'dashboard')) throw new Error('missing sample dashboard ' + t);
+    const sap = list.find(r => r.title === 'SAP sales and finance dashboard');
+    await page.setViewportSize({ width: 1440, height: 1900 });
+    await page.goto(B + '#/reports/' + sap.id); await page.reload();
+    await page.waitForSelector('.bi-map-svg path.pick');
+    if (await page.locator('.bi-map-svg path.s4').count() < 1) throw new Error('no shaded country');
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${OUT}/dashboard-map.png` });
+    const rows = () => page.locator('.bi-cell tbody tr').count();
+    const before = await rows();
+    await page.locator('.bi-map-svg path.pick', { has: page.locator('title', { hasText: /^United Kingdom/ }) }).click();
+    await page.waitForSelector('.dash-click:has-text("Country: GB")');
+    await page.waitForSelector('.dash-page button:has-text("Refresh")');
+    const after = await rows();
+    if (!(after < before)) throw new Error(`rows ${before} -> ${after}`);
+    await page.click('.dash-click button');
+    await page.waitForFunction(() => !document.querySelector('.dash-click'));
+    await page.setViewportSize({ width: 1440, height: 950 });
+  });
+
+  await step('click to filter: a bar sets its filter, a table row adds a click filter; both narrow the whole dashboard and clear again', async () => {
+    const retail = (await call('GET', '/api/reports')).find(r => r.title === 'Retail sales dashboard');
+    await page.setViewportSize({ width: 1440, height: 1900 });
+    await page.goto(B + '#/reports/' + retail.id); await page.reload();
+    await page.waitForSelector('.dash-page button:has-text("Refresh")');
+    const text = () => page.evaluate(() => [...document.querySelectorAll('.bi-cell')].map(c => c.innerText).join('|'));
+    const same = b => [...document.querySelectorAll('.bi-cell')].map(c => c.innerText).join('|') === b;
+    const before = await text();
+    const bars = page.locator('.bi-cell', { hasText: 'Revenue by category' }).locator('canvas');
+    const bx = await bars.boundingBox();
+    const catSet = () => [...document.querySelectorAll('.dash-filter summary')].some(x => /^Category/.test(x.textContent) && !/All/.test(x.querySelector('b').textContent));
+    let hit = false;                                 // a horizontal bar chart, the longest bar on top; Category is a filter, so it is set
+    for (const y of [0.12, 0.2, 0.3]) {
+      await bars.click({ position: { x: bx.width * 0.35, y: bx.height * y } });
+      if (await page.waitForFunction(catSet, null, { timeout: 2500 }).catch(() => null)) { hit = true; break; }
+    }
+    if (!hit) throw new Error('a bar click did not set the Category filter');
+    await page.waitForSelector('.dash-page button:has-text("Refresh")');
+    await page.waitForFunction(b => [...document.querySelectorAll('.bi-cell')].map(c => c.innerText).join('|') !== b, before);
+    await page.waitForTimeout(1500);                // charts finish their animation
+    await page.screenshot({ path: `${OUT}/dashboard-click.png` });
+    await page.click('.dash-filters button:text-is("Clear all")');
+    await page.waitForFunction(same, before);
+    await page.locator('.bi-cell tr.pick').first().click();
+    await page.waitForSelector('.dash-click:has-text("Customer name")');    // not a filter of the dashboard: a click filter
+    await page.waitForFunction(b => [...document.querySelectorAll('.bi-cell')].map(c => c.innerText).join('|') !== b, before);
+    await page.click('.dash-click button');
+    await page.waitForFunction(b => !document.querySelector('.dash-click') && [...document.querySelectorAll('.bi-cell')].map(c => c.innerText).join('|') === b, before);
+    await page.setViewportSize({ width: 1440, height: 950 });
+  });
+
   console.log('console errors:', errors.length ? errors.join(' | ') : 'none');
   await browser.close();
 })();

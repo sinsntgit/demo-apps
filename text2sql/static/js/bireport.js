@@ -73,7 +73,51 @@ export function renderReport(payload, opts = {}) {
       show('source') ? source(c) : null);
   }
 
+  // dashboards: a click on a category value filters every answer (the server finds the column's table in each data model)
+  function pick(c, col, label) {
+    const r = results[c.data.result_id], i = r.columns.findIndex(x => x.name === col);
+    const raw = r.rows.map(row => row[i]).find(v => v != null && String(v).replace(/ 00:00:00$/, '') === String(label));
+    if (raw !== undefined) opts.onPick({ result_id: c.data.result_id, column: col, value: raw });
+  }
+
+  // a country map: the server worked out one figure per country (bi_map.values); the outlines are the vendored world file
+  function mapChart(c) {
+    const v = values[c.component_id] || { countries: {}, raw: {}, unmatched: [] };
+    const meta = metaOf(c, c.data.value_column), cur = contractOf(c)?.reporting_context?.currency;
+    const fmt = x => formatValue(x, meta, c.format || {}, cur);
+    const box = h('div', { class: 'bi-map' }, h('div', { class: 'small dim' }, 'Loading the map…'));
+    const names = Object.keys(v.countries || {});
+    world().then(w => {
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', `0 0 ${w.width} ${w.height}`); svg.setAttribute('class', 'bi-map-svg');
+      for (const ctry of w.countries) {
+        const val = v.countries[ctry.name];
+        const p = document.createElementNS(NS, 'path');
+        p.setAttribute('d', ctry.rings.map(r => 'M' + r.map(pt => pt.join(',')).join('L') + 'Z').join(''));
+        p.setAttribute('class', val == null ? 'none' : `s${shade(val, v.min, v.max)}`);
+        const t = document.createElementNS(NS, 'title');
+        t.textContent = val == null ? ctry.name : `${ctry.name}: ${fmt(val)}` + (opts.onPick ? ' — click to filter the dashboard' : '');
+        p.append(t);
+        if (val != null && opts.onPick) {
+          p.classList.add('pick'); p.setAttribute('tabindex', '0'); p.setAttribute('role', 'button');
+          const go = () => opts.onPick({ result_id: c.data.result_id, column: c.data.country_column, value: v.raw[ctry.name] });
+          p.addEventListener('click', go); p.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+        }
+        svg.append(p);
+      }
+      const top = [...names].sort((a, b) => v.countries[b] - v.countries[a]);
+      fill(box, svg,
+        names.length ? h('div', { class: 'bi-map-legend small' }, h('span', {}, fmt(v.min)), h('span', { class: 'bi-map-scale' }, [0, 1, 2, 3, 4].map(i => h('i', { class: `s${i}` }))), h('span', {}, fmt(v.max)),
+          h('span', { class: 'dim' }, ` · highest: ${top.slice(0, 3).map(n => `${n} ${fmt(v.countries[n])}`).join(', ')}`)) : h('div', { class: 'small dim' }, 'No row could be placed on the map.'),
+        v.unmatched?.length ? h('div', { class: 'small dim' }, 'Not on the map: ', v.unmatched.slice(0, 8).join(', '), v.unmatched.length > 8 ? '…' : '') : null);
+    }).catch(() => fill(box, h('div', { class: 'banner bad' }, 'The map outlines could not be loaded.')));
+    const alt = c.alt_text || `${c.title || 'Map'}: ${c.data.value_column} by country, ${names.length} countries.`;
+    return h('div', { role: 'img', 'aria-label': alt }, box, source(c));
+  }
+
   function chart(c) {
+    if (c.type === 'map_chart') return mapChart(c);
     const r = results[c.data.result_id];
     const d = c.data;
     let rows = r.rows;
@@ -89,7 +133,8 @@ export function renderReport(payload, opts = {}) {
     } else if (c.type === 'stacked_bar_chart') cfg = { type: 'stacked', x: d.x_column, y: [d.value_column], series: d.split_column };
     else cfg = { type: 'doughnut', x: d.category_column, y: [d.value_column], series: null, keepOrder: !!metaOf(c, d.category_column).ranges };   // as bi_pdf.chart_cfg
     if (r.contract?.reporting_context?.currency === 'INR') cfg.indian = true;
-    const block = chartBlock({ ...r, rows }, cfg, { controls: false });
+    const pickable = opts.onPick && ['category', 'identifier'].includes(metaOf(c, cfg.x).semantic_type) && !cfg.series;
+    const block = chartBlock({ ...r, rows }, cfg, { controls: false, onPick: pickable ? (col, label) => pick(c, col, label) : null });
     blocks.push(block);
     const alt = c.alt_text || `${c.title || 'Chart'}: ${cfg.y.join(', ')} by ${cfg.x}${cfg.series ? ' and ' + cfg.series : ''}.`;
     return h('div', { role: 'img', 'aria-label': alt }, block.el, source(c));
@@ -111,12 +156,15 @@ export function renderReport(payload, opts = {}) {
       ? formatValue(v, metas[i], { full: true, decimals: c.format.decimals ?? (metas[i].semantic_type === 'quantity' ? 0 : 2), number_style: c.format.number_style || (metas[i].semantic_type === 'currency' ? 'currency' : metas[i].semantic_type === 'percentage' ? 'percent' : 'plain') }, metas[i].currency || cur)
       : typeof v === 'number' ? String(v) : String(v).replace(/ 00:00:00$/, '');
     const bars = (c.data.bars || []).map(n => c.data.columns.indexOf(n)).filter(i => i >= 0);
+    const pickCol = metas.findIndex(m => ['category', 'identifier'].includes(m.semantic_type));     // a row click filters by its first category
     const peak = Object.fromEntries(bars.map(i => [i, Math.max(...shown.map(row => Math.abs(typeof row[i] === 'number' ? row[i] : 0)), 0) || 1]));
     const cell = (i, v) => bars.includes(i) && typeof v === 'number'     // a bar inside the cell, as long as the value's share of the largest
       ? h('div', { class: 'bi-cellbar' }, h('span', { class: 'bar' + (v < 0 ? ' neg' : ''), style: `width:${Math.round(Math.abs(v) / peak[i] * 100)}%` }), h('span', { class: 'v' }, fmt(i, v)))
       : fmt(i, v);
     return h('div', {}, dataTable({ columns: idx.map(i => r.columns[i]), rows: shown.map(row => row.map((v, i) => v == null ? { blank: blankText(metas[i]) } : v)), truncated: r.contract.truncated },
-      { format: (i, v) => v && typeof v === 'object' && 'blank' in v ? v.blank : cell(i, v), label: col => metaOf(c, col.name).label || col.name, blank: '(blank)' }),
+      { format: (i, v) => v && typeof v === 'object' && 'blank' in v ? v.blank : cell(i, v), label: col => metaOf(c, col.name).label || col.name, blank: '(blank)',
+        ...(opts.onPick && pickCol >= 0 ? { rowTitle: `Click to filter the dashboard by this ${metas[pickCol].label || c.data.columns[pickCol]}`,
+          rowClick: row => { const v = row[pickCol]; if (v != null && typeof v !== 'object') opts.onPick({ result_id: c.data.result_id, column: c.data.columns[pickCol], value: v }); } } : {}) }),
       shown.length < rows.length ? h('div', { class: 'small dim' }, `First ${shown.length} of ${rows.length} rows.`) : null,
       totals && Object.keys(totals).length ? h('div', { class: 'bi-total small' }, h('b', {}, 'Total: '),
         Object.entries(totals).map(([n, v], i) => [i ? ' · ' : '', `${metaOf(c, n).label || n} ${formatValue(v, metaOf(c, n), c.format, metaOf(c, n).currency)}`])) : null,
@@ -192,6 +240,18 @@ export function renderReport(payload, opts = {}) {
 const ICONS = { sales: '🛒', target: '🎯', profit: '💰', percent: '％', money: '💵', orders: '📦', customers: '👥', units: '🔢', time: '⏱', alert: '⚠', growth: '📈', stock: '🏬' };
 
 /** The small trend inside a KPI card: one point per period, the highest green and the lowest red (inline SVG, no library). */
+let WORLD = null;
+function world() {           // the country outlines, fetched once (static/vendor/world-countries.json, Natural Earth)
+  WORLD = WORLD || fetch('/static/vendor/world-countries.json').then(r => { if (!r.ok) throw new Error('map'); return r.json(); }).catch(e => { WORLD = null; throw e; });
+  return WORLD;
+}
+
+/** The colour step of a value, 0-4: keep identical to bi_map.shade. */
+function shade(v, lo, hi) {
+  if (lo == null || hi == null || hi === lo) return 4;
+  return Math.min(4, Math.floor((v - lo) / (hi - lo) * 5));
+}
+
 function sparkline(trend) {
   const NS = 'http://www.w3.org/2000/svg';
   const W = 160, H = 36, pad = 3;

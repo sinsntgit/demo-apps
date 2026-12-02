@@ -97,6 +97,8 @@ def test_sap_sample_data_model_and_training(admin):
     kinds = client.get(f"/api/training/{sap['id']}").json()["counts"]
     predictive = json.loads((Path(__file__).parent.parent / "sample_data" / "predictive_examples.json").read_text(encoding="utf-8"))
     extra = len(predictive["samples"].get(spec["name"], []))                       # tests/test_predictive_examples.py checks those
+    dash = json.loads((Path(__file__).parent.parent / "sample_data" / "sample_dashboards.json").read_text(encoding="utf-8"))
+    extra += sum(1 for d in dash["dashboards"] if d["data_model"] == spec["name"] for q in d.get("questions", []) if q.get("sql"))   # its sample dashboard's own
     assert kinds == {"ddl": len(spec["dictionary"]), "documentation": len(spec["documentation"]), "sql_pair": len(spec["examples"]) + extra}
 
     # every verified example runs on the data and returns rows; SD billing and FI revenue reconcile
