@@ -6,6 +6,7 @@ Later runs: start the UI straight away on the existing database (reviews are kep
   python run_all.py                    # first time: build + validate + UI; afterwards: UI only
   python run_all.py --rebuild          # rebuild the database (keeps card/cluster reviews)
   python run_all.py --rebuild --reset  # rebuild from scratch, dropping review history
+  python -m cie.export_html            # (re)write the single shareable HTML, reports/executive_overview.html
   python run_all.py --regenerate       # also regenerate the synthetic file (same seed = same data)
 """
 import argparse, os, subprocess, sys
@@ -46,6 +47,7 @@ def main():
         args = ["cie.run_pipeline", "--rebuild"] + (["--reset-cards"] if a.reset or not db_exists else [])
         step("Building the pipeline (about 5 minutes for 100K sessions; longer on Windows)", args)
         step("Validating", ["cie.validate"])
+        step("Writing the shareable HTML report (reports/executive_overview.html)", ["cie.export_html"])
     print(f"\n=== Starting the UI (port {a.port}, or the next free one; the address is printed below) ===", flush=True)
     subprocess.run([sys.executable, "-m", "cie.server", "--port", str(a.port)], cwd=ROOT, env=ENV)
 

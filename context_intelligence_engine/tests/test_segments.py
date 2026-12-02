@@ -43,3 +43,12 @@ def test_multi_intent_filter():
     c = con()
     r = E.sessions(c, {"multi": ["1"], "limit": ["3"]})
     assert r["total"] > 0 and all(len(x["intent_names"]) >= 2 for x in r["rows"])
+
+
+def test_export_html_is_self_contained(tmp_path):
+    from cie import export_html
+    out, n, size = export_html.export(tmp_path / "x.html", per_cluster=8, per_intent=2, per_card=3, multi=5)
+    h = out.read_text(encoding="utf-8")
+    assert "window.__DATA__=" in h and n > 36
+    assert "src=\"http" not in h and "href=\"http" not in h             # nothing loaded from outside: the file works when shared
+    assert h.count("</script>") == h.count("<script")                  # embedded text cannot close the script tag

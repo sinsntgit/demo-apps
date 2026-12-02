@@ -111,7 +111,7 @@ def _card_filter(con, cid):
         cl = con.execute("SELECT cluster_id FROM cluster_master WHERE family='segment' AND json_extract(profile,'$.archetype')=?", (c["pattern_key"].split(":", 1)[1],)).fetchone()
         return " AND s.session_id IN (SELECT session_id FROM session_cluster_membership WHERE cluster_id=? AND family='segment') ", [cl[0] if cl else -1], "sessions in this k-means cluster"
     from .cards import _cell_sessions
-    pm = con.execute("SELECT * FROM pattern_master WHERE pattern_id=?", (c["pattern_id"],)).fetchone()
+    pm = con.execute("SELECT * FROM pattern_master WHERE pattern_key=?", (c["pattern_key"],)).fetchone()   # pattern_id changes on every rebuild; the key is stable
     ids = [r[0] for r in _cell_sessions(con, dict(pm), limit=1000)] if pm else []
     return f" AND s.session_id IN ({','.join('?' * len(ids)) or 'NULL'}) ", ids, f"first {len(ids)} sessions of the pattern's cell (the card's evidence quotes come from these)"
 

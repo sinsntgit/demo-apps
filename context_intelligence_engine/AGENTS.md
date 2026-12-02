@@ -484,7 +484,8 @@ stored dimensions.
 **DoD:** G6.
 
 ### WP11 API and UI (`server.py`, `api_exec.py`, `ui/`)
-**Current UI (2026-12-02): one file, `ui/index.html`, four tabs** built on the executive page design: Overview (five k-means customer clusters with Priority Score and propensity),
+**Deliverable: `python -m cie.export_html` writes `reports/executive_overview.html`, ONE self-contained file (this same `ui/index.html` with the computed data embedded as `window.__DATA__`; no server, no network). Totals/scores/cards are the full run; the drill-through sessions are a seeded sample (real sample in full, per-cluster/card/intent/multi-intent slices). `run_all.py` writes it after a build.** Tabs: Overview, Intents, Clusters, Insights, View data.
+**Current UI (2026-12-02): one file, `ui/index.html`** built on the executive page design: Overview (five k-means customer clusters with Priority Score and propensity),
 Intents (per-intent table, sessions with 2+ intents, intent pairs), Evidence cards (cluster cards + pattern cards, propensity with 95% range, confidence, quotes), Sessions & traces
 (all sessions / all traces, filters). Definitions and Validation open as side panels. EVERY figure drills through the same side panel (stack with Back): cluster -> sessions -> session
 (episodes/intents, traces with spans, turns, signals that contribute to the cluster) and card -> quotes -> session at the quoted turn. Endpoints: `/api/segments`, `/api/intents`,

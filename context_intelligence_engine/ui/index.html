@@ -146,8 +146,7 @@
       </div>
     </div>
     <div class="tools">
-      <label for="src" class="eyebrow">Data</label>
-      <select id="src" aria-label="Data source"></select>
+      <span class="pill" id="databadge" title="What data this page shows">data</span>
       <button class="btn" onclick="openInfo('glossary')">Definitions</button>
       <button class="btn" onclick="openInfo('validation')">Validation</button>
     </div>
@@ -156,8 +155,9 @@
   <div class="tabs main" id="maintabs">
     <button class="tab on" data-t="overview">Overview</button>
     <button class="tab" data-t="intents">Intents</button>
-    <button class="tab" data-t="cards">Evidence cards</button>
-    <button class="tab" data-t="sessions">Sessions &amp; traces</button>
+    <button class="tab" data-t="clusters">Clusters</button>
+    <button class="tab" data-t="insights">Insights</button>
+    <button class="tab" data-t="data">View data</button>
   </div>
   <div id="page"><div class="empty">Loading…</div></div>
   <footer class="small" id="foot"></footer>
@@ -176,13 +176,46 @@ const nice = s => String(s ?? "").replace(/_/g, " ");
 const short = id => String(id).slice(0, 8);
 const when = t => String(t || "").replace("T", " ").slice(0, 19);
 const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
-let SRC = store.get("cie.src", "all");
-const cache = {};
+const OFFLINE = typeof window.__DATA__ !== "undefined", D = window.__DATA__ || {};
+let SRC = "all";
 async function api(path, opts) {
-  const url = `/api/${path}${path.includes("?") ? "&" : "?"}source=${SRC}`;
-  const r = await fetch(url, opts); const j = await r.json();
+  if (OFFLINE) return offlineApi(path);
+  const r = await fetch(`/api/${path}`, opts); const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
+}
+/* Offline mode: the page is a single shared file. Totals come from the full run; the browsable sessions are the embedded sample. */
+function offlineApi(path) {
+  const [name, query = ""] = path.split("?"); const p = Object.fromEntries(new URLSearchParams(query));
+  if (name === "segments") return D.segments; if (name === "intents") return D.intents; if (name === "glossary") return D.glossary;
+  if (name === "validation") return D.validation; if (name === "cards") return { cards: D.cards };
+  let m = name.match(/^cards\/(\d+)$/); if (m) return D.card[m[1]];
+  m = name.match(/^sessions\/(.+)$/); if (m) { if (!D.sess[m[1]]) throw new Error("This session is not part of the embedded sample."); return D.sess[m[1]]; }
+  const rows = filterRows(p), lim = +p.limit || 50, off = +p.offset || 0;
+  if (name === "sessions") return { total: rows.length, rows: rows.slice(off, off + lim), limit: lim, offset: off, note: `the ${num(rows.length)} matching sessions embedded in this file (a sample of the full run)` };
+  if (name === "traces") {
+    const t = rows.flatMap(r => (D.sess[r.session_id].traces || []).map(x => ({ ...x, session_id: r.session_id, source: r.source, text: firstText(D.sess[r.session_id], x.trace_id) })));
+    return { total: t.length, rows: t.slice(off, off + lim), limit: lim, offset: off };
+  }
+  throw new Error("unknown view " + name);
+}
+const firstText = (d, tid) => { const t = d.turns.find(x => x.trace_id === tid && (x.user_text || x.agent_text)); return t ? String(t.user_text || t.agent_text).slice(0, 140) : ""; };
+function filterRows(p) {
+  const key = p.card ? D.cardSess[p.card] : p.cluster && !p.signal && !p.primary ? D.clusterSess[p.cluster] : null;
+  let ids = key || D.order;
+  return ids.map(id => D.rows[id]).filter(r => {
+    const d = D.sess[r.session_id];
+    if (p.cluster && String(r.segment_id) !== p.cluster) return false;
+    const goals = d.episodes.filter(e => e.kind === "goal" && e.intent_id && e.intent_id !== "UNKNOWN").map(e => e.intent_id);
+    if (p.intent && !goals.some(i => i.startsWith(p.intent))) return false;
+    if (p.intent2 && !goals.some(i => i.startsWith(p.intent2))) return false;
+    if (p.primary && !d.intents.some(i => i.role === "primary" && (i.intent_id || "").startsWith(p.primary))) return false;
+    if (p.multi && new Set(goals).size < 2) return false;
+    if (p.outcome && r.outcome !== p.outcome) return false;
+    if (p.signal && !d.turns.some(t => t.signals.some(x => x.type === p.signal))) return false;
+    if (p.q) { const q = p.q.toLowerCase(); if (!(r.session_id.includes(q) || d.turns.some(t => String(t.user_text || "").toLowerCase().includes(q)))) return false; }
+    return true;
+  });
 }
 const qs = o => Object.entries(o).filter(([, v]) => v !== "" && v != null && v !== false).map(([k, v]) => `${k}=${encodeURIComponent(v === true ? 1 : v)}`).join("&");
 const srcPill = s => s === "verizon_sample" ? `<span class="pill">real sample</span>` : `<span class="pill syn" title="Generated test data, not Verizon customers">synthetic</span>`;
@@ -213,7 +246,7 @@ const openCard = id => push({ type: "card", crumb: `Evidence card ${id}`, id });
 const openCluster = id => push({ type: "cluster", crumb: "Cluster", id });
 
 /* ---------- tabs ---------- */
-const PAGES = { overview: pOverview, intents: pIntents, cards: pCards, sessions: pSessions };
+const PAGES = { overview: pOverview, intents: pIntents, clusters: pClusters, insights: pCards, data: pSessions };
 let TAB = (location.hash || "#overview").slice(1); if (!PAGES[TAB]) TAB = "overview";
 document.getElementById("maintabs").addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (b) showTab(b.dataset.t); });
 async function showTab(t) {
@@ -222,12 +255,12 @@ async function showTab(t) {
   const page = document.getElementById("page"); page.innerHTML = `<div class="empty">Loading… the first load of a large selection can take a few seconds.</div>`;
   try { page.innerHTML = await PAGES[t](); if (PAGES[t].after) PAGES[t].after(); } catch (e) { page.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
 }
-async function initSources() {
-  const c = await api("sources").catch(() => ({ all: 0 }));
-  const opts = [["all", `All sources (${num(c.all)})`], ["verizon_sample", `Real sample (${num(c.verizon_sample || 0)})`], ["synthetic", `Synthetic (${num(c.synthetic || 0)})`]];
-  const sel = document.getElementById("src"); sel.innerHTML = opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join("");
-  if (!opts.some(o => o[0] === SRC)) SRC = "all"; sel.value = SRC;
-  sel.onchange = () => { SRC = sel.value; store.set("cie.src", SRC); showTab(TAB); };
+async function initBadge() {
+  const d = await api("segments"); SEGS = d;
+  const n = OFFLINE ? Object.keys(D.sess).length : null;
+  const el = document.getElementById("databadge");
+  el.textContent = `${num(d.sessions)} sessions` + (OFFLINE ? ` · ${num(n)} embedded for browsing` : "");
+  el.title = OFFLINE ? `${D.meta.sources} Totals, clusters and scores come from the full run. The View data tab and every "view sessions" list show the ${num(n)} sessions embedded in this file. Built ${D.meta.built}.` : "Live database";
 }
 
 /* ======================================================= OVERVIEW: five clusters */
@@ -258,6 +291,20 @@ async function pOverview() {
     <p class="note">Each session is placed in one cluster by k-means. The Priority Score blends six measures (reach, repeat calls, momentum, proof strength, revenue and retention impact, local hotspot). Click a cluster to see how its score is built and to open its sessions and traces.</p>
     <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(262px,1fr))">${d.segments.map(segCard).join("")}</div></section>
   <section><div class="card"><div class="eh">How to read this</div><p style="margin:6px 0 0;color:var(--ink-soft)">${esc(d.note)} Rates are behavioural proxies from the conversations; no billing, order or churn outcome is observed in Phase 1.</p></div></section>`;
+}
+
+/* ======================================================= CLUSTERS */
+const heat = v => { const a = Math.max(0, Math.min(1, v)); return `background:rgba(17,17,17,${(0.04 + a * 0.28).toFixed(2)})`; };
+async function pClusters() {
+  const d = SEGS || await api("segments"), g = await gloss(), dims = await dimInfo(), f = g.cluster_families.find(x => x.key === "segment");
+  const keys = Object.keys(d.weights);
+  return `<section><h2>How the five clusters compare</h2><p class="note">Every session is in exactly one cluster. Darker cells score higher. Click a cluster to read its sessions and traces.</p>
+    <div class="card"><div class="tbl-wrap"><table><thead><tr><th class="l">Cluster</th><th>Sessions</th><th>Share</th>${keys.map(k => `<th title="${esc(dims[k].question)}">${esc(dims[k].label)}<br><span style="font-weight:400">${(d.weights[k] * 100).toFixed(0)}%</span></th>`).join("")}<th>Priority Score</th><th>Stability</th></tr></thead>
+      <tbody>${d.segments.map(s => `<tr class="rowhit" onclick="openCluster(${s.cluster_id})"><td class="l"><b style="font-weight:600">${esc(s.label)}</b></td><td class="mono">${num(s.sessions)}</td><td class="mono">${pc(s.share)}</td>${keys.map(k => `<td class="mono" style="${heat(s.scores[k])}">${s.scores[k].toFixed(2)}</td>`).join("")}<td class="mono" style="font-weight:700">${Math.round(s.priority * 100)}</td><td class="mono">${s.stability.toFixed(2)}</td></tr>`).join("")}</tbody></table></div>
+      <p class="note" style="margin-top:10px">${esc(g.composite.telecom)} Weights are provisional and not yet customer-approved.</p></div></section>
+  <section class="two"><div class="card"><h2 style="font-size:16px;margin:0 0 6px">What defines each cluster</h2>${d.segments.map(s => `<div style="margin-bottom:12px"><b>${esc(s.label)}</b><div class="chips" style="margin-top:4px">${s.top_signals.length ? s.top_signals.map(x => `<span class="chip k">${esc(nice(x.type))} · ${pc(x.share, 0)} · ${x.lift}× book</span>`).join("") : `<span class="chip">no buying, price, churn or frustration signal</span>`}</div></div>`).join("")}</div>
+    <div class="card"><h2 style="font-size:16px;margin:0 0 6px">How the clusters were made</h2><p style="color:var(--ink-soft);margin:0 0 8px">${esc(f.what)}</p><p style="margin:0 0 8px"><b>Method.</b> ${esc(f.method)}</p><p style="margin:0 0 8px"><b>Features.</b> ${esc(f.features)}</p>
+      <p class="note" style="margin:0">Cluster separation (silhouette) is ${d.segments[0].silhouette.toFixed(2)}: the groups repeat reliably but their edges are fuzzy, as with most behavioural data. Stability is the average overlap when the clustering is repeated on 80% samples.</p></div></section>`;
 }
 
 /* ======================================================= INTENTS */
@@ -313,7 +360,7 @@ function cdRender() {
 function cdSet(k, v) { CD[k] = v; cdRender(); }
 async function pCards() {
   const d = await api("cards"); CD.data = d;
-  return `<section><h2>Evidence cards <span style="font-size:13px;font-weight:400;color:var(--ink-soft)">· ${d.cards.length} active</span></h2>
+  return `<section><h2>Insights <span style="font-size:13px;font-weight:400;color:var(--ink-soft)">· ${d.cards.length} active</span></h2>
     <p class="note">Each card states what was observed, how likely it is (the propensity, with its range), how confident we are, and quotes from real conversations. Open a card to see every session behind it.</p>
     <div class="filters"><div class="tabs" id="cdf" style="margin:0">${[["all", "All"], ["segment", "Cluster cards"], ["pattern", "Pattern cards"]].map(t => `<button class="tab" data-f="${t[0]}" onclick="cdSet('f','${t[0]}')">${t[1]}</button>`).join("")}</div>
     <div class="tabs" id="cdc" style="margin:0">${["all", "High", "Medium", "Low"].map(t => `<button class="tab" data-f="${t}" onclick="cdSet('conf','${t}')">${t === "all" ? "Any confidence" : t}</button>`).join("")}</div></div>
@@ -355,7 +402,7 @@ function ssFilter() {
 async function pSessions() {
   const s = SEGS || await api("segments"); SEGS = s; const i = IN.data || await api("intents"); IN.data = i;
   SS.offset = 0;
-  return `<section><h2>All sessions and traces</h2><p class="note">Every conversation in the selected data. A session is one customer conversation; a trace is one step of it. Open a row to read the conversation, see its intents and why it sits in its cluster.</p>
+  return `<section><h2>View data: sessions and traces</h2><p class="note">Every conversation in the selected data. A session is one customer conversation; a trace is one step of it. Open a row to read the conversation, see its intents and why it sits in its cluster.</p>
     <div class="filters"><div class="tabs" id="ssmode" style="margin:0"><button class="tab ${SS.mode === "sessions" ? "on" : ""}" data-f="sessions" onclick="ssMode('sessions')">Sessions</button><button class="tab ${SS.mode === "traces" ? "on" : ""}" data-f="traces" onclick="ssMode('traces')">Traces</button></div>
     <span id="ssflt" style="display:${SS.mode === "sessions" ? "flex" : "none"};gap:8px;flex-wrap:wrap;align-items:center">
       <input type="search" id="fq" placeholder="Search words or session id" style="width:230px" onkeydown="if(event.key==='Enter')ssFilter()">
@@ -433,7 +480,7 @@ const VIEWS = {
       <div class="sec"><h3>What it means</h3><p style="margin:0 0 8px"><b>Hypothesis.</b> ${esc(c.hypothesis)}</p><p style="margin:0 0 8px"><b>Suggested action.</b> ${esc(c.action)}</p><p style="margin:0"><b>KPI to watch.</b> ${esc(c.kpi)}</p></div>
       <div class="sec"><h3>Scope</h3><div class="note" style="margin:0">${esc(c.scope)} · ${esc(c.period)} · ${esc(c.trend || "")}</div></div>
       <div class="sec"><h3>Caveats</h3><ul style="margin:0;padding-left:18px;color:var(--ink-soft)">${(c.caveats || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
-      <div class="sec"><h3>Review</h3><div class="chips">${["approved", "in_review", "rejected"].map(st => `<button class="btn" onclick="reviewCard(${c.card_id},'${st}')">${st === "approved" ? "Approve" : st === "rejected" ? "Reject" : "Send for review"}</button>`).join("")}</div>${(c.reviews || []).slice(0, 3).map(r => `<div class="note">${esc(r.at)} · ${esc(r.reviewer)} · ${esc(r.action)}</div>`).join("")}</div>`;
+      ${OFFLINE ? "" : `<div class="sec"><h3>Review</h3><div class="chips">${["approved", "in_review", "rejected"].map(st => `<button class="btn" onclick="reviewCard(${c.card_id},'${st}')">${st === "approved" ? "Approve" : st === "rejected" ? "Reject" : "Send for review"}</button>`).join("")}</div>${(c.reviews || []).slice(0, 3).map(r => `<div class="note">${esc(r.at)} · ${esc(r.reviewer)} · ${esc(r.action)}</div>`).join("")}</div>`}`;
   },
   async glossary() {
     const g = await gloss(); const seg = g.cluster_families.find(f => f.key === "segment");
@@ -464,7 +511,7 @@ async function reviewCard(id, status) {
   renderPanel();
 }
 const openInfo = t => openPanel({ type: t, crumb: t === "glossary" ? "Definitions" : "Validation" });
-(async () => { await initSources(); await showTab(TAB); document.getElementById("foot").textContent = "Context Intelligence Engine · Phase 1 · traces only · rates are behavioural proxies, not measured revenue or churn."; })();
+(async () => { await initBadge(); await showTab(TAB); document.getElementById("foot").textContent = "Context Intelligence Engine · Phase 1 · traces only · rates are behavioural proxies, not measured revenue or churn."; })();
 </script>
 </body>
 </html>
