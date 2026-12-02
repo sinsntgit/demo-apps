@@ -146,6 +146,7 @@
       </div>
     </div>
     <div class="tools">
+      <select id="src" aria-label="Data source" hidden></select>
       <span class="pill" id="databadge" title="What data this page shows">data</span>
       <button class="btn" onclick="openInfo('glossary')">Definitions</button>
       <button class="btn" onclick="openInfo('validation')">Validation</button>
@@ -180,7 +181,7 @@ const OFFLINE = typeof window.__DATA__ !== "undefined", D = window.__DATA__ || {
 let SRC = "all";
 async function api(path, opts) {
   if (OFFLINE) return offlineApi(path);
-  const r = await fetch(`/api/${path}`, opts); const j = await r.json();
+  const r = await fetch(`/api/${path}${path.includes("?") ? "&" : "?"}source=${SRC}`, opts); const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
@@ -256,6 +257,14 @@ async function showTab(t) {
   try { page.innerHTML = await PAGES[t](); if (PAGES[t].after) PAGES[t].after(); } catch (e) { page.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
 }
 async function initBadge() {
+  if (!OFFLINE) {                                   // live app only: choose real sample / synthetic / all; the exported file has one fixed selection
+    SRC = store.get("cie.src", "all");
+    const c = await api("sources").catch(() => ({ all: 0 })), sel = document.getElementById("src");
+    sel.innerHTML = [["all", `All sources (${num(c.all)})`], ["verizon_sample", `Real sample (${num(c.verizon_sample || 0)})`], ["synthetic", `Synthetic (${num(c.synthetic || 0)})`]].map(o => `<option value="${o[0]}">${o[1]}</option>`).join("");
+    if (!["all", "verizon_sample", "synthetic"].includes(SRC)) SRC = "all";
+    sel.value = SRC; sel.hidden = false;
+    sel.onchange = () => { SRC = sel.value; store.set("cie.src", SRC); SEGS = null; IN.data = null; initBadge().then(() => showTab(TAB)); };
+  }
   const d = await api("segments"); SEGS = d;
   const n = OFFLINE ? Object.keys(D.sess).length : null;
   const el = document.getElementById("databadge");
