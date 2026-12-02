@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 from .config import DB_PATH, UI_DIR, VERSIONS, K_ANON
 from .lexicon import TEXT_SIGNALS, DERIVED_SIGNALS, FAMILY_CATEGORY
-from . import api_insights as X, glossary
+from . import api_insights as X, api_exec as E, glossary
 
 FAMILY_ORDER = ["need", "buying", "value", "risk", "friction", "experience", "geo", "temporal"]
 STATIC = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
@@ -60,30 +60,6 @@ def overview(con, p):
     }
 
 
-def sessions(con, p):
-    f, a = _src_filter(p)
-    where, args = [], list(a)
-    if p.get("intent"):
-        where.append("EXISTS (SELECT 1 FROM session_intent si WHERE si.session_id=s.session_id AND si.intent_id LIKE ?)"); args.append(p["intent"][0] + "%")
-    if p.get("signal"):
-        where.append("EXISTS (SELECT 1 FROM session_signal x WHERE x.session_id=s.session_id AND x.type=?)"); args.append(p["signal"][0])
-    if p.get("outcome"):
-        where.append("s.outcome=?"); args.append(p["outcome"][0])
-    if p.get("q"):
-        where.append("(s.session_id LIKE ? OR s.external_id LIKE ? OR EXISTS (SELECT 1 FROM conversation_turn t WHERE t.session_id=s.session_id AND t.user_text LIKE ?))")
-        args += [f"%{p['q'][0]}%"] * 3
-    w = (" AND " + " AND ".join(where)) if where else ""
-    limit = min(int((p.get("limit") or [100])[0]), 500); offset = int((p.get("offset") or [0])[0])
-    rows = q(con, f"""SELECT s.session_id, s.external_id, s.source, s.created_at, s.n_traces, s.auth_state, s.outcome, s.city, s.state,
-                       s.thread_id, s.thread_pos, s.lang, si.intent_id AS primary_intent, si.confidence AS intent_conf, sf.segment, sf.friction,
-                       (SELECT COUNT(*) FROM session_signal x WHERE x.session_id=s.session_id) AS n_signals
-                       FROM conversation_session s LEFT JOIN session_intent si ON si.session_id=s.session_id AND si.role='primary'
-                       LEFT JOIN session_feature sf ON sf.session_id=s.session_id WHERE 1=1 {f} {w}
-                       ORDER BY s.source DESC, s.created_at LIMIT ? OFFSET ?""", args + [limit, offset])
-    total = con.execute(f"SELECT COUNT(*) FROM conversation_session s WHERE 1=1 {f} {w}", args).fetchone()[0]
-    return {"total": total, "rows": rows}
-
-
 def session_detail(con, sid):
     s = q(con, "SELECT * FROM conversation_session WHERE session_id=?", (sid,))
     if not s:
@@ -114,7 +90,9 @@ def session_detail(con, sid):
     feat = q(con, "SELECT * FROM session_feature WHERE session_id=?", (sid,))
     raw = q(con, "SELECT landing_file, line_no, sha256 FROM raw_trace_session WHERE session_id=?", (sid,))
     ctx = X.session_context(con, sid)
-    return {**ctx, "session": s, "turns": turns, "intents": intents, "episodes": eps, "thread": thread, "journeys": journeys,
+    seg = q(con, """SELECT c.cluster_id, c.label, m.similarity FROM session_cluster_membership m JOIN cluster_master c ON c.cluster_id=m.cluster_id
+                    WHERE m.session_id=? AND m.family='segment'""", (sid,))
+    return {**ctx, "segment": seg[0] if seg else None, "traces": E.trace_block(con, sid), "session": s, "turns": turns, "intents": intents, "episodes": eps, "thread": thread, "journeys": journeys,
             "evaluations": evals, "policy": verdicts, "features": feat[0] if feat else None, "raw": raw[0] if raw else None}
 
 
@@ -179,7 +157,7 @@ def review(con_rw, body):
 import threading, time
 _CACHE, _CACHE_LOCK = {}, threading.Lock()
 CACHEABLE = ("/api/overview", "/api/signals", "/api/geo", "/api/taxonomy", "/api/journeys", "/api/kpis", "/api/patterns", "/api/clusters",
-             "/api/cards", "/api/taxonomy/candidates", "/api/validation", "/api/glossary")
+             "/api/cards", "/api/segments", "/api/intents", "/api/taxonomy/candidates", "/api/validation", "/api/glossary")
 
 
 def _version(con):
@@ -251,7 +229,10 @@ class Handler(BaseHTTPRequestHandler):
                             t0 = time.time(); out = overview(con, p)
                             print(f"overview[{p.get('source', ['all'])[0]}] computed in {time.time() - t0:.1f}s", flush=True)
                             return self._send_cached(key, out)
-                    if u.path == "/api/sessions": return self._send(200, sessions(con, p))
+                    if u.path == "/api/sessions": return self._send(200, E.sessions(con, p))
+                    if u.path == "/api/traces": return self._send(200, E.traces(con, p))
+                    if u.path == "/api/segments": return self._send_cached(key, E.segments(con, p))
+                    if u.path == "/api/intents": return self._send_cached(key, E.intents(con, p))
                     if m:
                         d = session_detail(con, m.group(1))
                         return self._send(200, d) if d else self._send(404, {"error": "session not found"})

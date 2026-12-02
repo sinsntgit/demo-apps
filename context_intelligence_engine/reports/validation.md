@@ -12,9 +12,9 @@ Versions: `{"schema": "1.0.0", "rules": "0.3.0", "taxonomy": "v0-draft", "episod
 | G3_intent_classification | **PASS** | Held-out test split (20,043): macro-F1 L2 0.879, L3 0.883; accuracy A 0.952, B 0.788; UNKNOWN 2.5% |
 | G4_clusters | **PASS** | Need clusters vs true intent: ARI 0.55, NMI 0.78; need stable share 0.921; SME label reviews 0 |
 | G5_patterns | **PASS** | 11/11 planted city×intent effects recovered, geo FDR 0%; time-boxed events flagged 2/2; sequences 4/4; 2 unplanted emerging flag(s) |
-| G6_cards_facts | **PASS** | 26 active cards, 0 governance violations, 0 unsanitised quote tokens; point-in-time reconstruction 699/699 |
+| G6_cards_facts | **PASS** | 31 active cards, 0 governance violations, 0 unsanitised quote tokens; point-in-time reconstruction 699/699 |
 | G7_retrieval | **PASS** | 60 queries: MRR bm25 0.897, dense 0.897, hybrid 0.911; filters ok; as-of ok |
-| G8_api_performance | **PASS** | 17 routes OK, API p95 119 ms (warm); full pipeline 4.4 min on this machine |
+| G8_api_performance | **PASS** | 22 routes OK, API p95 88 ms (warm); full pipeline 4.4 min on this machine |
 | G9_volume | **PASS** | 100,000 sessions, mean 7.02 traces/session (target 7.0 ± 0.1) |
 | G10_llm | **INFO** | Claude tier disabled (no API key). 5,001 candidate sessions (5.0% ≤ 5% cap); grounding enforced in code; accepted-but-ungrounded 0 |
 | real_sample_gold_draft | **INFO** | n=36 (unreviewed draft): primary L3 72%, unambiguous 89%; handoff/auth-failure detection precision 1.0/1.0 |
@@ -218,6 +218,11 @@ Versions: `{"schema": "1.0.0", "rules": "0.3.0", "taxonomy": "v0-draft", "episod
    "stable_share": 0.8,
    "mean_stability": 0.755
   },
+  "segment": {
+   "clusters": 5,
+   "stable_share": 1.0,
+   "mean_stability": 0.999
+  },
   "value": {
    "clusters": 6,
    "stable_share": 0.833,
@@ -310,15 +315,15 @@ Versions: `{"schema": "1.0.0", "rules": "0.3.0", "taxonomy": "v0-draft", "episod
 
 ```json
 {
- "active_cards": 26,
+ "active_cards": 31,
  "card_violations": [],
  "quote_sanitiser_violations": 0,
  "point_in_time_checks": 699,
  "point_in_time_failures": 0,
  "superseded_facts_on_record": 54141,
- "card_versions": 26,
+ "card_versions": 36,
  "pass": true,
- "summary": "26 active cards, 0 governance violations, 0 unsanitised quote tokens; point-in-time reconstruction 699/699"
+ "summary": "31 active cards, 0 governance violations, 0 unsanitised quote tokens; point-in-time reconstruction 699/699"
 }
 ```
 
@@ -356,13 +361,14 @@ Versions: `{"schema": "1.0.0", "rules": "0.3.0", "taxonomy": "v0-draft", "episod
 
 ```json
 {
- "routes_tested": 17,
+ "routes_tested": 22,
  "route_errors": [],
- "api_p95_ms_warm": 118.7,
+ "api_p95_ms_warm": 88.1,
  "pipeline_seconds_by_stage": {
+  "cards": 1.0,
+  "segments": 4.0,
   "retrieval_index": 0.0,
   "facts": 2.0,
-  "cards": 1.0,
   "scoring": 1.0,
   "patterns": 3.0,
   "clusters": 25.0,
@@ -370,10 +376,10 @@ Versions: `{"schema": "1.0.0", "rules": "0.3.0", "taxonomy": "v0-draft", "episod
   "signals+intents": 117.0,
   "ingest": 88.0
  },
- "pipeline_seconds_total": 262.0,
+ "pipeline_seconds_total": 266.0,
  "note": "Latency measured after cache warm-up (server pre-warms at start); cold first calls of heavy aggregates take 1-5 s.",
  "pass": true,
- "summary": "17 routes OK, API p95 119 ms (warm); full pipeline 4.4 min on this machine"
+ "summary": "22 routes OK, API p95 88 ms (warm); full pipeline 4.4 min on this machine"
 }
 ```
 

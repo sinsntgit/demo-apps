@@ -53,6 +53,14 @@ LABELS = {d["key"]: d["label"] for d in SCORE_DIMENSIONS} | {COMPOSITE["key"]: C
 
 # ---------------------------------------------------------------- cluster families and criteria
 CLUSTER_FAMILIES = [
+    dict(key="segment", label="Customer Clusters (the five on the Overview)",
+         what="Every session is placed in exactly one of five clusters: Intent to buy, Plan change and price shopping, Churn risk, Frustrated, Routine service.",
+         unit="One whole session (all its traces).",
+         features="Binary flags for 19 buying, price, churn and friction signals, the friction score, escalated/abandoned outcome, repeat contact, and the primary intent's domain. "
+                  "System friction (handoffs, loops, failed verification) is down-weighted to 0.35 because most sessions have it; the customer's own frustration words are weighted 1.5.",
+         method="k-means with k=5, started from one archetype seed per cluster (the centre of the sessions that match that archetype's rule). Each fitted centre is named after the nearest archetype. "
+                "Stability = bootstrap refits (80% samples) matched to the original.",
+         k=(5,), example="'Churn risk': says 'I want to cancel, I'm switching to T-Mobile', repeats the same issue."),
     dict(key="need", label="Customer Needs & Upsell",
          what="Groups of similar customer requests: add a line, travel and roaming, billing disputes, coverage problems, device upgrades.",
          unit="One customer need inside a call (a 'goal episode'). Login/IVR steps are excluded.",

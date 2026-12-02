@@ -1,42 +1,470 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Context Intelligence Engine</title>
-<link rel="stylesheet" href="style.css">
+<title>Executive overview</title>
+<style>
+  :root {
+    --ink: #111111; --ink-soft: #4a4a4a; --ink-faint: #8a8a8a;
+    --line: #e4e4e0; --card: #ffffff; --ground: #f6f7f4; --well: #eeeeea;
+    --good: #1E8449; --bad: #CD040B; --book: #888780; --accent: #CD040B; --hl: #fff6d6; --hl-line: #e6c34a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 28px 24px 64px; }
+  .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  header.page { margin-bottom: 18px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-faint); }
+  h1 { font-size: 26px; margin: 4px 0 6px; font-weight: 600; }
+  .sub { color: var(--ink-soft); max-width: 860px; }
+  .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  select, input[type=text], input[type=search] { font: inherit; font-size: 13px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+  .btn { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--ink); }
+  .btn:hover { border-color: #bdbdb6; }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn[disabled] { opacity: .45; cursor: default; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-soft); margin: 10px 0 0; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 26px; }
+  .kpi .l { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+  .kpi .v { font-size: 24px; font-weight: 600; margin-top: 6px; }
+  .kpi .s { font-size: 12px; color: var(--ink-faint); margin-top: 4px; }
+  section { margin-bottom: 30px; }
+  section > h2 { font-size: 17px; margin: 0; font-weight: 600; }
+  section > p.note, p.note { margin: 4px 0 12px; color: var(--ink-soft); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, 262px); gap: 14px; justify-content: start; }
+  .grid.wide { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .ccard { width: 100%; overflow: hidden; display: flex; flex-direction: column; gap: 7px; text-align: left; cursor: pointer; font: inherit; color: inherit; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
+  .ccard.seg { height: 470px; }
+  .ccard:hover { transform: translateY(-2px); border-color: #bdbdb6; box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .code { font-size: 12px; color: var(--ink-faint); }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--ink-soft); background: #fafaf8; white-space: nowrap; }
+  .pill.good, .pill.recommend { color: var(--good); border-color: #bfe0cc; background: #f0f8f3; }
+  .pill.remedy, .pill.warn { color: #8a5a00; border-color: #e9d7b0; background: #fdf8ee; }
+  .pill.transfer { color: #5b2ca0; border-color: #d7c8ef; background: #f7f3fd; }
+  .pill.bad { color: var(--bad); border-color: #f0bcbe; background: #fdf1f1; }
+  .pill.syn { color: #5b2ca0; border-color: #d7c8ef; background: #f7f3fd; }
+  .cname { font-size: 15px; font-weight: 600; }
+  .clabel { font-size: 13px; color: var(--ink-soft); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 58px; }
+  .divider { border-top: 1px solid var(--line); padding-top: 9px; display: flex; flex-direction: column; gap: 6px; }
+  .eh { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-faint); }
+  .ev-l { font-size: 12.5px; display: flex; justify-content: space-between; gap: 6px; }
+  .ev-l span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track { height: 6px; background: var(--well); border-radius: 999px; overflow: hidden; margin-top: 3px; }
+  .track > div { height: 100%; border-radius: 999px; transition: width .6s ease; }
+  .more { margin-top: auto; font-size: 12px; color: var(--ink-soft); font-weight: 600; }
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.28); opacity: 0; pointer-events: none; transition: opacity .25s ease; z-index: 40; }
+  .scrim.on { opacity: 1; pointer-events: auto; }
+  .panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(100%, 780px); background: var(--card); border-left: 1px solid var(--line); transform: translateX(100%); transition: transform .3s cubic-bezier(.2,.7,.2,1); overflow-y: auto; padding: 0 22px 40px; z-index: 50; }
+  .panel.on { transform: translateX(0); }
+  .pbar { position: sticky; top: 0; background: var(--card); padding: 14px 0 10px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); margin-bottom: 14px; z-index: 2; }
+  .pbar .crumb { color: var(--ink-faint); font-size: 12.5px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .close { background: none; border: 0; font-size: 22px; cursor: pointer; color: var(--ink-soft); padding: 2px 8px; border-radius: 8px; }
+  .close:hover { background: var(--ground); }
+  .sec { background: #fafaf8; border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  .sec h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+  .ibar { margin-bottom: 10px; }
+  .ibar .t { display: flex; justify-content: space-between; font-size: 13px; gap: 8px; }
+  .ibar .t span:last-child { color: var(--ink-soft); }
+  .ibar .track { height: 8px; }
+  .ibar .track > div { background: var(--ink); }
+  .link { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; cursor: pointer; background: none; border: 0; font: inherit; padding: 0; text-align: left; }
+  .link:hover { text-decoration-color: var(--ink); }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tab { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 5px 13px; font: inherit; font-size: 12.5px; cursor: pointer; color: var(--ink-soft); }
+  .tab.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .tabs.main { margin-bottom: 18px; }
+  .tabs.main .tab { font-size: 14px; padding: 7px 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: right; font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft); padding: 9px 8px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; vertical-align: bottom; line-height: 1.25; }
+  th.l, td.l { text-align: left; }
+  td { text-align: right; padding: 9px 8px; border-bottom: 1px solid #efefeb; vertical-align: top; }
+  tr.rowhit { cursor: pointer; }
+  tr.rowhit:hover td { background: #fafaf8; }
+  .fam { color: var(--ink-soft); font-size: 12.5px; }
+  .bar-cell { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+  .bar-cell .track { width: 90px; margin: 0; }
+  .bar-cell .track > div { background: var(--ink); }
+  .tbl-wrap { overflow-x: auto; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--well); color: var(--ink-soft); white-space: nowrap; }
+  .chip.k { background: #f0f8f3; color: var(--good); }
+  .chip.r { background: #fdf1f1; color: var(--bad); }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; font-size: 13px; color: var(--ink-soft); }
+  .big { font-size: 22px; font-weight: 600; }
+  /* conversation */
+  .trace { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; overflow: hidden; background: #fff; }
+  .trace > .th { background: #fafaf8; padding: 7px 12px; display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--ink-soft); flex-wrap: wrap; }
+  .trace .tb { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .turn { display: flex; flex-direction: column; gap: 3px; max-width: 88%; }
+  .turn.cust { align-self: flex-start; }
+  .turn.agent { align-self: flex-end; align-items: flex-end; }
+  .turn.evt { align-self: center; max-width: 100%; }
+  .bub { padding: 6px 10px; border-radius: 10px; font-size: 13px; border: 1px solid var(--line); background: #fff; white-space: pre-wrap; word-break: break-word; }
+  .turn.cust .bub { background: #f3f3ef; }
+  .turn.agent .bub { background: #fff; border-color: #cfcfc8; }
+  .turn.evt .bub { background: none; border: 1px dashed var(--line); color: var(--ink-soft); font-size: 12px; }
+  .turn.hl .bub { background: var(--hl); border-color: var(--hl-line); }
+  .meta { font-size: 11px; color: var(--ink-faint); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .spans { font-size: 11.5px; color: var(--ink-soft); padding: 4px 12px 8px; border-top: 1px dashed var(--line); }
+  .ep { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid #efefeb; }
+  .ep:last-child { border: 0; }
+  .ep .n { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; flex: none; }
+  .ep .n.acc { background: var(--book); }
+  .quote { border-left: 3px solid var(--ink); padding: 4px 0 4px 10px; margin-bottom: 10px; }
+  .quote q { display: block; font-size: 13.5px; quotes: "“" "”"; }
+  .dim { margin-bottom: 11px; }
+  .dim .t { display: flex; justify-content: space-between; font-size: 13px; gap: 8px; }
+  .dim .track { height: 8px; } .dim .track > div { background: var(--ink); }
+  .dim .why { font-size: 11.5px; color: var(--ink-faint); margin-top: 2px; }
+  .empty { padding: 40px; text-align: center; color: var(--ink-soft); }
+  .err { color: var(--bad); }
+  .gauge { position: relative; height: 10px; background: var(--well); border-radius: 999px; margin: 8px 0 4px; }
+  .gauge .ci { position: absolute; top: 0; bottom: 0; background: #e8a3a6; border-radius: 999px; }
+  .gauge .pt { position: absolute; top: -3px; width: 4px; height: 16px; background: var(--bad); border-radius: 2px; }
+  .gauge .bk { position: absolute; top: -3px; width: 3px; height: 16px; background: var(--book); border-radius: 2px; }
+  footer.small { color: var(--ink-faint); font-size: 12px; margin-top: 30px; }
+</style>
 </head>
 <body>
-<header>
-  <div class="title">Context Intelligence Engine<small>Phase 1 · traces-only · POC</small></div>
-  <nav id="nav">
-    <a href="#/overview" data-r="overview">Overview</a>
-    <a href="#/insights" data-r="insights">Insights</a>
-    <a href="#/geo" data-r="geo">Geography</a>
-    <a href="#/journeys" data-r="journeys">Journeys &amp; Trends</a>
-    <a href="#/clusters" data-r="clusters">Clusters</a>
-    <a href="#/ask" data-r="ask">Ask</a>
-    <a href="#/sessions" data-r="sessions">Sessions</a>
-    <a href="#/taxonomy" data-r="taxonomy">Taxonomy</a>
-    <a href="#/signals" data-r="signals">Signals</a>
-    <a href="#/validation" data-r="validation">Validation</a>
-    <a href="#/pipeline" data-r="pipeline">Pipeline</a>
-    <a href="#/glossary" data-r="glossary">Glossary</a>
-  </nav>
-  <div class="hdr-right">
-    <label class="small" for="src" style="opacity:.8">Data</label>
-    <select id="src" aria-label="Data source">
-      <option value="all">All sources</option>
-      <option value="verizon_sample">Real sample</option>
-      <option value="synthetic">Synthetic</option>
-    </select>
-    <button id="theme" title="Toggle light/dark theme" aria-label="Toggle theme">Theme</button>
+<div class="wrap">
+  <header class="page">
+    <div>
+      <div class="eyebrow">Executive</div>
+      <h1>Executive overview</h1>
+      <div class="sub">What customers ask for, how the sessions group into five clusters, and the evidence behind each claim. Every number opens the sessions and traces that produced it.</div>
+      <div class="legend">
+        <span><i style="background:var(--good)"></i>Better than the book on this measure</span>
+        <span><i style="background:var(--bad)"></i>Worse than the book</span>
+        <span><i style="background:var(--book)"></i>Whole book</span>
+      </div>
+    </div>
+    <div class="tools">
+      <label for="src" class="eyebrow">Data</label>
+      <select id="src" aria-label="Data source"></select>
+      <button class="btn" onclick="openInfo('glossary')">Definitions</button>
+      <button class="btn" onclick="openInfo('validation')">Validation</button>
+    </div>
+  </header>
+
+  <div class="tabs main" id="maintabs">
+    <button class="tab on" data-t="overview">Overview</button>
+    <button class="tab" data-t="intents">Intents</button>
+    <button class="tab" data-t="cards">Evidence cards</button>
+    <button class="tab" data-t="sessions">Sessions &amp; traces</button>
   </div>
-</header>
-<main id="app"><div class="empty">Loading…</div></main>
-<div id="tip" role="tooltip"></div>
-<script src="glossary.js"></script>
-<script src="pages2.js"></script>
-<script src="app.js"></script>
+  <div id="page"><div class="empty">Loading…</div></div>
+  <footer class="small" id="foot"></footer>
+</div>
+
+<div class="scrim" id="scrim" onclick="closePanel()"></div>
+<aside class="panel" id="panel" aria-label="Details"></aside>
+
+<script>
+/* All trace text is untrusted: every interpolation goes through esc(). */
+const BOOK = "#888780", GOOD = "#1E8449", BAD = "#CD040B";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = n => n == null ? "—" : Number(n).toLocaleString("en-US");
+const pc = (x, d = 1) => x == null || !isFinite(x) ? "—" : (x * 100).toFixed(d) + "%";
+const nice = s => String(s ?? "").replace(/_/g, " ");
+const short = id => String(id).slice(0, 8);
+const when = t => String(t || "").replace("T", " ").slice(0, 19);
+const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let SRC = store.get("cie.src", "all");
+const cache = {};
+async function api(path, opts) {
+  const url = `/api/${path}${path.includes("?") ? "&" : "?"}source=${SRC}`;
+  const r = await fetch(url, opts); const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const qs = o => Object.entries(o).filter(([, v]) => v !== "" && v != null && v !== false).map(([k, v]) => `${k}=${encodeURIComponent(v === true ? 1 : v)}`).join("&");
+const srcPill = s => s === "verizon_sample" ? `<span class="pill">real sample</span>` : `<span class="pill syn" title="Generated test data, not Verizon customers">synthetic</span>`;
+const outcomePill = o => `<span class="pill ${o === "escalated" ? "warn" : o === "abandoned" ? "bad" : "good"}">${esc(o === "resolved_proxy" ? "resolved (proxy)" : o || "—")}</span>`;
+const KIND = { buy: ["Opportunity", "recommend"], price: ["Value", "recommend"], churn: ["Cancel risk", "transfer"], frustr: ["Remedy", "remedy"], routine: ["Service", ""] };
+const FAMLAB = { buying: "Buying intent", value: "Value signal", risk: "Retention risk", friction: "Friction", need: "Customer need", geo: "Local demand", temporal: "Repeat contact" };
+let GLOSS = null, SEGS = null;
+async function gloss() { return GLOSS || (GLOSS = await api("glossary")); }
+const dimInfo = async () => Object.fromEntries((await gloss()).score_dimensions.map(d => [d.key, d]));
+
+/* ---------- panel with a back stack: every drill-down pushes a view ---------- */
+let stack = [];
+function openPanel(v) { stack = [v]; renderPanel(); document.getElementById("scrim").classList.add("on"); document.getElementById("panel").classList.add("on"); }
+function push(v) { if (!stack.length) return openPanel(v); stack.push(v); renderPanel(); }
+function back() { stack.pop(); stack.length ? renderPanel() : closePanel(); }
+function closePanel() { stack = []; document.getElementById("scrim").classList.remove("on"); document.getElementById("panel").classList.remove("on"); }
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
+async function renderPanel() {
+  const v = stack[stack.length - 1], el = document.getElementById("panel");
+  const bar = `<div class="pbar">${stack.length > 1 ? `<button class="btn" onclick="back()">← Back</button>` : ""}<div class="crumb">${stack.map(s => esc(s.crumb || s.type)).join("  ›  ")}</div><button class="close" onclick="closePanel()" aria-label="Close">×</button></div>`;
+  el.innerHTML = bar + `<div class="empty">Loading…</div>`;
+  try { el.innerHTML = bar + await VIEWS[v.type](v); el.scrollTop = 0; if (v.after) v.after(); }
+  catch (e) { el.innerHTML = bar + `<div class="empty err">${esc(e.message)}</div>`; }
+}
+const showSessions = (title, filter) => push({ type: "list", crumb: title, title, filter, offset: 0 });
+const openSession = (id, hl = []) => push({ type: "session", crumb: `Session ${short(id)}`, id, hl });
+const openCard = id => push({ type: "card", crumb: `Evidence card ${id}`, id });
+const openCluster = id => push({ type: "cluster", crumb: "Cluster", id });
+
+/* ---------- tabs ---------- */
+const PAGES = { overview: pOverview, intents: pIntents, cards: pCards, sessions: pSessions };
+let TAB = (location.hash || "#overview").slice(1); if (!PAGES[TAB]) TAB = "overview";
+document.getElementById("maintabs").addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (b) showTab(b.dataset.t); });
+async function showTab(t) {
+  TAB = t; location.hash = t; closePanel();
+  document.querySelectorAll("#maintabs .tab").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  const page = document.getElementById("page"); page.innerHTML = `<div class="empty">Loading… the first load of a large selection can take a few seconds.</div>`;
+  try { page.innerHTML = await PAGES[t](); if (PAGES[t].after) PAGES[t].after(); } catch (e) { page.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+}
+async function initSources() {
+  const c = await api("sources").catch(() => ({ all: 0 }));
+  const opts = [["all", `All sources (${num(c.all)})`], ["verizon_sample", `Real sample (${num(c.verizon_sample || 0)})`], ["synthetic", `Synthetic (${num(c.synthetic || 0)})`]];
+  const sel = document.getElementById("src"); sel.innerHTML = opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join("");
+  if (!opts.some(o => o[0] === SRC)) SRC = "all"; sel.value = SRC;
+  sel.onchange = () => { SRC = sel.value; store.set("cie.src", SRC); showTab(TAB); };
+}
+
+/* ======================================================= OVERVIEW: five clusters */
+function bars2(a, b, c) { const m = Math.max(a, b, 1e-4); return `<div class="track"><div style="width:${(a / m * 100).toFixed(1)}%;background:${c}"></div></div><div class="track"><div style="width:${(b / m * 100).toFixed(1)}%;background:${BOOK}"></div></div>`; }
+function segCard(s, i) {
+  const [kind, cls] = KIND[s.key] || ["Cluster", ""]; const c = s.card;
+  const good = c && /willingness/i.test(c.metric), up = c && (c.lift >= 1) === good;   // green = better than the book: higher willingness is good, higher repeat contact is not
+  const prop = c ? `<div class="divider"><div class="eh">Propensity · ${esc(c.metric)}</div>
+      <div class="ev-l"><span>This cluster vs rest</span><span class="mono"><b style="color:${up ? GOOD : BAD}">${pc(c.rate)}</b> <span style="color:var(--ink-faint)">vs</span> <span style="color:${BOOK}">${pc(c.baseline)}</span></span></div>${bars2(c.rate, c.baseline, up ? GOOD : BAD)}</div>` : "";
+  const ints = s.top_intents.slice(0, 3).map(x => `<div class="ev-l"><span>${esc(x.name)}</span><span class="mono">${num(x.sessions)}</span></div>`).join("");
+  return `<button class="card ccard seg" onclick="openCluster(${s.cluster_id})">
+    <div class="row"><span class="code mono">K${i + 1}</span><span class="pill ${cls}">${kind}</span></div>
+    <div class="cname">${esc(s.label)}</div>
+    <div class="clabel">${esc(s.meaning)}</div>
+    <div class="row" style="font-size:13px;color:var(--ink-soft);"><span>Sessions</span><span class="mono" style="color:var(--ink);font-weight:600;">${num(s.sessions)} · ${pc(s.share)}</span></div>
+    <div><div class="row" style="font-size:13px;color:var(--ink-soft);"><span title="Weighted blend of six measures. Open the cluster to see each one.">Priority Score</span><span class="mono" style="color:var(--ink);font-weight:600;">${Math.round((s.priority || 0) * 100)} / 100</span></div>
+      <div class="track" style="height:8px"><div style="width:${(s.priority || 0) * 100}%;background:var(--ink)"></div></div></div>
+    ${prop}
+    <div class="divider"><div class="eh">Top intents</div>${ints}</div>
+    <div class="more">View sessions, traces and score →</div></button>`;
+}
+async function pOverview() {
+  const d = await api("segments"); SEGS = d;
+  const kp = [["Sessions", num(d.sessions), "In the selected data"], ["Traces", num(d.traces), `${(d.traces / d.sessions).toFixed(1)} per session`],
+    ["Sessions with 2+ intents", pc(d.multi_intent_sessions / d.sessions), `${num(d.multi_intent_sessions)} sessions`], ["Clusters", d.k, "k-means, every session in exactly one"]];
+  return `<div class="kpis">${kp.map(k => `<div class="card kpi"><div class="l">${k[0]}</div><div class="v mono">${k[1]}</div><div class="s">${k[2]}</div></div>`).join("")}</div>
+  <section><h2>Customer clusters <span style="font-size:13px;font-weight:400;color:var(--ink-soft);">· ${d.k} clusters, ranked by Priority Score</span></h2>
+    <p class="note">Each session is placed in one cluster by k-means. The Priority Score blends six measures (reach, repeat calls, momentum, proof strength, revenue and retention impact, local hotspot). Click a cluster to see how its score is built and to open its sessions and traces.</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(262px,1fr))">${d.segments.map(segCard).join("")}</div></section>
+  <section><div class="card"><div class="eh">How to read this</div><p style="margin:6px 0 0;color:var(--ink-soft)">${esc(d.note)} Rates are behavioural proxies from the conversations; no billing, order or churn outcome is observed in Phase 1.</p></div></section>`;
+}
+
+/* ======================================================= INTENTS */
+let IN = { sort: "sessions", dir: -1, dom: "all", data: null };
+const cmp = (v, b, badHigher) => v == null ? `<span style="color:var(--ink-faint)">—</span>` : `<span class="mono" style="color:${Math.abs(v - b) < 0.0005 ? "#4a4a4a" : ((badHigher ? v > b : v < b) ? BAD : GOOD)};font-weight:600">${pc(v)}</span>`;
+function inRows() {
+  const d = IN.data; let r = d.intents.filter(i => IN.dom === "all" || i.domain_id === IN.dom);
+  r.sort((a, b) => { const x = a[IN.sort], y = b[IN.sort]; return (typeof x === "string" ? x.localeCompare(y) : x - y) * IN.dir; });
+  const mx = Math.max(...d.intents.map(i => i.sessions), 1);
+  return r.map(i => `<tr class="rowhit" onclick="showSessions('${esc(i.name)}',{intent:'${i.intent}'})">
+    <td class="l"><b style="font-weight:600">${esc(i.name)}</b> <span class="mono" style="color:var(--ink-faint);font-size:11px;">${esc(i.intent)}</span></td><td class="l"><span class="fam">${esc(i.domain)}</span></td>
+    <td><div class="bar-cell"><span class="mono">${num(i.sessions)}</span><div class="track"><div style="width:${i.sessions / mx * 100}%"></div></div></div></td>
+    <td class="mono">${pc(i.share)}</td><td class="mono" title="Sessions where this intent was raised at any point, not only as the main one">${num(i.any_episode_sessions)}</td>
+    <td>${cmp(i.escalated, d.book.esc, true)}</td><td>${cmp(i.abandoned, d.book.abn, true)}</td><td>${cmp(i.auth_failure, d.book.auth, true)}</td><td>${cmp(i.repeat, d.book.rep, true)}</td><td>${cmp(i.opportunity, d.book.opp, false)}</td></tr>`).join("");
+}
+const COLS = [["name", "Intent", 1], ["domain", "Domain", 1], ["sessions", "Sessions"], ["share", "Share"], ["any_episode_sessions", "Raised in any episode"], ["escalated", "Escalated"], ["abandoned", "Abandoned"], ["auth_failure", "Auth failure"], ["repeat", "Repeat contact"], ["opportunity", "Buying / value signal"]];
+function inHead() { return COLS.map(c => `<th class="${c[2] ? "l" : ""}" onclick="inSort('${c[0]}')">${c[1]}${IN.sort === c[0] ? (IN.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join(""); }
+function inSort(k) { IN.dir = IN.sort === k ? -IN.dir : (k === "name" || k === "domain" ? 1 : -1); IN.sort = k; document.getElementById("ithead").innerHTML = inHead(); document.getElementById("itbody").innerHTML = inRows(); }
+function inDom(k) { IN.dom = k; document.querySelectorAll("#domtabs .tab").forEach(t => t.classList.toggle("on", t.dataset.f === k)); document.getElementById("itbody").innerHTML = inRows(); }
+async function pIntents() {
+  const d = await api("intents"); IN.data = d;
+  const h = d.intents_per_session, tot = Object.values(h).reduce((a, b) => a + b, 0) || 1;
+  const multi = Object.entries(h).filter(([k]) => +k >= 2).reduce((a, [, v]) => a + v, 0);
+  return `<section><h2>Intents across sessions</h2><p class="note">A session can contain more than one customer need. The first view counts each session once, under its main intent; the second counts a session every time an intent was raised in it.</p>
+    <div class="kpis"><div class="card kpi"><div class="l">One intent</div><div class="v mono">${pc((h[1] || 0) / tot)}</div><div class="s">${num(h[1] || 0)} sessions</div></div>
+      <button class="card kpi ccard" style="height:auto" onclick="showSessions('Sessions with 2 or more intents',{multi:1})"><div class="l">Two or more intents</div><div class="v mono">${pc(multi / tot)}</div><div class="s">${num(multi)} sessions · open them →</div></button>
+      <div class="card kpi"><div class="l">Three intents</div><div class="v mono">${num(h[3] || 0)}</div><div class="s">sessions</div></div></div></section>
+  <section><h2>Intent domains</h2><p class="note">Every intent belongs to one domain. Share is of all sessions in the selected data.</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr))">${d.domains.map(f => `<button class="card ccard" style="gap:3px" onclick="showSessions('${esc(f.name)}',{primary:'${f.domain_id}'})"><div class="cname">${esc(f.name)}</div><div class="big mono">${num(f.sessions)}</div><div class="fam">${pc(f.share)} of sessions · ${f.intents} intents</div><div class="track" style="margin-top:8px"><div style="width:${f.share * 100 * 2.2}%;background:var(--ink)"></div></div></button>`).join("")}</div></section>
+  <section><h2>All business intents</h2><p class="note">Click a heading to sort and a row to open its sessions. Colour compares each intent with the whole book: red is worse, green is better.</p>
+    <div class="card"><div class="tabs" id="domtabs"><button class="tab on" data-f="all" onclick="inDom('all')">All</button>${d.domains.map(f => `<button class="tab" data-f="${f.domain_id}" onclick="inDom('${f.domain_id}')">${esc(f.name)}</button>`).join("")}</div>
+      <div class="tbl-wrap"><table><thead><tr id="ithead">${inHead()}</tr></thead><tbody id="itbody">${inRows()}</tbody></table></div></div></section>
+  <section><div class="card"><h2 style="font-size:16px;margin:0 0 4px">Intents that follow each other in one session</h2><p class="note">Pairs of different intents raised by the same customer in one session, first then later. Click one to open those sessions.</p>
+    <table>${d.pairs.map(p => `<tr class="rowhit" onclick="showSessions('${esc(p.from_name)} then ${esc(p.to_name)}',{intent:'${p.from}',intent2:'${p.to}'})"><td class="l">${esc(p.from_name)} <span style="color:var(--ink-faint)">→</span> ${esc(p.to_name)}</td><td class="mono" style="font-weight:600">${num(p.sessions)}</td></tr>`).join("") || `<tr><td class="l">No multi-intent sessions in this selection.</td></tr>`}</table></div></section>`;
+}
+
+/* ======================================================= EVIDENCE CARDS */
+let CD = { f: "all", conf: "all", data: null };
+const confPill = c => `<span class="pill ${c === "High" ? "good" : c === "Medium" ? "warn" : "bad"}" title="How sure we are the pattern is real: significance, tightness of the estimate, stability and available quotes">${esc(c)} confidence</span>`;
+function cardTile(c) {
+  const m = c.metrics || {};
+  return `<button class="card ccard" style="min-height:250px" onclick="openCard(${c.card_id})">
+    <div class="row"><span class="pill ${c.kind === "segment" ? "transfer" : ""}">${c.kind === "segment" ? "Cluster card" : esc(nice(c.kind))}</span>${confPill(c.confidence)}</div>
+    <div class="cname" style="font-size:14.5px">${esc(c.title)}</div><div class="clabel" style="-webkit-line-clamp:4">${esc(c.observation)}</div>
+    <div class="row" style="font-size:12.5px;color:var(--ink-soft);margin-top:auto"><span>${esc(FAMLAB[c.family] || c.family)} · ${esc(c.population)}</span><span class="mono" style="color:var(--ink);font-weight:600" title="Priority Score">${Math.round((c.composite || 0) * 100)}/100</span></div>
+    <div class="more">Evidence and sessions →</div></button>`;
+}
+function cdRender() {
+  let r = CD.data.cards.filter(c => (CD.f === "all" || (CD.f === "segment") === (c.kind === "segment")) && (CD.conf === "all" || c.confidence === CD.conf));
+  document.getElementById("cdgrid").innerHTML = r.map(cardTile).join("") || `<div class="empty">No cards match.</div>`;
+  document.querySelectorAll("#cdf .tab").forEach(t => t.classList.toggle("on", t.dataset.f === CD.f)); document.querySelectorAll("#cdc .tab").forEach(t => t.classList.toggle("on", t.dataset.f === CD.conf));
+}
+function cdSet(k, v) { CD[k] = v; cdRender(); }
+async function pCards() {
+  const d = await api("cards"); CD.data = d;
+  return `<section><h2>Evidence cards <span style="font-size:13px;font-weight:400;color:var(--ink-soft)">· ${d.cards.length} active</span></h2>
+    <p class="note">Each card states what was observed, how likely it is (the propensity, with its range), how confident we are, and quotes from real conversations. Open a card to see every session behind it.</p>
+    <div class="filters"><div class="tabs" id="cdf" style="margin:0">${[["all", "All"], ["segment", "Cluster cards"], ["pattern", "Pattern cards"]].map(t => `<button class="tab" data-f="${t[0]}" onclick="cdSet('f','${t[0]}')">${t[1]}</button>`).join("")}</div>
+    <div class="tabs" id="cdc" style="margin:0">${["all", "High", "Medium", "Low"].map(t => `<button class="tab" data-f="${t}" onclick="cdSet('conf','${t}')">${t === "all" ? "Any confidence" : t}</button>`).join("")}</div></div>
+    <div class="grid wide" id="cdgrid"></div></section>`;
+}
+pCards.after = cdRender;
+
+/* ======================================================= SESSIONS & TRACES */
+let SS = { mode: "sessions", f: {}, offset: 0 };
+function sessRow(r) {
+  return `<tr class="rowhit" onclick="openSession('${r.session_id}')"><td class="l mono">${short(r.session_id)}</td><td class="l">${srcPill(r.source)}</td><td class="l">${esc(when(r.created_at))}</td>
+    <td class="l">${r.segment_id ? `<span class="chip">${esc(r.segment)}</span>` : "—"}</td>
+    <td class="l"><div class="chips">${r.intent_names.length ? r.intent_names.map(n => `<span class="chip">${esc(n)}</span>`).join("") : `<span class="chip">no goal intent</span>`}</div></td>
+    <td class="mono">${r.n_traces}</td><td>${outcomePill(r.outcome)}</td><td class="l">${esc(r.city || "")}</td></tr>`;
+}
+const sessHead = `<tr><th class="l">Session</th><th class="l">Data</th><th class="l">Started</th><th class="l">Cluster</th><th class="l">Intents in session</th><th>Traces</th><th>Outcome</th><th class="l">Service city</th></tr>`;
+function pager(id, d, fn) {
+  const a = d.offset + 1, b = Math.min(d.offset + d.rows.length, d.total);
+  return `<div class="pager"><span>${d.total ? `${num(a)}–${num(b)} of ${num(d.total)}` : "No results"}</span><button class="btn" ${d.offset <= 0 ? "disabled" : ""} onclick="${fn}(-1)">← Previous</button><button class="btn" ${b >= d.total ? "disabled" : ""} onclick="${fn}(1)">Next →</button></div>`;
+}
+async function ssLoad() {
+  const box = document.getElementById("ssbody"); box.innerHTML = `<div class="empty">Loading…</div>`;
+  try {
+    if (SS.mode === "sessions") {
+      const d = await api("sessions?" + qs({ ...SS.f, limit: 50, offset: SS.offset })); SS.last = d;
+      box.innerHTML = `<div class="card"><div class="tbl-wrap"><table><thead>${sessHead}</thead><tbody>${d.rows.map(sessRow).join("")}</tbody></table></div>${pager("ss", d, "ssPage")}</div>`;
+    } else {
+      const d = await api("traces?" + qs({ ...SS.f, limit: 50, offset: SS.offset })); SS.last = d;
+      box.innerHTML = `<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="l">Trace</th><th class="l">Session</th><th>Turn</th><th class="l">Time</th><th>Status</th><th>Spans</th><th class="l">First words</th></tr></thead><tbody>${d.rows.map(t => `<tr class="rowhit" onclick="openSession('${t.session_id}')"><td class="l mono">${short(t.trace_id)}</td><td class="l mono">${short(t.session_id)} ${srcPill(t.source)}</td><td class="mono">${t.turn_no ?? "—"}</td><td class="l">${esc(when(t.created_at))}</td><td><span class="pill ${t.status_code === "0" ? "good" : "warn"}">${esc(t.status_code === "0" ? "ok" : t.status_code)}</span></td><td class="mono">${t.n_spans}</td><td class="l" style="max-width:340px">${esc(t.text || "")}</td></tr>`).join("")}</tbody></table></div>${pager("ss", d, "ssPage")}</div>`;
+    }
+  } catch (e) { box.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+}
+function ssPage(dir) { SS.offset = Math.max(0, SS.offset + dir * 50); ssLoad(); }
+function ssMode(m) { SS.mode = m; SS.offset = 0; document.querySelectorAll("#ssmode .tab").forEach(t => t.classList.toggle("on", t.dataset.f === m)); document.getElementById("ssflt").style.display = m === "sessions" ? "" : "none"; ssLoad(); }
+function ssFilter() {
+  SS.f = { q: document.getElementById("fq").value.trim(), outcome: document.getElementById("fo").value, cluster: document.getElementById("fc").value, primary: document.getElementById("fd").value, multi: document.getElementById("fm").checked };
+  SS.offset = 0; ssLoad();
+}
+async function pSessions() {
+  const s = SEGS || await api("segments"); SEGS = s; const i = IN.data || await api("intents"); IN.data = i;
+  SS.offset = 0;
+  return `<section><h2>All sessions and traces</h2><p class="note">Every conversation in the selected data. A session is one customer conversation; a trace is one step of it. Open a row to read the conversation, see its intents and why it sits in its cluster.</p>
+    <div class="filters"><div class="tabs" id="ssmode" style="margin:0"><button class="tab ${SS.mode === "sessions" ? "on" : ""}" data-f="sessions" onclick="ssMode('sessions')">Sessions</button><button class="tab ${SS.mode === "traces" ? "on" : ""}" data-f="traces" onclick="ssMode('traces')">Traces</button></div>
+    <span id="ssflt" style="display:${SS.mode === "sessions" ? "flex" : "none"};gap:8px;flex-wrap:wrap;align-items:center">
+      <input type="search" id="fq" placeholder="Search words or session id" style="width:230px" onkeydown="if(event.key==='Enter')ssFilter()">
+      <select id="fc" onchange="ssFilter()"><option value="">Any cluster</option>${s.segments.map(x => `<option value="${x.cluster_id}">${esc(x.label)}</option>`).join("")}</select>
+      <select id="fd" onchange="ssFilter()"><option value="">Any domain</option>${i.domains.map(x => `<option value="${x.domain_id}">${esc(x.name)}</option>`).join("")}</select>
+      <select id="fo" onchange="ssFilter()"><option value="">Any outcome</option><option value="escalated">Escalated</option><option value="abandoned">Abandoned</option><option value="resolved_proxy">Resolved (proxy)</option></select>
+      <label style="font-size:13px"><input type="checkbox" id="fm" onchange="ssFilter()"> 2+ intents</label><button class="btn primary" onclick="ssFilter()">Search</button></span></div>
+    <div id="ssbody"></div></section>`;
+}
+pSessions.after = () => { SS.f = {}; ssLoad(); };
+
+/* ======================================================= PANEL VIEWS */
+const VIEWS = {
+  async list(v) {
+    const d = await api("sessions?" + qs({ ...v.filter, limit: 30, offset: v.offset }));
+    v.total = d.total;
+    window.listPage = dir => { v.offset = Math.max(0, v.offset + dir * 30); renderPanel(); };
+    return `<div style="font-size:20px;font-weight:600">${esc(v.title)}</div><p class="note">${num(d.total)} sessions contributed${d.note ? " · " + esc(d.note) : ""}. Click one to read its traces.</p>
+      <table><thead>${sessHead.replace('<th class="l">Service city</th>', "")}</thead><tbody>${d.rows.map(r => sessRow(r).replace(/<td class="l">[^<]*<\/td><\/tr>$/, "</tr>")).join("")}</tbody></table>${pager("l", d, "listPage")}`;
+  },
+  async session(v) {
+    const [d, segs] = [await api("sessions/" + v.id), SEGS || (SEGS = await api("segments"))];
+    const s = d.session, hl = new Set((v.hl || []).map(Number));
+    const seg = d.segment ? segs.segments.find(x => x.cluster_id === d.segment.cluster_id) : null;
+    const def = new Set((seg ? seg.top_signals : []).map(x => x.type));
+    const hit = new Set(d.turns.flatMap(t => t.signals.map(x => x.type)).filter(t => def.has(t)));
+    const goals = d.episodes.filter(e => e.kind === "goal" && e.intent_id), distinct = [...new Set(goals.map(e => e.intent_id))];
+    const turnsBy = {}; d.turns.forEach(t => (turnsBy[t.trace_id] = turnsBy[t.trace_id] || []).push(t));
+    const traces = d.traces.length ? d.traces : [...new Set(d.turns.map(t => t.trace_id))].map(id => ({ trace_id: id, spans: [] }));
+    const epFor = seq => d.episodes.find(e => seq >= e.start_seq && seq <= e.end_seq);
+    return `<div class="row" style="align-items:flex-start"><div><div class="code mono">${esc(s.session_id)}</div><div style="font-size:20px;font-weight:600;margin-top:2px">Session ${short(s.session_id)}</div>
+      <div class="chips" style="margin-top:8px">${srcPill(s.source)}${outcomePill(s.outcome)}<span class="pill">${esc(s.auth_state || "auth unknown")}</span>${s.city ? `<span class="pill">${esc(s.city)}, ${esc(s.state || "")}</span>` : ""}</div></div></div>
+    <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin:14px 0">${[["Traces", s.n_traces], ["Turns", s.n_turns], ["Customer turns", s.n_user_utterances], ["Intents", distinct.length]].map(k => `<div class="card kpi" style="padding:10px"><div class="l">${k[0]}</div><div class="v mono" style="font-size:18px">${num(k[1])}</div></div>`).join("")}</div>
+    <div class="sec"><h3>Cluster</h3>${seg ? `<div class="row"><button class="link" onclick="openCluster(${seg.cluster_id})"><b>${esc(seg.label)}</b></button><span class="mono" style="color:var(--ink-soft)">Priority Score ${Math.round(seg.priority * 100)} / 100</span></div>
+      <div style="margin-top:8px;font-size:12.5px;color:var(--ink-soft)">Defining signals of this cluster that appear in this session:</div><div class="chips" style="margin-top:4px">${seg.top_signals.length ? seg.top_signals.map(x => `<span class="chip ${hit.has(x.type) ? "k" : ""}">${hit.has(x.type) ? "✓ " : ""}${esc(nice(x.type))}</span>`).join("") : `<span class="chip">none: this cluster has no buying, price, churn or frustration signal</span>`}</div>` : `<span style="color:var(--ink-soft)">Not assigned (run the segments stage).</span>`}</div>
+    <div class="sec"><h3>Intents in this session ${distinct.length > 1 ? `<span class="pill warn">spans ${distinct.length} intents</span>` : ""}</h3>
+      ${d.episodes.map(e => `<div class="ep"><div class="n ${e.kind === "access" ? "acc" : ""}">${e.ep_no + 1}</div><div style="flex:1"><div><b>${e.kind === "access" ? "Access / verification" : esc(e.intent_name || e.intent_id || "Unclassified need")}</b>${e.kind === "goal" && e.intent_id ? ` <span class="mono" style="color:var(--ink-faint);font-size:11px">${esc(e.intent_id)}</span>` : ""}</div>
+        <div class="meta"><span>turns ${e.start_seq}–${e.end_seq}</span>${e.intent_conf != null && e.kind === "goal" ? `<span>confidence ${(e.intent_conf * 100).toFixed(0)}%</span>` : ""}<span>opened by: ${esc(nice(e.boundary_reason || "start"))}</span>${e.friction != null ? `<span>friction ${Number(e.friction).toFixed(2)}</span>` : ""}</div>
+        ${e.text ? `<div style="font-size:12.5px;color:var(--ink-soft);margin-top:2px">${esc(String(e.text).slice(0, 160))}</div>` : ""}</div></div>`).join("") || "<div class='note'>No episodes.</div>"}</div>
+    <div class="sec"><h3>Traces and turns <span style="font-weight:400;color:var(--ink-faint);font-size:12px">· in processing order (created time, then turn number)</span></h3>
+      ${traces.map((tr, i) => `<div class="trace" id="tr-${esc(tr.trace_id)}"><div class="th"><b>Trace ${i + 1}</b><span class="mono">${short(tr.trace_id)}</span>${tr.turn_no != null ? `<span>turn ${tr.turn_no}</span>` : ""}${tr.created_at ? `<span>${esc(when(tr.created_at))}</span>` : ""}<span class="pill ${tr.status_code === "0" ? "good" : "warn"}">${tr.status_code === "0" ? "ok" : esc(tr.status_code ?? "?")}</span>${(tr.spans || []).length ? `<button class="link" onclick="document.getElementById('sp-${i}').hidden=!document.getElementById('sp-${i}').hidden">${tr.n_spans ?? tr.spans.length} spans</button>` : ""}</div>
+        <div class="tb">${(turnsBy[tr.trace_id] || []).map(t => turnHtml(t, hl, def, epFor(t.seq))).join("") || `<div class="note">No turns.</div>`}</div>
+        ${(tr.spans || []).length ? `<div class="spans" id="sp-${i}" hidden>${tr.spans.map(x => `<div style="padding-left:${x.depth * 12}px"><span class="mono">${esc(x.type || "")}</span> ${esc(x.name || "")}</div>`).join("")}</div>` : ""}</div>`).join("")}</div>
+    ${d.thread && d.thread.length > 1 ? `<div class="sec"><h3>Thread (linked by previous_session_id)</h3>${d.thread.map(x => `<div class="row" style="padding:3px 0"><button class="link mono" onclick="openSession('${x.session_id}')">${short(x.session_id)}${x.session_id === s.session_id ? " (this)" : ""}</button><span>${esc(when(x.created_at))}</span><span>${esc(x.intent_id || "")}</span>${outcomePill(x.outcome)}</div>`).join("")}</div>` : ""}
+    ${d.raw ? `<p class="note">Source record: ${esc(d.raw.landing_file)} line ${d.raw.line_no} · sha256 ${esc(String(d.raw.sha256).slice(0, 12))}…</p>` : ""}`;
+  },
+  async cluster(v) {
+    const [segs, dims] = [SEGS || (SEGS = await api("segments")), await dimInfo()];
+    const s = segs.segments.find(x => x.cluster_id === v.id); if (!s) throw new Error("cluster not found");
+    const g = await gloss(), c = s.card, [kind, cls] = KIND[s.key] || ["Cluster", ""];
+    const maxI = Math.max(...s.top_intents.map(i => i.sessions), 1);
+    return `<div class="code mono">K · cluster ${s.cluster_id}</div><div style="font-size:20px;font-weight:600;margin-top:2px">${esc(s.label)}</div><div class="chips" style="margin-top:8px"><span class="pill ${cls}">${kind}</span><span class="pill">${s.stability >= .6 ? "stable" : "unstable"} · ${s.stability.toFixed(2)}</span></div>
+      <p style="color:var(--ink-soft);font-size:13px;margin:12px 0">${esc(s.meaning)}</p>
+      <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px">${[["Sessions", num(s.sessions)], ["Share of sessions", pc(s.share)], ["Priority Score", Math.round(s.priority * 100) + " / 100"]].map(k => `<div class="card kpi" style="padding:12px"><div class="l">${k[0]}</div><div class="v mono" style="font-size:20px">${k[1]}</div></div>`).join("")}</div>
+      <button class="btn primary" onclick="showSessions('${esc(s.label)}',{cluster:${s.cluster_id}})">View all ${num(s.sessions)} sessions and traces</button>
+      <div class="sec" style="margin-top:14px"><h3>How the Priority Score is built</h3><p class="note" style="margin-top:-4px">${esc(g.composite.telecom)} Weighted blend of the six measures below; weights are provisional and not yet customer-approved.</p>
+        ${Object.keys(segs.weights).map(k => { const d = dims[k], val = s.scores[k]; return `<div class="dim"><div class="t"><span title="${esc(d.formula)}"><b>${esc(d.label)}</b> <span style="color:var(--ink-faint)">· ${esc(d.question)}</span></span><span class="mono">${val.toFixed(2)} <span style="color:var(--ink-faint)">× ${(segs.weights[k] * 100).toFixed(0)}%</span></span></div><div class="track"><div style="width:${val * 100}%"></div></div><div class="why">${val >= .66 ? esc(d.high) : val <= .33 ? esc(d.low) : "In the middle."}</div></div>`; }).join("")}</div>
+      <div class="sec"><h3>What defines this cluster</h3>${s.top_signals.length ? `<div class="chips">${s.top_signals.map(x => `<button class="chip k" title="Open sessions in this cluster with this signal" onclick="showSessions('${esc(nice(x.type))} in ${esc(s.label)}',{cluster:${s.cluster_id},signal:'${x.type}'})">${esc(nice(x.type))} · ${pc(x.share, 0)} of cluster · ${x.lift}× book</button>`).join("")}</div>` : `<div class="note">No buying, price, churn or frustration signal: these are ordinary billing, payment and account sessions.</div>`}
+        <p class="note" style="margin-top:8px">${esc(g.cluster_families.find(f => f.key === "segment").method)}</p></div>
+      <div class="sec"><h3>Top intents in this cluster</h3>${s.top_intents.map(i => `<div class="ibar"><div class="t"><button class="link" onclick="showSessions('${esc(i.name)} in ${esc(s.label)}',{cluster:${s.cluster_id},primary:'${i.intent_id}'})">${esc(i.name)}</button><span class="mono">${num(i.sessions)}</span></div><div class="track"><div style="width:${i.sessions / maxI * 100}%"></div></div></div>`).join("")}</div>
+      ${c ? `<div class="sec"><h3>Evidence card</h3><div style="margin-bottom:6px">${esc(c.title)}</div><div class="chips">${confPill(c.confidence)}<span class="pill">${esc(c.status)}</span></div><div style="margin-top:10px"><button class="btn" onclick="openCard(${c.card_id})">Open evidence card →</button></div></div>` : ""}`;
+  },
+  async card(v) {
+    const [c, dims] = [await api("cards/" + v.id), await dimInfo()], m = c.metrics || {}, sc = c.scores || {};
+    const hasRate = m.rate != null, sp = x => Math.max(0, Math.min(100, x * 100));
+    const top = Math.max(m.ci_hi || 0, m.baseline || 0, m.rate || 0) * 1.15 || 1;
+    return `<div class="row"><span class="code mono">Card ${c.card_id} · version ${c.version}</span><span class="chips">${confPill(c.confidence)}<span class="pill">${esc(c.status)}</span>${c.data_origin === "synthetic" ? `<span class="pill syn">synthetic</span>` : ""}</span></div>
+      <div style="font-size:20px;font-weight:600;margin:6px 0">${esc(c.title)}</div><p style="color:var(--ink-soft);font-size:13.5px;margin:0 0 12px">${esc(c.observation)}</p>
+      ${hasRate ? `<div class="sec"><h3>Propensity of occurrence</h3><div class="row"><div><div class="big mono" style="color:${BAD}">${pc(m.rate)}</div><div class="note" style="margin:0">95% range ${pc(m.ci_lo)} to ${pc(m.ci_hi)}</div></div><div style="text-align:right"><div class="mono" style="color:${BOOK};font-weight:600">${pc(m.baseline)}</div><div class="note" style="margin:0">rest of the book</div></div><div style="text-align:right"><div class="mono" style="font-weight:600">${(m.lift || 0).toFixed(1)}×</div><div class="note" style="margin:0">vs book</div></div></div>
+        <div class="gauge"><div class="ci" style="left:${sp(m.ci_lo / top)}%;width:${Math.max(.8, sp((m.ci_hi - m.ci_lo) / top))}%"></div><div class="pt" style="left:calc(${sp(m.rate / top)}% - 2px)"></div><div class="bk" style="left:calc(${sp(m.baseline / top)}% - 1px)"></div></div>
+        <div class="note" style="margin:0">Red marker: this group. Grey marker: rest of the book. Pink band: 95% range of the red marker. Based on ${num(m.support)} of ${num(m.denominator)} sessions.</div></div>` : ""}
+      <div class="row" style="margin-bottom:12px;gap:8px"><button class="btn primary" onclick="showSessions('Sessions behind card ${c.card_id}',{card:${c.card_id}})">View all contributing sessions and traces</button></div>
+      <div class="sec"><h3>Quotes from the conversations</h3>${(c.evidence || []).map(e => `<div class="quote"><q>${esc(e.quote)}</q><div class="meta" style="margin-top:3px">${srcPill(e.source)}<button class="link" onclick="openSession('${e.session_id}',[${e.seq}])">Open session ${short(e.session_id)} at turn ${e.turn_no ?? e.seq}</button></div></div>`).join("") || "<div class='note'>No quotes.</div>"}</div>
+      <div class="sec"><h3>Score: ${Math.round((c.composite || 0) * 100)} / 100 <span style="font-weight:400;color:var(--ink-faint);font-size:12px">· Priority Score</span></h3>${Object.keys(dims).filter(k => k !== "composite_provisional" && sc[k] != null && ["prevalence", "recurrence", "trend", "evidence_strength", "business_relevance", "geo_concentration"].includes(k)).map(k => `<div class="dim"><div class="t"><span title="${esc(dims[k].formula)}"><b>${esc(dims[k].label)}</b></span><span class="mono">${Number(sc[k]).toFixed(2)}</span></div><div class="track"><div style="width:${sc[k] * 100}%"></div></div></div>`).join("")}</div>
+      <div class="sec"><h3>What it means</h3><p style="margin:0 0 8px"><b>Hypothesis.</b> ${esc(c.hypothesis)}</p><p style="margin:0 0 8px"><b>Suggested action.</b> ${esc(c.action)}</p><p style="margin:0"><b>KPI to watch.</b> ${esc(c.kpi)}</p></div>
+      <div class="sec"><h3>Scope</h3><div class="note" style="margin:0">${esc(c.scope)} · ${esc(c.period)} · ${esc(c.trend || "")}</div></div>
+      <div class="sec"><h3>Caveats</h3><ul style="margin:0;padding-left:18px;color:var(--ink-soft)">${(c.caveats || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+      <div class="sec"><h3>Review</h3><div class="chips">${["approved", "in_review", "rejected"].map(st => `<button class="btn" onclick="reviewCard(${c.card_id},'${st}')">${st === "approved" ? "Approve" : st === "rejected" ? "Reject" : "Send for review"}</button>`).join("")}</div>${(c.reviews || []).slice(0, 3).map(r => `<div class="note">${esc(r.at)} · ${esc(r.reviewer)} · ${esc(r.action)}</div>`).join("")}</div>`;
+  },
+  async glossary() {
+    const g = await gloss(); const seg = g.cluster_families.find(f => f.key === "segment");
+    return `<div style="font-size:20px;font-weight:600">Definitions</div>
+      <div class="sec" style="margin-top:12px"><h3>The five clusters</h3><p class="note" style="margin-top:-4px">${esc(seg.what)}</p><p><b>Features.</b> ${esc(seg.features)}</p><p><b>Method.</b> ${esc(seg.method)}</p></div>
+      <div class="sec"><h3>Priority Score and its six measures</h3><p class="note" style="margin-top:-4px">${esc(g.composite.telecom)} ${esc(g.composite.formula)}</p>${g.score_dimensions.map(d => `<div class="dim"><div class="t"><b>${esc(d.label)}</b><span class="mono">weight ${(d.weight * 100).toFixed(0)}%</span></div><div style="font-size:13px;color:var(--ink-soft)">${esc(d.telecom)}</div><div class="why"><b>Formula.</b> ${esc(d.formula)}</div></div>`).join("")}</div>
+      <div class="sec"><h3>Terms</h3>${Object.values(g.terms).map(t => `<p style="margin:0 0 8px"><b>${esc(t.label)}.</b> <span style="color:var(--ink-soft)">${esc(t.definition)}</span></p>`).join("")}</div>`;
+  },
+  async validation() {
+    const r = await api("validation"); if (r.error) return `<div class="empty">${esc(r.error)}</div>`;
+    return `<div style="font-size:20px;font-weight:600">Validation</div><p class="note">${esc(r.statement || "")} ${r.stale ? `<span class="pill warn">report is older than the last build: run python -m cie.validate</span>` : ""}</p>
+      <table>${Object.entries(r.gates).map(([k, x]) => `<tr><td class="l"><b>${esc(k.replace(/_/g, " "))}</b></td><td><span class="pill ${x.pass === true ? "good" : x.pass === false ? "bad" : ""}">${x.pass === true ? "pass" : x.pass === false ? "FAIL" : "info"}</span></td><td class="l" style="color:var(--ink-soft)">${esc(x.summary || "")}</td></tr>`).join("")}</table>`;
+  },
+};
+function turnHtml(t, hl, def, ep) {
+  const cust = t.user_text != null, agent = t.agent_text != null && !cust;
+  const mark = hl.has(t.seq), sig = t.signals || [];
+  const contrib = sig.filter(x => def.has(x.type));
+  const text = cust ? t.user_text : agent ? t.agent_text : `${nice(t.event_type || t.kind)}${t.event_value ? ": " + t.event_value : ""}`;
+  return `<div class="turn ${cust ? "cust" : agent ? "agent" : "evt"} ${mark ? "hl" : ""}"><div class="bub">${esc(text)}</div>
+    <div class="meta"><span>#${t.seq}</span>${cust ? "<span>customer</span>" : agent ? `<span>agent${t.agent_role ? " · " + esc(t.agent_role) : ""}</span>` : ""}${ep && ep.kind === "goal" && ep.intent_id ? `<span class="chip">${esc(ep.intent_name || ep.intent_id)}</span>` : ""}${mark ? `<span class="chip" style="background:var(--hl)">evidence quote</span>` : ""}
+      ${sig.map(x => `<span class="chip ${contrib.includes(x) ? "k" : ""}" title="${esc(`${x.category} · ${x.method} · confidence ${x.confidence}`)}">${contrib.includes(x) ? "contributes · " : ""}${esc(nice(x.type))}</span>`).join("")}
+      ${(t.tools || []).map(x => `<span class="chip" title="Tool call">${esc(x.tool)}${x.failed ? " (failed)" : ""}</span>`).join("")}</div></div>`;
+}
+async function reviewCard(id, status) {
+  const note = status === "rejected" ? (prompt("Reason for rejecting (optional)") || "") : "";
+  try { await fetch(`/api/cards/${id}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, reviewer: "ui", note }) }); } catch {}
+  renderPanel();
+}
+const openInfo = t => openPanel({ type: t, crumb: t === "glossary" ? "Definitions" : "Validation" });
+(async () => { await initSources(); await showTab(TAB); document.getElementById("foot").textContent = "Context Intelligence Engine · Phase 1 · traces only · rates are behavioural proxies, not measured revenue or churn."; })();
+</script>
 </body>
 </html>

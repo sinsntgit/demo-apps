@@ -57,7 +57,7 @@ def test_api_routes(built_db):
         req = urllib.request.Request(base + "/api/review", data=json.dumps({"object_type": "intent", "object_id": "BILL.EXPLAIN.CHARGES", "action": "approve", "reviewer": "test"}).encode(),
                                      headers={"Content-Type": "application/json"}, method="POST")
         assert json.loads(urllib.request.urlopen(req).read())["ok"]
-        assert b"<title>Context Intelligence Engine</title>" in urllib.request.urlopen(base + "/").read()
+        assert b"<title>Executive overview</title>" in urllib.request.urlopen(base + "/").read()
         try:
             urllib.request.urlopen(base + "/../cie/config.py"); assert False
         except urllib.error.HTTPError as e:

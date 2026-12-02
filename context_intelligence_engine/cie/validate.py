@@ -300,7 +300,8 @@ def g8(con):
     cid = con.execute("SELECT card_id FROM evidence_card WHERE valid_to IS NULL LIMIT 1").fetchone()
     kid = con.execute("SELECT cluster_id FROM cluster_master LIMIT 1").fetchone()
     routes = ["overview", "sessions?limit=50", f"sessions/{sid}", "taxonomy", "signals", "cards", "clusters?family=need", "patterns", "geo", "journeys",
-              "search?q=add%20a%20line&city=Austin", "ask?q=outages%20in%20Houston", "llm", "runs", "taxonomy/candidates"]
+              "search?q=add%20a%20line&city=Austin", "ask?q=outages%20in%20Houston", "llm", "runs", "taxonomy/candidates",
+              "segments", "intents", "traces?limit=50", "sessions?cluster=9001&limit=50", "sessions?multi=1&limit=50"]
     if cid: routes.append(f"cards/{cid[0]}")
     if kid: routes.append(f"clusters/{kid[0]}")
     lat, bad = [], []

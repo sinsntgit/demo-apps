@@ -253,7 +253,7 @@ cie/ config.py lexicon.py db.py taxonomy.py fixtures.py locate_sample.py ingest.
      synth.py (W2 rewrite) cluster.py patterns.py scoring.py cards.py facts.py retrieval.py
      adapters/(llm.py: provider adapter per §2.6, embed.py: optional)  llm_cache table   (W2-W4)
 taxonomy/ taxonomy_v0.yaml                 samples/ scenario_fixtures.jsonl + _truth.json (committed, small)
-ui/  index.html app.js style.css           docs/ W1 deliverables (profile, data model, mapping, taxonomy, signals, episodes, scenarios)
+ui/  index.html (single file: executive UI, 4 tabs)          docs/ W1 deliverables (profile, data model, mapping, taxonomy, signals, episodes, scenarios)
 tests/ test_*.py   gold/real_gold.jsonl + make_real_gold.py (draft, needs SME review)
 landing/ (git-ignored) <source>/<day>/*.jsonl.gz      data/ (git-ignored) cie.sqlite      reports/ validation.{json,md}
 ```
@@ -483,7 +483,14 @@ stored dimensions.
 
 **DoD:** G6.
 
-### WP11 API and UI (`server.py`, `ui/`)
+### WP11 API and UI (`server.py`, `api_exec.py`, `ui/`)
+**Current UI (2026-12-02): one file, `ui/index.html`, four tabs** built on the executive page design: Overview (five k-means customer clusters with Priority Score and propensity),
+Intents (per-intent table, sessions with 2+ intents, intent pairs), Evidence cards (cluster cards + pattern cards, propensity with 95% range, confidence, quotes), Sessions & traces
+(all sessions / all traces, filters). Definitions and Validation open as side panels. EVERY figure drills through the same side panel (stack with Back): cluster -> sessions -> session
+(episodes/intents, traces with spans, turns, signals that contribute to the cluster) and card -> quotes -> session at the quoted turn. Endpoints: `/api/segments`, `/api/intents`,
+`/api/sessions?cluster|card|intent|intent2|primary|multi|outcome|signal|q`, `/api/traces`, `/api/sessions/{id}` (adds `traces`, `segment`). The older multi-page UI (Insights, Geography, Journeys,
+Clusters, Ask, Taxonomy, Signals, Pipeline) was removed from the UI; their API routes remain. The earlier description below is historical.
+
 API (JSON). List endpoints take `limit`, `offset` and the common filters.
 
 | Route | Returns |
@@ -637,6 +644,7 @@ Parallel lanes for agents:
 | 2026-11-18 | Three-layer episode model (session / episode = need within a session / need journey across a thread); LLM policy U1–U4 with grounding and agreement checks | Proposed and adopted (A2, A5) |
 | 2026-11-19 | G4 made seed-robust: need clusters use taxonomy-seeded k-means (one centre per intent with >=100 episodes + 0/2/4/6 farthest-point extras; ground truth never used). Stable share 0.92-0.97 over 3 seeds | Validation (G4 flip) |
 | 2026-11-19 | Score dimensions renamed for telecom users (Customer Reach, Repeat-Call Pull, Demand Momentum, Proof Strength, Revenue & Retention Impact, Local Hotspot, Priority Score); DB keys unchanged; definitions live in cie/glossary.py and are served to every screen | User request |
+| 2026-12-02 | Five session-level k-means customer clusters (`segments` stage, `cie/segments.py`): buy / price / churn / frustrated / routine, archetype-seeded, feature weights (system friction x0.35, customer frustration words x1.5; `willingness` excluded because it is the reported conversion proxy). One Priority Score per cluster (same six dimensions and weights as patterns). One evidence card per cluster (`segment:<key>`, propensity with Wilson 95% CI vs rest of book). Executive UI replaced the 12-page UI with 4 tabs and universal drill-through to sessions and traces | Brief objectives 1-3 and boss's executive page; friction is in 79% of real-sample sessions so it cannot define "frustrated" |
 | 2026-11-19 | KMeans is the only clustering algorithm everywhere (need, risk, value, geo, L4 discovery). HDBSCAN/MiniBatchKMeans removed from the spec | User decision |
 | 2026-11-22 | episode_model 1.1.0: a platform routing change on a system-event turn (no customer words) no longer opens a goal episode once the customer has spoken. Real sample: 49 -> 43 goal episodes in 3 of 36 sessions, reviewed by transcript (SME review pending) | Real-sample review |
 | 2026-11-23 | Turn order now sorts by trace created_at first, turn number second (server stamps one clock per session; both agree in 36/36 real sessions and 20K synthetic). Array order is updated_at descending and is never used | User decision |

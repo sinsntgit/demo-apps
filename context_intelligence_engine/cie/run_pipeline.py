@@ -1,6 +1,6 @@
 """Pipeline orchestrator (WP12).
 
-Stages: ingest -> signals -> episodes -> clusters -> patterns -> scoring -> cards -> facts -> index
+Stages: ingest -> signals -> episodes -> clusters -> segments -> patterns -> scoring -> cards -> facts -> index
 
   python -m cie.run_pipeline --rebuild                 # real sample (located copy) + 100K synthetic (+ fixtures if no synthetic)
   python -m cie.run_pipeline --from-stage patterns     # rerun downstream stages only
@@ -15,12 +15,12 @@ from .config import SAMPLE, SAMPLE_LOCATED, FIXTURES, DB_PATH
 from .lexicon import CITIES
 from .taxonomy import Taxonomy
 
-STAGES = ["ingest", "signals", "episodes", "clusters", "patterns", "scoring", "cards", "facts", "index"]
+STAGES = ["ingest", "signals", "episodes", "clusters", "segments", "patterns", "scoring", "cards", "facts", "index"]
 
 
 def stage_fn(name, con, tax):
-    from . import cluster, patterns, scoring, cards, facts, retrieval
-    return {"signals": lambda: signals.run(con, tax), "episodes": lambda: episodes.run(con, tax), "clusters": lambda: cluster.run(con, tax),
+    from . import cluster, segments, patterns, scoring, cards, facts, retrieval
+    return {"signals": lambda: signals.run(con, tax), "episodes": lambda: episodes.run(con, tax), "clusters": lambda: cluster.run(con, tax), "segments": lambda: segments.run(con, tax),
             "patterns": lambda: patterns.run(con, tax), "scoring": lambda: scoring.run(con), "cards": lambda: cards.run(con),
             "facts": lambda: facts.run(con, tax), "index": lambda: retrieval.build_index(con)}[name]
 

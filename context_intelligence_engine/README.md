@@ -46,7 +46,8 @@ The real sample goes at `sample/verizon_traces_example.jsonl` (git-ignored). Wit
 | Persistent context (dated facts) | `cie/facts.py` | `fact` |
 | Retrieval (BM25 + LSA + RRF, as-of) | `cie/retrieval.py` | `search_doc`, `search_fts` |
 | Claude tier (off by default) | `cie/adapters/llm.py` | `llm_cache`, `llm_label` |
-| API + UI | `cie/server.py`, `cie/api_insights.py`, `ui/` | (reads) |
+| Customer clusters (k-means, k=5) + scores | `cie/segments.py` | `cluster_master` family `segment`, `session_cluster_membership` |
+| API + UI | `cie/server.py`, `cie/api_insights.py`, `cie/api_exec.py`, `ui/index.html` | (reads) |
 | Synthetic generator / fixtures | `cie/synth.py`, `cie/fixtures.py` | files in `data/`, `samples/` |
 | Validation | `cie/validate.py` | `reports/validation.{json,md}` |
 

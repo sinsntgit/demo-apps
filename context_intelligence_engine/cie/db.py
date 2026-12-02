@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS trace_span(
   span_id TEXT, trace_id TEXT, session_id TEXT, parent_id TEXT, depth INTEGER, type TEXT, name TEXT, step_number TEXT);
 CREATE INDEX IF NOT EXISTS ix_sp_trace ON trace_span(trace_id);
 CREATE INDEX IF NOT EXISTS ix_sp_sess ON trace_span(session_id);
+CREATE INDEX IF NOT EXISTS ix_turn_trace ON conversation_turn(trace_id);
 CREATE TABLE IF NOT EXISTS tool_call(
   session_id TEXT, seq INTEGER, trace_id TEXT, tool TEXT, agent_role TEXT, intent_name TEXT, query TEXT,
   requested_operator INTEGER, failed INTEGER, args TEXT);
