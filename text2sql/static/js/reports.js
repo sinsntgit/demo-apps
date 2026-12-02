@@ -7,6 +7,7 @@ const uid = () => Math.random().toString(36).slice(2, 12);
 const TOKENS = '{{date}}  {{datetime}}  {{viewer}}  {{title}}  {{summary:1}}  {{rows:1}}';
 
 export async function reportsView(root, arg) {
+  if (arg === 'new-dashboard') return (await import('./bidash.js')).newDashboardPage(root);
   if (arg) return openReport(root, Number(arg));
   const body = h('div', { class: 'stack' });
   const create = h('button', { class: 'btn primary', onclick: () => busy(create, async () => {
@@ -14,11 +15,12 @@ export async function reportsView(root, arg) {
     sessionStorage.setItem('t2s-edit-report', r.id); location.hash = `#/reports/${r.id}`;
   }) }, '＋ New report');
   const assistant = h('button', { class: 'btn', onclick: () => busy(assistant, async () => (await import('./biassistant.js')).openAssistant()) }, '✨ AI Powered BI Assistant');
-  fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Reports'), h('span', { class: 'spacer' }), assistant, create),
+  const dash = h('button', { class: 'btn', onclick: () => busy(dash, async () => (await import('./bidash.js')).newDashboard()) }, '📊 New dashboard');
+  fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Reports'), h('span', { class: 'spacer' }), dash, assistant, create),
     h('p', { class: 'muted', style: 'max-width:760px' }, 'A report combines results from any of your chats with your own headings and text. It stores the queries, not the numbers — every time it is opened it is refreshed with the latest data, for the person looking at it.'), body));
   const list = await api('GET', '/api/reports');
   fill(body, list.length ? list.map(r => h('a', { class: 'card report-card', href: `#/reports/${r.id}` },
-    h('div', { class: 'row wrap' }, h('h2', { style: 'margin:0' }, r.title), r.kind === 'bi' ? h('span', { class: 'badge info', title: 'Made with the AI Powered BI Assistant' }, `✨ AI report · v${r.version || 1}`) : null,
+    h('div', { class: 'row wrap' }, h('h2', { style: 'margin:0' }, r.title), r.kind === 'bi' ? (r.layout === 'dashboard' ? h('span', { class: 'badge info' }, `📊 Dashboard · v${r.version || 1}`) : h('span', { class: 'badge info', title: 'Made with the AI Powered BI Assistant' }, `✨ AI report · v${r.version || 1}`)) : null,
       r.mine ? null : h('span', { class: 'badge info' }, `shared by ${r.owner}`),
       r.scheduled ? h('span', { class: 'badge good' }, '🕒 scheduled') : null, r.can_edit && !r.mine ? h('span', { class: 'badge' }, 'can edit') : null),
     r.description ? h('div', { class: 'muted', style: 'margin-top:4px' }, r.description) : null,

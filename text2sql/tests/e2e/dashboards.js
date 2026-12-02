@@ -1,0 +1,117 @@
+// Dashboards: describe one (propose -> review -> build -> edit -> save), filters (suggest, pick, clear all, export with
+// filters), and build one by hand by dragging answers onto the grid.
+// Usage: node tests/e2e/dashboards.js <screenshot dir>
+const { chromium } = require('playwright');
+const OUT = process.argv[2], B = 'http://localhost:8010/';
+(async () => {
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 950 }, acceptDownloads: true })).newPage(); page.setDefaultTimeout(20000);
+  const errors = []; page.on('console', m => { if (m.type() === 'error' && !/40[013]/.test(m.text())) errors.push(m.text()); }); page.on('pageerror', e => errors.push('PAGEERROR ' + e.message));
+  const call = (method, path, body) => page.evaluate(async ([m, u, b]) => (await fetch(u, { method: m, headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined })).json(), [method, path, body]);
+  const step = async (name, fn) => { try { await fn(); console.log('ok  ', name); } catch (e) { console.log('FAIL', name, '-', e.message.split('\n')[0]); await page.screenshot({ path: `${OUT}/FAIL-${name.replace(/\W+/g, '_')}.png`, fullPage: true }); } };
+  await page.goto(B); await call('POST', '/api/auth/login', { email: 'admin@example.com', password: 'Admin-Passw0rd!' });
+  const model = await call('POST', '/api/admin/models', { name: 'Demo model', provider: 'openai_compatible', model_id: 'fake-1', base_url: 'http://127.0.0.1:8765/v1', is_default: true });
+  const conns = await call('GET', '/api/connections');
+  const retail = conns.find(c => c.name === 'Sample: Retail sales');
+  let dashId;
+
+  await step('describe it: the AI proposes questions, verified ones marked, a new one marked "new"', async () => {
+    await page.goto(B + '#/reports'); await page.reload();
+    await page.click('button:has-text("New dashboard")');
+    await page.fill('.modal textarea', 'Product analysis and revenue by region');
+    await page.locator('.modal .dash-models label', { hasText: 'Sample: Retail sales' }).locator('input').check();
+    await page.click('.modal button:has-text("Propose questions")');
+    await page.waitForSelector('.modal .dash-proposal');
+    const n = await page.locator('.modal .dash-proposal').count();
+    const verified = await page.locator('.modal .dash-proposal .badge.good').count(), fresh = await page.locator('.modal .dash-proposal .badge.warn').count();
+    if (n < 3 || !verified || fresh !== 1) throw new Error(`proposals ${n}, verified ${verified}, new ${fresh}`);
+    await page.screenshot({ path: `${OUT}/dashboard-propose.png` });
+  });
+
+  await step('review and build: lands in the editor with tiles laid out', async () => {
+    await page.locator('.modal .dash-proposal').last().locator('select').selectOption('donut');
+    await page.click('.modal button:has-text("Build the dashboard")');
+    await page.waitForURL(/new-dashboard/);
+    await page.waitForSelector('.dash-canvas .bi-cell');
+    const tiles = await page.locator('.dash-canvas .bi-cell').count();
+    if (tiles < 3) throw new Error('tiles ' + tiles);
+    if (!await page.locator('.dash-canvas .badge:has-text("Not yet verified")').count()) throw new Error('no "Not yet verified" tag');
+    await page.screenshot({ path: `${OUT}/dashboard-editor.png`, fullPage: true });
+  });
+
+  await step('editor: change a tile width, then save; the saved dashboard opens with page tabs', async () => {
+    const first = page.locator('.dash-canvas .bi-cell').first();
+    const cid = await first.getAttribute('data-component');
+    await first.locator('select[aria-label="Width"]').selectOption('12');
+    await page.waitForFunction(id => document.querySelector(`[data-component="${id}"]`)?.classList.contains('span-12'), cid);
+    await page.click('button:text-is("Save")');
+    await page.waitForURL(/#\/reports\/\d+$/);
+    dashId = Number(page.url().split('/').pop());
+    await page.waitForSelector('.dash-page button:has-text("Refresh")');
+    const tabs = await page.locator('.dash-tabs [role=tab]').allTextContents();
+    if (!tabs.includes('Overview') || !tabs.includes('Details')) throw new Error('tabs ' + tabs);
+    await page.click('.dash-tabs [role=tab]:text-is("Details")');
+    await page.waitForSelector('.bi-cellbar');
+    await page.click('.dash-tabs [role=tab]:text-is("Overview")');
+    await page.screenshot({ path: `${OUT}/dashboard-view.png`, fullPage: true });
+    const list = await call('GET', '/api/reports');
+    if (list.find(r => r.id === dashId)?.layout !== 'dashboard') throw new Error('list does not mark it a dashboard');
+  });
+
+  await step('filters: suggested in the editor, picked on the dashboard, cleared again', async () => {
+    await page.click('button:has-text("Edit")');
+    await page.waitForSelector('.dash-canvas .bi-cell');
+    await page.click('button:has-text("Filters (")');
+    await page.click('.modal button:has-text("Suggest filters")');
+    await page.waitForSelector('.modal .item:has-text("Region")');
+    await page.click('.modal button:text-is("Done")');
+    await page.click('button:text-is("Save")');
+    await page.waitForSelector('.dash-page button:has-text("Refresh")');
+    await page.waitForSelector('.dash-filters .dash-filter');
+    const rows = () => page.evaluate(() => [...document.querySelectorAll('.bi-cell tbody tr')].map(r => r.textContent).join('|'));
+    const before = await rows();
+    const region = page.locator('.dash-filter', { hasText: 'Region' });
+    await region.locator('summary').click();
+    await region.locator('.dash-filter-list label').first().waitFor();
+    await region.locator('.dash-filter-list input').first().check();
+    await region.locator('button:text-is("Apply")').click();
+    await page.waitForFunction(() => [...document.querySelectorAll('.dash-filter summary')].some(x => /^Region/.test(x.textContent) && !/All/.test(x.querySelector('b').textContent)));
+    await page.waitForSelector('.dash-page button:has-text("Refresh")');
+    const after = await rows();
+    if (before === after) throw new Error('figures unchanged by the filter');
+    await page.screenshot({ path: `${OUT}/dashboard-filtered.png`, fullPage: true });
+    const sel = encodeURIComponent(JSON.stringify((await call('GET', `/api/bi/reports/${dashId}`)).selection));
+    const res = await page.evaluate(async u => (await fetch(u)).status, `/api/bi/reports/${dashId}/pdf?filters=${sel}`);
+    if (res !== 200) throw new Error('pdf ' + res);
+    await page.click('.dash-filters button:text-is("Clear all")');
+    await page.waitForFunction(b => [...document.querySelectorAll('.bi-cell tbody tr')].map(r => r.textContent).join('|') === b, before);
+  });
+
+  await step('build by hand: drag answers onto the grid, move a tile, save', async () => {
+    await call('POST', '/api/chat/ask', { connection_id: retail.id, model_id: model.id, question: 'revenue by month' });
+    await page.goto(B + '#/reports'); await page.reload();
+    await page.click('button:has-text("New dashboard")');
+    await page.click('.modal button:has-text("Build it by hand")');
+    await page.waitForURL(/new-dashboard/);
+    const item = q => page.locator('.dash-answer', { hasText: q }).first();
+    await item('revenue by month').waitFor();
+    await page.locator('.dash-drop').scrollIntoViewIfNeeded();
+    await item('revenue by month').dragTo(page.locator('.dash-drop'));
+    await page.waitForSelector('.dash-canvas .bi-cell');
+    const one = await page.locator('.dash-canvas .bi-cell').count();
+    await item('What is revenue by region').dragTo(page.locator('.dash-canvas .bi-cell').first());
+    await page.waitForFunction(n => document.querySelectorAll('.dash-canvas .bi-cell').length > n, one);
+    const order = await page.locator('.dash-canvas .bi-title').allTextContents();
+    await page.locator('.dash-canvas .bi-cell').first().locator('select[aria-label="Show as"]').selectOption('table');
+    await page.waitForFunction(() => document.querySelector('.dash-canvas .bi-cell table'));
+    await page.fill('.dash-title-input', 'Hand-built dashboard');
+    await page.screenshot({ path: `${OUT}/dashboard-dragdrop.png`, fullPage: true });
+    await page.click('button:text-is("Save")');
+    await page.waitForURL(/#\/reports\/\d+$/);
+    await page.waitForSelector('.dash-page .bi-head h1:text-is("Hand-built dashboard")');
+    if (!order.length) throw new Error('no titles');
+  });
+
+  console.log('console errors:', errors.length ? errors.join(' | ') : 'none');
+  await browser.close();
+})();

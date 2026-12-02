@@ -555,6 +555,26 @@
 <figure><img src="/static/help/img/bi-print-preview.png" alt="Print preview of a saved report: key figures, points for attention, KPI card, charts and a table with amounts in pounds"><figcaption>Print preview.</figcaption></figure>
 </section>
 
+<section id="dashboards" data-title="Dashboards">
+<h2>Dashboards</h2>
+<p>A dashboard is a one-screen view of several answers: filters at the top (Year, Region, Category…), pages as tabs, KPI cards with their trend line, charts and tables on a grid. Like every report it stores the questions, not the numbers, and is worked out again for each person who opens it, with their own data access. Start with <b>Reports → 📊 New dashboard</b>.</p>
+<h3>Describe it</h3>
+<ol>
+<li>Write what you want to analyse, e.g. <i>Product analysis and inventory turnover</i>, and tick the <b>data models</b> to use.</li>
+<li>Press <b>✨ Propose questions</b>. The AI proposes the questions the dashboard should answer, using the table names, definitions, measures and verified questions of those data models - never your data.</li>
+<li>Check the list: untick, reword or remove questions, add your own, and choose how each is shown (KPI card, trend, bar, donut, table). <span class="badge good">✓ verified</span> questions are answered with their verified SQL; <span class="badge warn">new</span> ones are answered by the AI and carry a <b>Not yet verified</b> tag on the dashboard until a steward confirms them in the chat they came from.</li>
+<li>Press <b>Build the dashboard</b>. Each question is answered in a chat called <i>Dashboard: &lt;title&gt;</i>, the dashboard is laid out (Overview page: KPI cards and charts two per row; Details page: every answer's table with bars in the main figure) and filters are suggested. Questions that could not be answered are listed at the top of the editor.</li>
+</ol>
+<img src="img/dashboard-propose.png" alt="The proposed questions with verified and new marks">
+<h3>Build it by hand (drag and drop)</h3>
+<p>In the editor the left panel lists your answered questions; narrow it by <b>Data model</b>, <b>Chats</b> or a search. Drag an answer onto the empty area to add it at the end, or onto a tile to put it before that tile (or select it and press Enter). Each tile has: <b>⠿</b> to drag it elsewhere, a width (¼, ⅓, ½, ⅔ or full), <b>Show as…</b> to change the visual, <b>Move to page…</b> and <b>✕</b>. <b>＋ Page</b>, <b>✎ Rename</b> and <b>🗑 Page</b> manage the tabs (a deleted page's tiles move to another page); <b>Colours</b> picks the theme. Nothing is kept until you press <b>Save</b>; every save is a version.</p>
+<img src="img/dashboard-editor.png" alt="The dashboard editor with the answers panel and tiles">
+<h3>Filters</h3>
+<p><b>⚙ Filters</b> in the editor sets them up: a label, the kind (a list of values, Year, or a date range) and, for each data model, the table and column it means there. A Year or date filter may link several tables of one data model (invoice dates and credit-note dates). <b>✨ Suggest filters</b> proposes a Year filter on the date columns the answers use and a few category filters.</p>
+<p>On the dashboard, open a filter, tick values and press <b>Apply</b>; <b>Clear all</b> shows everything again. A filter narrows the linked table and the tables that refer to it (a filter on customers also narrows their invoices) - the same mechanism as the administrator's data filters, so it can only ever narrow what you may already see. An answer whose data model the filter is not linked to says <b>Not filtered by …</b>. Exports (PDF, PowerPoint, Excel) use the filters you have chosen and print them under the title; scheduled emails use the dashboard's default choice.</p>
+<img src="img/dashboard-filtered.png" alt="A dashboard filtered to one region">
+</section>
+
 <section id="security" data-title="Security &amp; 2FA">
 <h2>Your account, password and two-factor authentication</h2>
 <p>Click your name at the bottom of the left menu to open <b>My account</b>.</p>

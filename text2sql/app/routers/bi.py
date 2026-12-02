@@ -71,6 +71,9 @@ def gather(db: Session, user: User, ids: list[str]) -> tuple[dict, dict, list[di
             problems.append({"result_id": rid, "status": "failed", "message": f"It could not be run again: {e}"})
             continue
         c = bi.contract(db, run, conn, res["columns"], res["rows"], res["truncated"], sees_sql(user), len(res["filters"]))
+        if not run.plan:                          # dashboards show answers not from verified SQL as "not yet verified"
+            from .. import dashbuild
+            c["verified"] = dashbuild.verified_sql(db, conn, run.final_sql)
         contracts[rid] = c
         data[rid] = {"columns": res["columns"], "rows": res["rows"], "meta": c["columns"]}
     return contracts, data, problems
@@ -520,7 +523,7 @@ def regenerate_section(report_id: int, body: SectionIn, request: Request, user: 
 
 # ---- step 4: refresh with change reporting, refresh history, PDF and table exports -------------------------------------------
 @router.post("/reports/{report_id}/refresh")
-def refresh(report_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def refresh(report_id: int, request: Request, filters: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Re-run every answer now for this viewer, report what failed or changed at the source, and keep it in the history."""
     r = _report(db, user, report_id)
     out = _payload(db, user, r, selection=filters or None)
@@ -795,6 +798,7 @@ class DashboardIn(BaseModel):
     result_ids: list[str]
     title: str = ""
     theme: str = "ocean"
+    visuals: dict = {}               # {result_id: kpi|trend|bar|donut|table} - how the person wants an answer shown
 
 
 class DashboardPlanIn(BaseModel):
@@ -867,7 +871,7 @@ def dashboard_build(body: DashboardBuildIn, request: Request, user: User = Depen
 def dashboard_draft(body: DashboardIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """A first dashboard from the person's own answers (pages, KPI cards with trends, charts, tables) with suggested
     filters already linked to each data model. Nothing is saved: the editor shows it and saves it as a report."""
-    return _draft(db, user, body, {})
+    return _draft(db, user, body, body.visuals or {})
 
 
 def _draft(db: Session, user: User, body: DashboardIn, visuals: dict) -> dict:

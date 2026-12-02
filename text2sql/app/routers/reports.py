@@ -78,7 +78,7 @@ def _designer_only(r: Report):
 
 def _summary(db, user, r: Report, owners: dict) -> dict:
     return {"id": r.id, "title": r.title, "description": r.description, "owner": owners.get(r.owner_id, ""), "kind": r.kind or "",
-            "version": r.version,
+            "version": r.version, "layout": (r.spec or {}).get("layout", "") if r.kind == "bi" else "",
             "mine": r.owner_id == user.id, "can_edit": reporting.can_edit(db, user, r),
             "is_owner": reporting.is_owner(user, r), "updated_at": r.updated_at.isoformat(),
             "results": sum(c["type"] == "result" for c in r.components or []),

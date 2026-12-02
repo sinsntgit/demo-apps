@@ -59,12 +59,14 @@ export function renderReport(payload, opts = {}) {
     const def = k?.business_definitions?.find(b => b.metric === c.data.value_column);
     const prev = v.previous;
     const show = x => !(c.format?.hide || []).includes(x);       // the editor can leave details off a card (Edit → KPI card)
-    return h('div', { class: 'bi-kpi', title: def ? `${def.title}: ${def.definition}` : '' },
+    return h('div', { class: 'bi-kpi' + (c.format?.icon ? ' with-icon' : ''), title: def ? `${def.title}: ${def.definition}` : '' },
+      c.format?.icon ? h('div', { class: 'bi-kpi-icon', 'aria-hidden': 'true' }, ICONS[c.format.icon] || '•') : null,
       h('div', { class: 'bi-kpi-label' }, c.title || meta.label || c.data.value_column),
       h('div', { class: 'bi-kpi-value' }, formatValue(v.value, meta, c.format, cur)),
       v.period && show('period') ? h('div', { class: 'small dim' }, String(v.period).replace(/ 00:00:00$/, '')) : null,
       prev && prev.change_pct != null && show('change') ? h('div', { class: 'bi-kpi-delta ' + (prev.change_pct >= 0 ? 'up' : 'down') },
         `${prev.change_pct >= 0 ? '▲' : '▼'} ${Math.abs(prev.change_pct).toLocaleString()}% vs ${String(prev.period).replace(/ 00:00:00$/, '')} (${formatValue(prev.value, meta, c.format, cur)})`) : null,
+      v.trend?.length > 1 ? sparkline(v.trend) : null,
       v.blanks && show('notes') ? h('div', { class: 'small dim' }, `${v.blanks} blank value${v.blanks === 1 ? '' : 's'} left out`) : null,
       v.caution && show('notes') ? h('div', { class: 'small', style: 'color:var(--warn)' }, '⚠ ', v.caution) : null,
       meta.measure && show('definition') ? measureDetails(meta.measure, { compact: true }) : null,
@@ -77,8 +79,9 @@ export function renderReport(payload, opts = {}) {
     let rows = r.rows;
     let cfg;
     if (c.type === 'line_chart') cfg = { type: 'line', x: d.x_column, y: d.series.map(s => s.column), series: d.split_column || null };
+    else if (c.type === 'area_chart') cfg = { type: 'area', x: d.x_column, y: d.series.map(s => s.column), series: null };
     else if (c.type === 'bar_chart') {
-      cfg = { type: d.orientation === 'horizontal' ? 'hbar' : 'bar', x: d.x_column, y: d.series.map(s => s.column), series: null };
+      cfg = { type: d.orientation === 'horizontal' ? 'hbar' : 'bar', x: d.x_column, y: [...d.series.map(s => s.column), ...(d.reference_column ? [d.reference_column] : [])], series: null };   // actual beside its target
       const xi = r.columns.findIndex(col => col.name === d.x_column), yi = r.columns.findIndex(col => col.name === d.series[0].column);
       const unique = new Set(rows.map(row => String(row[xi]))).size === rows.length;
       if (unique && d.sort !== 'none') rows = [...rows].sort((a, b) => (d.sort === 'desc' ? -1 : 1) * ((a[yi] ?? -Infinity) - (b[yi] ?? -Infinity)));
@@ -107,8 +110,13 @@ export function renderReport(payload, opts = {}) {
     const fmt = (i, v) => typeof v === 'number' && ['currency', 'percentage', 'quantity', 'number'].includes(metas[i].semantic_type)
       ? formatValue(v, metas[i], { full: true, decimals: c.format.decimals ?? (metas[i].semantic_type === 'quantity' ? 0 : 2), number_style: c.format.number_style || (metas[i].semantic_type === 'currency' ? 'currency' : metas[i].semantic_type === 'percentage' ? 'percent' : 'plain') }, metas[i].currency || cur)
       : typeof v === 'number' ? String(v) : String(v).replace(/ 00:00:00$/, '');
+    const bars = (c.data.bars || []).map(n => c.data.columns.indexOf(n)).filter(i => i >= 0);
+    const peak = Object.fromEntries(bars.map(i => [i, Math.max(...shown.map(row => Math.abs(typeof row[i] === 'number' ? row[i] : 0)), 0) || 1]));
+    const cell = (i, v) => bars.includes(i) && typeof v === 'number'     // a bar inside the cell, as long as the value's share of the largest
+      ? h('div', { class: 'bi-cellbar' }, h('span', { class: 'bar' + (v < 0 ? ' neg' : ''), style: `width:${Math.round(Math.abs(v) / peak[i] * 100)}%` }), h('span', { class: 'v' }, fmt(i, v)))
+      : fmt(i, v);
     return h('div', {}, dataTable({ columns: idx.map(i => r.columns[i]), rows: shown.map(row => row.map((v, i) => v == null ? { blank: blankText(metas[i]) } : v)), truncated: r.contract.truncated },
-      { format: (i, v) => v && typeof v === 'object' && 'blank' in v ? v.blank : fmt(i, v), label: col => metaOf(c, col.name).label || col.name, blank: '(blank)' }),
+      { format: (i, v) => v && typeof v === 'object' && 'blank' in v ? v.blank : cell(i, v), label: col => metaOf(c, col.name).label || col.name, blank: '(blank)' }),
       shown.length < rows.length ? h('div', { class: 'small dim' }, `First ${shown.length} of ${rows.length} rows.`) : null,
       totals && Object.keys(totals).length ? h('div', { class: 'bi-total small' }, h('b', {}, 'Total: '),
         Object.entries(totals).map(([n, v], i) => [i ? ' · ' : '', `${metaOf(c, n).label || n} ${formatValue(v, metaOf(c, n), c.format, metaOf(c, n).currency)}`])) : null,
@@ -146,8 +154,15 @@ export function renderReport(payload, opts = {}) {
       body = h('div', { class: 'banner bad' }, 'This part could not be drawn.');
     }
     const plain = c.type === 'kpi' || c.type === 'filter_bar';
+    const k = contractOf(c);
+    const labelOf = fid => (spec.filters || []).find(f => f.filter_id === fid)?.label || fid;
+    const tags = spec.layout === 'dashboard' && k ? [
+      k.verified === false ? h('span', { class: 'badge warn', title: 'This answer was written by the AI and is not one of the verified questions yet. A steward can confirm it in the chat it came from.' }, 'Not yet verified') : null,
+      ...(k.picked_filters?.not_applied || []).map(fid => h('span', { class: 'badge', title: 'This filter is not linked to this answer\'s data model, so the figures here are not narrowed by it.' }, `Not filtered by ${labelOf(fid)}`))] : [];
     return h('div', { class: `bi-cell span-${c.layout.column_span}` + (plain ? '' : ' card'), 'data-component': c.component_id },
-      !plain && c.title ? h('h3', { class: 'bi-title' }, c.title) : null, !plain && c.subtitle ? h('div', { class: 'small dim' }, c.subtitle) : null, body);
+      opts.tileTools ? opts.tileTools(c) : null,
+      !plain && c.title ? h('h3', { class: 'bi-title' }, c.title) : null, !plain && c.subtitle ? h('div', { class: 'small dim' }, c.subtitle) : null,
+      tags.some(Boolean) ? h('div', { class: 'row wrap bi-tags' }, tags) : null, body);
   }
 
   const k = Object.values(results)[0]?.contract;
@@ -157,7 +172,9 @@ export function renderReport(payload, opts = {}) {
   const section = s => h('section', { class: 'bi-section' }, s.title ? h('h2', {}, s.title) : null,
     s.description ? h('p', { class: 'muted' }, s.description) : null, h('div', { class: 'bi-grid' }, s.components.map(component)));
   const appendix = (spec.sections || []).filter(s => s.role === 'appendix');
-  const el = h('div', { class: 'bi-report' + (spec.layout === 'executive' ? ' executive' : '') },
+  const dash = spec.layout === 'dashboard';
+  const onPage = s => !dash || !opts.page || s.page === opts.page;
+  const el = h('div', { class: 'bi-report' + (spec.layout === 'executive' ? ' executive' : '') + (dash ? ` dashboard theme-${spec.theme || 'ocean'}` : '') },
     h('header', { class: 'bi-head' }, h('h1', {}, spec.title), spec.description ? h('p', { class: 'muted' }, spec.description) : null,
       h('div', { class: 'small dim' }, [spec.audience ? `For ${spec.audience}` : null, overall ? `Period ${overall}` : null,
         `Live data, refreshed ${fmtTime(payload.refreshed_at)}`].filter(Boolean).join(' · ')),
@@ -165,10 +182,34 @@ export function renderReport(payload, opts = {}) {
         ? h('div', { class: 'banner warn small bi-illustrative' }, '🧪 Illustrative figures: they come from a bundled sample data model whose data is invented for demonstration.') : null),
     payload.warnings?.length && opts.showWarnings !== false ? h('details', { class: 'banner warn' }, h('summary', {}, `${payload.warnings.length} note${payload.warnings.length === 1 ? '' : 's'} on this report`),
       h('ul', {}, payload.warnings.map(w => h('li', {}, w)))) : null,
-    (spec.sections || []).filter(s => s.role !== 'appendix').map(section),
+    opts.top || null,
+    (spec.sections || []).filter(s => s.role !== 'appendix' && onPage(s)).map(section),
     appendix.length ? h('details', { class: 'bi-appendix', open: !!opts.openAppendix }, h('summary', {}, `Appendix — supporting detail (${appendix.length} part${appendix.length === 1 ? '' : 's'})`),
       appendix.map(section)) : null);
   return { el, destroy: () => blocks.forEach(b => b.destroy()), repaint: () => blocks.forEach(b => b.repaint?.()) };
+}
+
+const ICONS = { sales: '🛒', target: '🎯', profit: '💰', percent: '％', money: '💵', orders: '📦', customers: '👥', units: '🔢', time: '⏱', alert: '⚠', growth: '📈', stock: '🏬' };
+
+/** The small trend inside a KPI card: one point per period, the highest green and the lowest red (inline SVG, no library). */
+function sparkline(trend) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const W = 160, H = 36, pad = 3;
+  const vals = trend.map(p => p.value), lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+  const x = i => pad + i * (W - 2 * pad) / Math.max(vals.length - 1, 1), y = v => H - pad - (v - lo) / span * (H - 2 * pad);
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'bi-spark'); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `Trend over ${vals.length} periods, from ${trend[0].period} to ${trend[trend.length - 1].period}`);
+  const path = document.createElementNS(NS, 'polyline');
+  path.setAttribute('points', vals.map((v, i) => `${x(i)},${y(v)}`).join(' ')); path.setAttribute('class', 'line');
+  svg.append(path);
+  for (const [v, cls] of [[hi, 'hi'], [lo, 'lo']]) {
+    const i = vals.indexOf(v), dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('cx', x(i)); dot.setAttribute('cy', y(v)); dot.setAttribute('r', 3); dot.setAttribute('class', cls);
+    const t = document.createElementNS(NS, 'title'); t.textContent = `${cls === 'hi' ? 'Highest' : 'Lowest'}: ${String(trend[i].period).replace(/ 00:00:00$/, '')}`;
+    dot.append(t); svg.append(dot);
+  }
+  return svg;
 }
 
 /** A missing value: 'n/a' for a ratio or percentage (nothing to work it out from), else '(blank)' - never 0. Keep identical to bi_pdf.blank_text. */

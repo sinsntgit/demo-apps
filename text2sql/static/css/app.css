@@ -363,3 +363,47 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .chat-pick > summary::-webkit-details-marker { display: none; }
 .chat-pick-panel { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: min(440px, 80vw); padding: 10px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
 .chat-pick-list { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+
+/* ---- dashboards (bidash.js, bireport.js layout "dashboard") ---- */
+.dash-page { max-width: none; }
+.bi-report.dashboard { gap: 12px; --dash: #1f6fb2; --dash-soft: #e6f0fa; }
+.bi-report.dashboard.theme-earth { --dash: #8a5a2b; --dash-soft: #f5ece2; }
+.bi-report.dashboard.theme-teal { --dash: #0f7c7a; --dash-soft: #e0f3f2; }
+.bi-report.dashboard.theme-slate { --dash: #475569; --dash-soft: #eef1f5; }
+:root[data-theme="dark"] .bi-report.dashboard { --dash-soft: rgba(255,255,255,.06); }
+.bi-report.dashboard .bi-grid { gap: 10px; }
+.bi-report.dashboard .bi-cell { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface); position: relative; min-width: 0; }
+.bi-report.dashboard .bi-cell > .bi-kpi { border: 0; padding: 0; }
+.bi-report.dashboard .bi-title { color: var(--dash); }
+.bi-report.dashboard .bi-kpi { border-top: 3px solid var(--dash); }
+.bi-kpi-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--dash-soft, var(--accent-soft)); font-size: 16px; float: right; }
+.bi-spark { display: block; width: 100%; height: 34px; margin-top: 4px; }
+.bi-spark .line { fill: none; stroke: var(--dash, var(--accent)); stroke-width: 1.6; }
+.bi-spark .hi { fill: var(--good); } .bi-spark .lo { fill: var(--bad); }
+.bi-cellbar { position: relative; min-width: 90px; }
+.bi-cellbar .bar { position: absolute; left: 0; top: 3px; bottom: 3px; background: var(--dash-soft, var(--accent-soft)); border-radius: 3px; }
+.bi-cellbar .v { position: relative; }
+.bi-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.dash-tabs { margin-bottom: 0; }
+.dash-filters { gap: 8px; align-items: center; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
+.dash-filter { position: relative; }
+.dash-filter > summary { list-style: none; cursor: pointer; display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.dash-filter > summary::-webkit-details-marker { display: none; }
+.dash-filter > summary::after { content: '▾'; color: var(--text-3); }
+.dash-filter-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 240px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+.dash-filter-list { max-height: 260px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.dash-editor { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; align-items: start; }
+.dash-side { position: sticky; top: 10px; max-height: calc(100vh - 40px); overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.dash-answers { display: flex; flex-direction: column; gap: 6px; }
+.dash-answer { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: grab; background: var(--surface); }
+.dash-answer:hover, .dash-answer:focus { border-color: var(--accent); outline: none; }
+.dash-tools { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin: -2px 0 6px; padding-bottom: 6px; border-bottom: 1px dashed var(--border); }
+.dash-tools select { font-size: 12px; padding: 2px 4px; max-width: 130px; }
+.dash-handle { cursor: grab; padding: 0 6px; color: var(--text-3); font-size: 16px; user-select: none; }
+.bi-cell.over { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.dash-drop { margin-top: 10px; padding: 18px; border: 2px dashed var(--border); border-radius: 10px; text-align: center; color: var(--text-3); }
+.dash-drop.over { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.dash-title-input { font-size: 20px; font-weight: 650; min-width: 260px; flex: 1; max-width: 520px; }
+.dash-proposal input[type=text] { width: 100%; }
+@media (max-width: 860px) { .dash-editor { grid-template-columns: 1fr; } .dash-side { position: static; max-height: 40vh; } }
+.bi-report.dashboard .bi-cell .tbl-wrap { max-height: 420px; overflow: auto; }

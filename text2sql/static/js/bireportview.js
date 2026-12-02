@@ -36,6 +36,7 @@ export async function biReportView(root, id, def) {
   const load = async () => { data = await api('GET', `/api/bi/reports/${id}`); };
   try { await load(); } catch (e) { return fill(page, h('div', { class: 'banner bad' }, e.message), h('p', {}, h('a', { href: '#/reports' }, '← All reports'))); }
   const cleanup = () => { current?.destroy(); current = null; };
+  if (data.spec?.layout === 'dashboard') return (await import('./bidash.js')).dashboardView(root, id, def, data);
 
   function view() {
     cleanup();

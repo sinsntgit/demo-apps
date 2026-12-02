@@ -224,8 +224,13 @@ def dashboard(contracts: dict, title: str = "", theme: str = "ocean", visuals: d
         if c["data"]["value_column"] not in seen and len(chosen) < MAX_KPIS:
             seen.add(c["data"]["value_column"])
             chosen.append(c)
-    for c in charts:
-        c["layout"] = _layout(12 if c["type"] == "table" or len(charts) == 1 else 6, 0)
+    halves = [c for c in charts if c["type"] != "table"]
+    wide = [c for c in charts if c["type"] == "table"]
+    for i, c in enumerate(halves):                    # two charts per row; one left over takes the whole row
+        c["layout"] = _layout(12 if len(halves) % 2 and i == len(halves) - 1 else 6, 0)
+    for c in wide:
+        c["layout"] = _layout(12, 0)
+    charts = halves + wide
     tables = [t for t in tables if not t["component_id"].startswith("x_table_")]     # the Details page has every answer's table
     ordered = lambda comps: [{**c, "layout": {**c["layout"], "order": i}} for i, c in enumerate(comps)]   # noqa: E731
     sections = []
