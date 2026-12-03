@@ -4,7 +4,7 @@ A scheduled task runs every Monday and follows this file to publish one new arti
 
 ## Where things are
 
-- Repository: `sinsntgit/demo-apps`, branch `claude/adoring-archimedes-l2qy18`, folder `syncsense_site/`.
+- Repository: `sinsntgit/demo-apps`, branch `syncsense_site`, folder `syncsense_site/`.
 - Articles: `content/insights/<slug>.html` (copy the header format of an existing article).
 - Topic list: `content/insights/TOPICS.md`. Take the first unchecked topic, then tick it.
 - LinkedIn draft: `docs/linkedin/<YYYY-MM-DD>-<slug>.md`.
