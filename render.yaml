@@ -1,0 +1,24 @@
+# Render Blueprint for AskData (text2sql/). Render -> New -> Blueprint -> pick this repo and branch.
+services:
+  - type: web
+    name: askdata
+    runtime: docker
+    dockerfilePath: ./text2sql/Dockerfile
+    dockerContext: ./text2sql
+    plan: starter            # a persistent disk needs a paid plan
+    healthCheckPath: /api/health
+    disk:
+      name: askdata-data
+      mountPath: /data       # the Dockerfile sets T2S_DATA_DIR=/data
+      sizeGB: 5
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: T2S_SECRET_KEY
+        generateValue: true  # signs sessions and encrypts stored passwords / API keys; keep it stable
+      - key: T2S_COOKIE_SECURE
+        value: "1"
+      - key: T2S_ADMIN_EMAIL
+        sync: false          # you are asked for this when creating the Blueprint
+      - key: T2S_ADMIN_PASSWORD
+        sync: false          # you are asked for this; use a strong one

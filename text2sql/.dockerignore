@@ -1,0 +1,9 @@
+data/
+demo/
+docs/
+tests/
+tools/
+*.mp4
+__pycache__/
+*.pyc
+.env
