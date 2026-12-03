@@ -22,7 +22,7 @@ export const tagsOut = () => ({ list: tagList(), usage: tagUsage(), max: LIMIT }
 /** items: [{ orig: 'existing name' | null, text: 'name' }] in the order to show. Renames follow the data; removed choices are cleared from records. */
 export function saveTags(user, items) {
   if (!Array.isArray(items)) throw bad('Send the list of tags');
-  const cur = tagList(); const seen = new Set(); const next = []; const renames = {}; const kept = new Set();
+  const cur = tagList(); const seen = new Set(); const next = []; const renames = Object.create(null); const kept = new Set();
   for (const it of items) {
     const text = String(it.text ?? '').replace(/\s+/g, ' ').trim(); if (!text) continue;
     if (text.length > LIMIT.length) throw bad(`A tag can have up to ${LIMIT.length} characters`);

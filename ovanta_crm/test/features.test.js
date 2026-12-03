@@ -344,3 +344,17 @@ test('bulk "Set tag": value must come from the list; first empty slot, explicit 
   await api('POST', '/api/contacts/bulk', { action: 'tagset', ids: [a], slot: '3', value: '' });
   assert.equal((await api('GET', `/api/contacts/${a}`)).body.custom.cf_tag3, undefined, 'cleared');
 });
+
+test('review fixes: a tag named "constructor" is not a rename; bulk first-empty-slot skips archived Tag fields', async () => {
+  const cur = (await api('GET', '/api/customization/tags')).body.list;
+  const r = await api('PUT', '/api/customization/tags', { items: [...cur.map((x) => ({ orig: x, text: x })), { orig: null, text: 'constructor' }] }); assert.equal(r.status, 200);
+  const id = (await api('POST', '/api/contacts', { first_name: 'Ctor', email: 'ctor@t.example', custom: { cf_tag1: 'constructor' } })).body.id;
+  assert.equal((await api('PUT', '/api/customization/tags', { items: [...cur.map((x) => ({ orig: x, text: x })), { orig: 'constructor', text: 'constructor' }] })).status, 200);
+  assert.equal((await api('GET', `/api/contacts/${id}`)).body.custom.cf_tag1, 'constructor');
+  const f = (await api('GET', '/api/customization')).body.entities.contacts.fields.find((x) => x.key === 'cf_tag2');
+  await api('POST', `/api/customization/fields/${f.id}/archive`);
+  await api('POST', '/api/contacts/bulk', { action: 'tagset', ids: [id], value: cur[0] });
+  const c = (await api('GET', `/api/contacts/${id}`)).body.custom; assert.equal(c.cf_tag2, undefined, 'archived slot untouched'); assert.equal(c.cf_tag3, cur[0], 'went to the next live slot');
+  assert.equal((await api('POST', '/api/contacts/bulk', { action: 'tagset', ids: [id], slot: '2', value: cur[1] })).status, 400);
+  await api('POST', `/api/customization/fields/${f.id}/restore`);
+});

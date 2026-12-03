@@ -64,9 +64,9 @@ export function checkPassword(p) {
 }
 
 // ---------- Meta ----------
-GET('/api/meta', () => ({
+GET('/api/meta', ({ user }) => ({
   version: config.version, currency: currencyMeta(), billing: (() => { const b = getBilling(); return { jurisdiction: b.jurisdiction, country: b.country, reminders_enabled: !!b.reminders.enabled, tax_label: b.tax_label }; })(),
-  stages: stagesForClient().stages, stageLabels: stagesForClient().labels, mergeTags: MERGE_TAGS, footerAddress: footerAddress({}), contactTags: [...new Set(all("SELECT tags FROM contacts WHERE tags IS NOT NULL AND tags<>''").flatMap((r) => r.tags.split(',').map((t) => t.trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b)).slice(0, 300), segmentFields: Object.fromEntries(Object.entries(segmentFields()).map(([k, v]) => [k, { label: v.label, type: v.type, options: v.options }])),
+  stages: stagesForClient().stages, stageLabels: stagesForClient().labels, mergeTags: MERGE_TAGS, footerAddress: footerAddress({}), contactTags: [...new Set((scopeOf(user, 'contacts.view') === 'own' ? all("SELECT tags FROM contacts WHERE tags IS NOT NULL AND tags<>'' AND owner_id=?", user.id) : all("SELECT tags FROM contacts WHERE tags IS NOT NULL AND tags<>''")).flatMap((r) => r.tags.split(',').map((t) => t.trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b)).slice(0, 300), segmentFields: Object.fromEntries(Object.entries(segmentFields()).map(([k, v]) => [k, { label: v.label, type: v.type, options: v.options }])),
   segmentOps: SEGMENT_OPS, users: all('SELECT id,name,role FROM users WHERE active=1 ORDER BY name'),
   industries: all("SELECT DISTINCT industry v FROM accounts WHERE industry IS NOT NULL ORDER BY 1").map((r) => r.v),
   sources: all("SELECT DISTINCT source v FROM contacts WHERE source IS NOT NULL ORDER BY 1").map((r) => r.v),
@@ -242,9 +242,11 @@ POST('/api/contacts/bulk', ({ body, user }) => {
     if (!value && slot === 'auto') throw bad('Choose a tag');
     if (slot !== 'auto' && !['1', '2', '3', '4'].includes(slot)) throw bad('Choose Tag 1 to Tag 4');
     let changed = 0;
+    const live = new Set(all("SELECT key FROM field_defs WHERE entity='contacts' AND archived=0 AND key LIKE 'cf\\_tag_' ESCAPE '\\'").map((r) => r.key));
+    if (slot !== 'auto' && !live.has(`cf_tag${slot}`)) throw bad(`Tag ${slot} is archived; restore it under Customisation first`);
     for (const c of all(`SELECT id, custom FROM contacts WHERE id IN (${ph})${mine}`, ...ids)) {
       let cu; try { cu = JSON.parse(c.custom || '{}'); } catch { cu = {}; }
-      if (slot === 'auto') { if (Object.entries(cu).some(([k, v]) => /^cf_tag[1-4]$/.test(k) && v === value)) continue; const free = ['cf_tag1', 'cf_tag2', 'cf_tag3', 'cf_tag4'].find((k) => cu[k] == null || cu[k] === ''); if (!free) continue; cu[free] = value; }
+      if (slot === 'auto') { if (Object.entries(cu).some(([k, v]) => /^cf_tag[1-4]$/.test(k) && v === value)) continue; const free = ['cf_tag1', 'cf_tag2', 'cf_tag3', 'cf_tag4'].find((k) => live.has(k) && (cu[k] == null || cu[k] === '')); if (!free) continue; cu[free] = value; }
       else if (value) cu[`cf_tag${slot}`] = value; else delete cu[`cf_tag${slot}`];
       run('UPDATE contacts SET custom=? WHERE id=?', JSON.stringify(cu), c.id); changed++;
     }

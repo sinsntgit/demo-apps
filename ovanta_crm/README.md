@@ -283,3 +283,8 @@ SQLite via Node's built-in `node:sqlite` (single file `data/ovantaa.db`, back it
 
 ## Sources for the provider notes
 [Gmail SMTP settings & limits](https://www.zeliq.com/blog/gmail-smtp-settings) · [Microsoft: SMTP AUTH Basic deprecation timeline](https://techcommunity.microsoft.com/blog/Exchange/updated-exchange-online-smtp-auth-basic-authentication-deprecation-timeline/4489835) · [Gmail & Yahoo bulk sender requirements](https://www.bounteous.com/insights/2024/01/31/2024-gmail-and-yahoo-deliverability-changes/) · [Zoho SMTP settings](https://meshworld.in/blog/devops/email/smtp/zoho-smtp-server/). These are third-party summaries; confirm against your provider's own documentation.
+
+### 1.28.2 — branch review fixes
+- Tag names that match JavaScript object properties (e.g. "constructor") are no longer mistaken for renames when saving the tag list.
+- Bulk "Set tag" (first empty slot) no longer writes into an archived Tag field, and refuses an explicitly archived slot.
+- Tag suggestions in `/api/meta` respect "own records" visibility.
