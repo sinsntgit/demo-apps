@@ -49,6 +49,8 @@ def _load(db: Session, user: User, rid: str):
         raise LookupError("You no longer have access to the data model of this answer.")
     if not conn.is_active:
         raise LookupError("The data model of this answer is disabled.")
+    if conn.db_type == "neo4j":
+        raise LookupError("Graph (Neo4j) answers cannot be used in reports or dashboards yet.")
     return run, conn
 
 
@@ -902,6 +904,8 @@ def _dash_conns(db: Session, user: User, ids: list[int]) -> dict:
             raise HTTPException(404, "Data model not found")
         if c.db_type == "combined":
             raise HTTPException(400, f"{c.name} is a combined data model; choose its data models instead.")
+        if c.db_type == "neo4j":
+            raise HTTPException(400, f"{c.name} is a graph database; dashboards and reports do not support graph data models yet.")
         out[c.id] = c
     if not out:
         raise HTTPException(400, "Choose at least one data model.")

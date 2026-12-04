@@ -1,4 +1,5 @@
 import io
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -62,9 +63,12 @@ def run_dto(r: QueryRun, rows: bool = True) -> dict:
         token = summarize.INDIAN_UNITS.set(currency == "INR")          # rupees: lakh and crore, as on the chart axes
         try:
             summary = summarize.summarize(columns, r.result_rows, r.truncated)
+            g = getattr(r, "_live_graph", None) or (r.context or {}).get("graph")
+            if g:
+                summary = summarize.graph_summary(g, columns, r.result_rows, r.truncated, summary)
         finally:
             summarize.INDIAN_UNITS.reset(token)
-    out = {"id": r.id, "conversation_id": r.conversation_id, "question": r.question,
+    out = {"id": r.id, "connection_id": r.connection_id, "conversation_id": r.conversation_id, "question": r.question,
             "generated_sql": r.generated_sql, "final_sql": r.final_sql, "edited": r.edited,
             "explanation": r.explanation, "status": r.status, "error": r.error, "row_count": r.row_count,
             "truncated": r.truncated, "columns": columns, "rows": (stored if rows else None),
@@ -73,13 +77,17 @@ def run_dto(r: QueryRun, rows: bool = True) -> dict:
             "followups": r.followups or [], "feedback": r.feedback, "feedback_note": r.feedback_note,
             "model_label": r.model_label, "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
             "cost": round(r.cost, 6), "llm_ms": r.llm_ms, "db_ms": r.db_ms, "attempts": r.attempts,
-            "context": r.context, "created_at": r.created_at.isoformat(), "plan": planner.plan_dto(r.plan),
+            "context": {k: v for k, v in (r.context or {}).items() if k != "graph"},
+            "graph": (getattr(r, "_live_graph", None) or (r.context or {}).get("graph")) if rows else None,
+            "created_at": r.created_at.isoformat(), "plan": planner.plan_dto(r.plan),
             "warnings": (r.context or {}).get("warnings") or [],
             "issue_type": r.issue_type or "", "issue_label": ISSUE_TYPES.get(r.issue_type or "", ""),
             "issue_status": r.issue_status or "", "issue_resolution": r.issue_resolution or "",
+            "language": "Cypher" if _db_type(r) == "neo4j" else "SQL",
             "currency": currency, "answer_source": (r.context or {}).get("source"), "measures": _measures(r, columns)}
     out["calculation"] = _calculation(r, out)
-    out["can_drill"] = bool(r.status == "success" and r.final_sql and not r.plan and drill.possible(r.final_sql, _db_type(r)))
+    out["can_drill"] = bool(r.status == "success" and r.final_sql and not r.plan and _db_type(r) != "neo4j"
+                            and drill.possible(r.final_sql, _db_type(r)))
     return out
 
 
@@ -285,6 +293,14 @@ def ask(body: AskIn, request: Request, user: User = Depends(current_user), db: S
         prompt = engine.generate_plan(db, run, conn, model, history, gen_cfg)
         if prompt and not review_first:
             engine.execute_plan(db, run, conn, cfg, model, prompt, user=user)
+    elif engine.looks_like_cypher(conn, question) and sees_sql(user):
+        # a query typed in the Ask box: no AI model is used; it passes the same read-only guard, filters, masking and audit
+        run.generated_sql = run.final_sql = sqlguard._strip(re.sub(r"^\s*```(?:cypher)?|```\s*$", "", question, flags=re.I))
+        run.model_label, run.edited, run.context = "You (typed Cypher)", False, {"typed": True}
+        run.explanation = "You typed this query; it was not written by the AI model."
+        run.status = "pending_review"
+        if not review_first:
+            engine.execute(db, run, conn, cfg, user=user)
     else:
         prompt = engine.generate(db, run, conn, model, history, gen_cfg)
         if prompt and not review_first:

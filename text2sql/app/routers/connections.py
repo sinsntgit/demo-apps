@@ -6,10 +6,10 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from .. import connectors, security
+from .. import connectors, engine, neo4j_conn, security, sqlguard
 from ..db import get_db, now
 from .. import config
-from ..deps import admin_only, audit, can_use, current_user, get_connection, same_company, steward_up
+from ..deps import admin_only, audit, can_use, current_user, get_connection, get_settings, same_company, steward_up
 from ..models import CombinedMember, Connection, ConnectionAccess, GraphEdge, TrainingItem, User
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
@@ -318,3 +318,79 @@ def delete_file(conn_id: int, name: str, request: Request, user: User = Depends(
     audit(db, request, user, "connection.file_deleted", c.name, name)
     db.commit()
     return {"ok": True}
+
+
+# ---- Neo4j (graph) data models: typed Cypher, and the knowledge-graph view's expand / details / relationships ----------
+class CypherIn(BaseModel):
+    cypher: str
+
+
+class IdsIn(BaseModel):
+    ids: list[str] = []
+    rel_types: list[str] = []
+    limit: int = 50
+
+
+def _graph_conn(db: Session, user: User, conn_id: int) -> tuple[Connection, dict]:
+    c = get_connection(db, user, conn_id)          # company isolation + access rights, same as asking a question
+    if c.db_type != "neo4j":
+        raise HTTPException(400, "This data model is not a graph database.")
+    return c, security.decrypt_json(c.config_enc)
+
+
+def _graph_mask(c: Connection, graph: dict) -> dict:
+    engine._mask_graph(c, {"graph": graph, "rows": []})
+    return graph
+
+
+@router.post("/{conn_id}/cypher")
+def run_cypher(conn_id: int, body: CypherIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A person's own Cypher, run exactly like an AI-written question: guard, data filters (none allowed), mask, audit."""
+    c, _ = _graph_conn(db, user, conn_id)
+    cfg = get_settings(db, user.company_id)
+    try:
+        res = engine.run_sql(db, c, body.cypher, cfg, user)
+    except sqlguard.SQLBlocked as e:
+        audit(db, request, user, "query.blocked", c.name, f"cypher: {e}")
+        db.commit()
+        raise HTTPException(400, str(e))
+    except connectors.ConnectorError as e:
+        raise HTTPException(400, str(e))
+    audit(db, request, user, "graph.cypher", c.name, body.cypher[:300])
+    db.commit()
+    return res
+
+
+def _graph_call(fn, c, cfg, user, body: IdsIn, request, db, what: str):
+    if engine.rowfilter.applicable(db, user, c):
+        raise HTTPException(400, "Row-level data filters cannot be applied to a graph data model yet, so the graph view is not available to you.")
+    try:
+        out = fn()
+    except neo4j_conn.Neo4jError as e:
+        raise HTTPException(400, str(e))
+    audit(db, request, user, f"graph.{what}", c.name, f"{len(body.ids)} node(s)")
+    db.commit()
+    return _graph_mask(c, out) if what != "details" else _details_mask(c, out)
+
+
+def _details_mask(c: Connection, out: dict) -> dict:
+    engine._mask_graph(c, {"graph": {"nodes": out["nodes"], "rels": []}, "rows": []})
+    return out
+
+
+@router.post("/{conn_id}/graph/expand")
+def graph_expand(conn_id: int, body: IdsIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    c, cfg = _graph_conn(db, user, conn_id)
+    return _graph_call(lambda: neo4j_conn.neighbours(cfg, body.ids, body.limit, body.rel_types), c, cfg, user, body, request, db, "expand")
+
+
+@router.post("/{conn_id}/graph/details")
+def graph_details(conn_id: int, body: IdsIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    c, cfg = _graph_conn(db, user, conn_id)
+    return _graph_call(lambda: neo4j_conn.details(cfg, body.ids), c, cfg, user, body, request, db, "details")
+
+
+@router.post("/{conn_id}/graph/between")
+def graph_between(conn_id: int, body: IdsIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    c, cfg = _graph_conn(db, user, conn_id)
+    return _graph_call(lambda: neo4j_conn.between(cfg, body.ids), c, cfg, user, body, request, db, "between")

@@ -426,3 +426,17 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .bi-map-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .bi-map-scale { display: inline-flex; }
 .bi-map-scale i { display: inline-block; width: 18px; height: 10px; }
+
+/* Knowledge-graph view (Neo4j answers) */
+.kg-bar { gap: 6px; margin-bottom: 8px; align-items: center; }
+.kg-main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 10px; }
+.kg-canvas { height: 460px; min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.kg-panel { height: 460px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--surface-2); }
+.kg-legend { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.kg-chip.off { opacity: .45; text-decoration: line-through; }
+.kg-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.kg-card { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; background: var(--surface); }
+.kg-card summary { cursor: pointer; }
+.kg-props th { text-align: left; font-weight: 600; color: var(--text-2); width: 36%; vertical-align: top; word-break: break-word; }
+.kg-props td { word-break: break-word; }
+@media (max-width: 860px) { .kg-main { grid-template-columns: 1fr; } .kg-panel { height: auto; max-height: 320px; } }

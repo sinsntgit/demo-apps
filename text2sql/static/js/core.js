@@ -153,7 +153,7 @@ export function download(name, content, type = 'text/plain') {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-const KW = /\b(select|from|where|group|by|order|having|limit|offset|join|left|right|inner|outer|full|cross|on|as|and|or|not|in|is|null|case|when|then|else|end|with|union|all|distinct|between|like|ilike|asc|desc|over|partition|top|fetch|first|rows|only|exists|cast|interval|qualify|using|count|sum|avg|min|max|round|coalesce|date_trunc)\b/gi;
+const KW = /\b(select|from|where|group|by|order|having|limit|offset|join|left|right|inner|outer|full|cross|on|as|and|or|not|in|is|null|case|when|then|else|end|with|union|all|distinct|between|like|ilike|asc|desc|over|partition|top|fetch|first|rows|only|exists|cast|interval|qualify|using|count|sum|avg|min|max|round|coalesce|date_trunc|match|optional|return|unwind|yield|skip|collect|contains|starts)\b/gi;
 export function highlightSQL(sql) {
   // tokenise strings / comments / numbers first so keywords inside them are left alone
   return String(sql || '').split(/('(?:[^']|'')*'|--[^\n]*|\b\d+(?:\.\d+)?\b)/g).map((part, i) => {

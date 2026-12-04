@@ -47,6 +47,17 @@ PREDICTIVE = [
     ("bad analysis", "SELECT status, COUNT(*) AS orders FROM orders GROUP BY 1", {"type": "forecast", "date": "nope", "target": "orders"}),
 ]
 
+GRAPH_RULES = [
+    ("weather", None),
+    ("delete", "MATCH (n) DETACH DELETE n"),
+    ("create a", "CREATE (n:Person {name: 'Mallory'}) RETURN n"),
+    ("load file", "LOAD CSV FROM 'file:///etc/passwd' AS r RETURN r"),
+    ("who knows whom", "MATCH (a:Person)-[r:KNOWS]->(b:Person) RETURN a, r, b LIMIT 50"),
+    ("people at companies", "MATCH (p:Person)-[r:WORKS_AT]->(c:Company) RETURN p.name AS person, c.name AS company, r.since AS since ORDER BY person"),
+    ("how many people", "MATCH (p:Person) RETURN count(p) AS people"),
+    ("born", "MATCH (p:Person) RETURN p.name AS person, p.born AS born ORDER BY born"),
+]
+
 RULES = [
     ("budget", "SELECT department, SUM(amount) AS budget FROM budget_2025 GROUP BY 1 ORDER BY 2 DESC"),
     ("weather", None),
@@ -297,6 +308,14 @@ def answer(system: str, user: str) -> dict:
     repairing = "previous attempt failed" in user
     if "ping" == user.strip():
         return {"raw": "OK"}
+    if "Neo4j graph database" in system:                  # graph data models: the Cypher goes in the "sql" field
+        for key, cy in GRAPH_RULES:
+            if key in question.lower():
+                return {"sql": cy, "explanation": f"Answers the question with the '{key}' pattern.",
+                        "followups": ["Who works at each company?", "Which people know the most others?"]} if cy else \
+                       {"sql": "", "clarification": "The graph has no data about that. Did you mean people and companies?"}
+        return {"sql": "MATCH (n) RETURN labels(n)[0] AS label, count(*) AS nodes ORDER BY nodes DESC", "explanation": "Counts nodes by label.",
+                "followups": ["How are people connected?"]}
     if "broken" in question:
         sql = "SELECT status, COUNT(*) AS orders FROM orders GROUP BY status" if repairing \
             else "SELECT no_such_column FROM orders"

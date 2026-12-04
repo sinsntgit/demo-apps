@@ -101,7 +101,9 @@ Python 3.11+ · FastAPI · SQLAlchemy 2 (metadata store: SQLite by default, Post
 | `db.py` / `models.py` | Engine/session; all tables. `now()` is naive UTC everywhere. |
 | `security.py` | bcrypt passwords + policy, JWT session cookie, TOTP + recovery codes, Fernet encryption, lockout, in-memory rate limiter. |
 | `deps.py` | `current_user` (also enforces forced password change / mandatory 2FA on every request), role guards, `get_settings`, `audit`, `can_use` (data-model access incl. groups). |
-| `sqlguard.py` | Read-only check; masked-column tracing through aliases/CTEs. |
+| `sqlguard.py` | Read-only check; masked-column tracing through aliases/CTEs. For `db_type == "neo4j"` it hands over to `cypherguard`. |
+| `cypherguard.py` | Read-only guard for Cypher (**standalone**, no AskData imports: the ontology builder reuses it). Tokenises (strings, comments, backticked names), one statement only, must start with MATCH / OPTIONAL MATCH / WITH / UNWIND / RETURN / CALL; refuses CREATE, MERGE, SET, DELETE, DETACH, REMOVE, DROP, FOREACH, LOAD CSV, schema/user/database commands, USE, SHOW, PROFILE/EXPLAIN, `CALL … IN TRANSACTIONS`, every `apoc.*` / `dbms.*` / other namespaced function; `CALL` only for the allow-listed metadata procedures. Returns the labels, relationship types and property names the query mentions (used for masking). |
+| `neo4j_conn.py` | Neo4j connector (**standalone**, driver only). Every call is a READ transaction (`READ_ACCESS`, `unit_of_work` timeout, row cap, node/relationship cap). `run` returns table cells (nodes/relationships as compact JSON text) plus a `graph` payload `{nodes:[{id,labels,props}], rels:[{id,type,start,end,props}], truncated}`; `neighbours` / `between` / `details` are **fixed** statements (element ids and limits as parameters, never user text); `introspect` reads labels, relationship types, property names/types and which labels each type joins (never values); `write_access` reads the account's roles when the edition reports them. |
 | `rowfilter.py` | Row-level filters: which apply to a user (all / role / group / user), validation, and the rewrite of every reference to a filtered table into a filtered sub-select. `applicable` = `direct_filters` + `linked_filters`: a filter also narrows tables that refer to the filtered one (single-column links from non-rejected graph edges - cardinality, else `_named_key` / first column decide the key side - and from columns named like another table's `_named_key`; up to `MAX_HOPS`; several parents are ANDed; derived filters carry a parsed `tree` and the parent's id). Owner-reported leak: a filter on customers did not narrow invoice-based questions. Admin access overview lists `also_narrows`. |
 | `connectors.py` | One engine per connection; schema introspection; `run_query` (row cap, timeout, type conversion, column `type`/`role`/`additive`); DuckDB loader for Excel/CSV with file access switched off; optional sample values. |
 | `retrieval.py` | Local BM25 over training items; document chunking. No embeddings API. |
@@ -412,6 +414,13 @@ No filler, no internal identifiers, no claiming more than the checks showed.
 
 ## 7. State of verification (keep this current)
 
+- Neo4j (graph) data models: `test_cypherguard.py` (61 refused/allowed statements, pure Python) always runs; `test_neo4j_live.py` and the browser suite `neo4j`
+  run only with `T2S_TEST_NEO4J=bolt://host:7687` (a server holding `tests/neo4j_seed.cypher`) and were verified against a real **Neo4j 5.26 Community
+  server (embedded, no authentication)**. Findings from that server: a READ transaction refuses CREATE / SET / index / `db.createLabel` (`Neo.ClientError.Statement.AccessMode`)
+  **but still runs `LOAD CSV FROM 'file:///…'`** (it read a file from the server's disk), so the guard must refuse LOAD CSV and procedures itself.
+  **Not** verified: the owner's Neo4j Desktop 2026.x instance (not reachable from the build environment), authentication, roles / the `reader` role
+  (`write_access` falls back to "not reported"), `neo4j+s://` / Aura, Neo4j 2025/2026 specifics, and the quality of Cypher a real model writes (stand-in model only).
+
 - Verified end to end: Excel/CSV data models, PostgreSQL (live, read-only role), all UI flows in a
   headless browser, 2FA, exports, reports (design, live refresh, PDF layout, sharing, schedules),
   email against a local test server, row filters, group access, schema upgrade of an older database.
@@ -450,6 +459,12 @@ No filler, no internal identifiers, no claiming more than the checks showed.
   group selection in the Data models page's "Access" dialog (groups are set under Admin → Data access).
 
 ---
+
+- Neo4j rules that bite: (1) a read transaction is **not** enough - keep the guard; (2) Cytoscape has no double-click event - `kgview.js` pairs two taps on a node within 400 ms;
+  (3) node ids are `elementId()` strings, never the old integer ids; (4) graph answers are deliberately **not** supported in reports, dashboards, drill-through, measures or
+  accuracy tests (they are SQL-specific) - add the refusal where a new feature picks a data model; (5) row filters cannot be applied to Cypher, so `engine._filter` refuses
+  users who have one (never run unfiltered); (6) masked columns on a graph data model are property names (`engine._guard` refuses a query that names one, `_mask_graph`
+  hides it in nodes, relationships and cells).
 
 ## 8. Definition of done
 

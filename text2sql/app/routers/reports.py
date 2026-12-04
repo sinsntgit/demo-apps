@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 from .. import tenancy, mailer, reporting
 from ..db import get_db, now
 from ..deps import same_company, audit, current_user
-from ..models import ROLES, EmailSender, QueryRun, Report, ReportShare, ReportSnapshot, User, UserGroup, UserGroupMember
+from ..models import ROLES, Connection, EmailSender, QueryRun, Report, ReportShare, ReportSnapshot, User, UserGroup, UserGroupMember
 
+GRAPH_NO_REPORTS = "Graph (Neo4j) answers cannot be added to reports or dashboards yet. Use the Graph, Table and Summary views, or export the table."
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
@@ -189,6 +190,9 @@ def add_result(report_id: int, body: AddIn, request: Request, user: User = Depen
     run = db.get(QueryRun, body.run_id)
     if not run or run.user_id != user.id or run.status != "success":
         raise HTTPException(400, "Only your own successfully answered questions can be added.")
+    src = db.get(Connection, run.connection_id)
+    if src is not None and src.db_type == "neo4j":
+        raise HTTPException(400, GRAPH_NO_REPORTS)
     if len(r.components or []) >= reporting.MAX_COMPONENTS:
         raise HTTPException(400, "This report is full.")
     r.components = [*(r.components or []), reporting.result_component(run)]

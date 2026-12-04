@@ -72,6 +72,7 @@ class Checked:
     tables: list[str] = field(default_factory=list)
     parsed: bool = True
     tree: object = None
+    properties: list[str] = field(default_factory=list)       # Cypher: property names the query reads (for masking)
 
 
 def _strip(sql: str) -> str:
@@ -90,6 +91,13 @@ def _func_names(tree):
 
 
 def check(sql: str, db_type: str) -> Checked:
+    if db_type == "neo4j":                      # graph data models are queried in Cypher: its own read-only guard
+        from . import cypherguard
+        try:
+            c = cypherguard.check(sql)
+        except cypherguard.CypherBlocked as e:
+            raise SQLBlocked(str(e))
+        return Checked(sql=c.cypher, tables=sorted({*c.labels, *c.rel_types}), parsed=True, tree=None, properties=c.properties)
     sql = _strip(sql)
     if not sql:
         raise SQLBlocked("No SQL to run.")

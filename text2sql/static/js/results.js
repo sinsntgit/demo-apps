@@ -1,5 +1,6 @@
 // One answered question: SQL review + feedback, chart / table / summary views, exports.
 import { h, fill, prettySQL, api, busy, toast, fail, select, check, fmtNum, fmtCompact, highlightSQL, download, theme, modal, state, field } from './core.js';
+import { graphBlock, hasGraph } from './kgview.js';
 
 // Categorical palette (fixed order, colour-blind-safe adjacent pairs) for light / dark surfaces.
 const PALETTE = {
@@ -50,7 +51,7 @@ export function measureDetails(m, opts = {}) {
       open ? h('div', { class: 'banner warn small', style: 'margin:4px 0 0' }, h('b', {}, 'Not yet decided: '), m.assumptions.map(a => a.text).join(' · ')) : null));
 }
 
-const SOURCE_BADGE = { live: ['info', '✨ AI-written'], verified: ['good', '✔ Verified example'], edited: ['', '✎ Edited SQL'], demo: ['warn', '🧪 Demo answer'] };
+const SOURCE_BADGE = { live: ['info', '✨ AI-written'], verified: ['good', '✔ Verified example'], edited: ['', '✎ Edited SQL'], typed: ['', '⌨ Typed by you'], demo: ['warn', '🧪 Demo answer'] };
 export function sourceBadge(run) {
   const s = run.answer_source;
   if (!s || !SOURCE_BADGE[s.kind]) return null;
@@ -332,6 +333,20 @@ export function emptyLegend(kinds) {
   return k.length ? h('div', { class: 'small dim empty-legend' }, 'In this table: 0 is a real zero', k.map(x => ` · ${EMPTY[x][0]} ${x === 'blank' ? 'blank, nothing recorded' : x === 'na' ? 'not applicable, nothing to work it out from' : 'hidden by policy'}`)) : null;
 }
 
+/** A Neo4j node / relationship / path in a table cell (JSON text from the server) as a short readable label. */
+function graphCell(v) {
+  if (typeof v !== 'string' || v[0] !== '{' || !/^\{"(id|nodes)"/.test(v)) return null;
+  try {
+    const o = JSON.parse(v), p = o.props || {};
+    const name = ['name', 'title', 'label', 'id'].map(k => p[k]).find(x => x != null) ?? '';
+    const tip = JSON.stringify(p);
+    if (o.labels) return h('span', { title: tip }, h('span', { class: 'badge' }, o.labels.join(':') || 'node'), ' ', String(name));
+    if (o.type) return h('span', { title: tip }, h('span', { class: 'badge' }, '[' + o.type + ']'), ' ', Object.keys(p).length ? Object.entries(p).slice(0, 3).map(([k, x]) => `${k}: ${x}`).join(', ') : '');
+    if (o.nodes) return h('span', {}, h('span', { class: 'badge' }, 'path'), ` ${o.nodes.length} nodes, ${o.rels.length} relationships`);
+  } catch { /* plain text */ }
+  return null;
+}
+
 export function dataTable(run, opts = {}) {      // opts (reports): format(i, v) -> text, label(column) -> heading, blank -> text, rowClick(row) (dashboards)
   let sort = null, dir = 1, page = 0;
   const size = 50, wrap = h('div', {});
@@ -352,7 +367,7 @@ export function dataTable(run, opts = {}) {      // opts (reports): format(i, v)
             : opts.drill && typeof v === 'number' && isMeasure(run.columns[i]) && !run.columns[i].masked
               ? h('td', { class: 'num drill', tabindex: 0, title: 'Show the records behind this figure', onclick: () => opts.drill(r, i),
                   onkeydown: e => { if (e.key === 'Enter') opts.drill(r, i); } }, opts.format ? opts.format(i, v) : fmtNum(v))
-            : h('td', { class: run.columns[i].type === 'number' ? 'num' : '' }, opts.format ? opts.format(i, v) : run.columns[i].type === 'number' ? fmtNum(v) : label(v)))))))),
+            : h('td', { class: run.columns[i].type === 'number' ? 'num' : '' }, opts.format ? opts.format(i, v) : run.columns[i].type === 'number' ? fmtNum(v) : graphCell(v) || label(v)))))))),
       opts.blank == null ? emptyLegend(new Set(rows.flatMap(r => r.map((v, i) => emptyKind(run, i, v))).filter(Boolean))) : null,
       opts.drill ? h('div', { class: 'small dim', style: 'margin-top:6px' }, 'Click a figure to see the records behind it.') : null,
       pages > 1 ? h('div', { class: 'row small muted', style: 'margin-top:8px' },
@@ -588,13 +603,14 @@ export function runCard(run, ctx = {}) {
 
   function sqlSection() {
     const sec = h('div', { class: 'sec' });
+    const L = run.language || 'SQL';
     const meta = h('span', { class: 'small dim' }, [run.model_label, run.llm_ms ? `${(run.llm_ms / 1000).toFixed(1)}s to write` : null,
       run.status === 'success' ? `${run.db_ms} ms to run` : null, run.attempts > 1 ? (run.status === 'success' ? `auto-corrected ×${run.attempts - 1}` : `${run.attempts - 1} repair attempt(s) failed`) : null,
       run.edited ? 'edited by you' : null].filter(Boolean).join(' · '));
     const plan = run.plan;
-    sec.append(h('div', { class: 'sec-head' }, h('h3', {}, !tech ? 'Is this answer right?' : plan ? `Plan · ${plan.steps.length} step${plan.steps.length === 1 ? '' : 's'} + combine` : 'SQL'), meta, h('span', { class: 'spacer' }),
-      tech ? h('button', { class: 'btn sm ghost', onclick: () => navigator.clipboard?.writeText(run.final_sql).then(() => toast(plan ? 'Plan copied' : 'SQL copied')) }, 'Copy') : null,
-      ctx.readonly || !tech ? null : h('button', { class: 'btn sm' + (editing ? ' active' : ''), onclick: () => { editing = !editing; drafts = null; draw(); } }, editing ? 'Cancel edit' : plan ? '✎ Edit plan' : '✎ Edit SQL')));
+    sec.append(h('div', { class: 'sec-head' }, h('h3', {}, !tech ? 'Is this answer right?' : plan ? `Plan · ${plan.steps.length} step${plan.steps.length === 1 ? '' : 's'} + combine` : L), meta, h('span', { class: 'spacer' }),
+      tech ? h('button', { class: 'btn sm ghost', onclick: () => navigator.clipboard?.writeText(run.final_sql).then(() => toast(plan ? 'Plan copied' : L + ' copied')) }, 'Copy') : null,
+      ctx.readonly || !tech ? null : h('button', { class: 'btn sm' + (editing ? ' active' : ''), onclick: () => { editing = !editing; drafts = null; draw(); } }, editing ? 'Cancel edit' : plan ? '✎ Edit plan' : '✎ Edit ' + L)));
     if (plan && tech) {
       sec.append(planView(plan));
       if (!editing && run.explanation) sec.append(h('p', { class: 'muted small', style: 'margin:8px 0 0' }, run.explanation));
@@ -604,16 +620,16 @@ export function runCard(run, ctx = {}) {
         const updated = await api('POST', `/api/chat/runs/${run.id}/execute`, { sql: ta.value });
         editing = updated.status !== 'success';
         refresh(updated);
-      }) }, '▶ Run edited SQL');
+      }) }, '▶ Run edited ' + L);
       sec.append(ta, h('div', { class: 'row', style: 'margin-top:8px' }, runBtn,
-        h('span', { class: 'small dim' }, 'Read-only: only a single SELECT is allowed. Confirm it afterwards to teach the model.')));
+        h('span', { class: 'small dim' }, L === 'Cypher' ? 'Read-only: only a single MATCH … RETURN query is allowed. Confirm it afterwards to teach the model.' : 'Read-only: only a single SELECT is allowed. Confirm it afterwards to teach the model.')));
     } else if (tech) {
       sec.append(h('pre', { class: 'sql', html: highlightSQL(prettySQL(run.final_sql)) }));
       if (run.explanation) sec.append(h('p', { class: 'muted small', style: 'margin:8px 0 0' }, run.explanation));
     } else if (run.explanation) sec.append(h('p', { class: 'muted small', style: 'margin:0' }, run.explanation));
     if (run.status === 'pending_review' && !editing && !ctx.readonly) {
-      const go = h('button', { class: 'btn primary', onclick: () => busy(go, async () => refresh(await api('POST', `/api/chat/runs/${run.id}/execute`, {}))) }, plan ? '▶ Run this plan' : '▶ Run this SQL');
-      sec.append(h('div', { class: 'feedback' }, go, h('span', { class: 'small muted' }, plan ? 'Review each step, edit it if needed, then run the plan.' : 'Review the SQL, edit it if needed, then run it.')));
+      const go = h('button', { class: 'btn primary', onclick: () => busy(go, async () => refresh(await api('POST', `/api/chat/runs/${run.id}/execute`, {}))) }, plan ? '▶ Run this plan' : '▶ Run this ' + L);
+      sec.append(h('div', { class: 'feedback' }, go, h('span', { class: 'small muted' }, plan ? 'Review each step, edit it if needed, then run the plan.' : `Review the ${L}, edit it if needed, then run it.`)));
     }
     if (run.status === 'error' || run.status === 'blocked') {
       sec.append(h('div', { class: 'banner bad', style: 'margin-top:10px' },
@@ -691,7 +707,7 @@ export function runCard(run, ctx = {}) {
           } }, 'Send for review')],
       });
     } }, tech ? '✗ Incorrect' : '✗ No, something is wrong');
-    bar.append(h('span', { class: 'small muted' }, run.edited ? `Does your edited ${run.plan ? 'plan' : 'SQL'} give the right answer?` : tech ? `Is this ${run.plan ? 'plan' : 'SQL'} correct?` : 'Are these results correct?'), yes,
+    bar.append(h('span', { class: 'small muted' }, run.edited ? `Does your edited ${run.plan ? 'plan' : 'SQL'} give the right answer?` : tech ? `Is this ${run.plan ? 'plan' : (run.language || 'SQL')} correct?` : 'Are these results correct?'), yes,
       ...(run.edited || !tech ? [] : [h('button', { class: 'btn sm', onclick: () => { editing = true; draw(); } }, '✎ Fix it')]), no);
     return bar;
   }
@@ -704,13 +720,15 @@ export function runCard(run, ctx = {}) {
       return sec;
     }
     const cfg = run.chart = { type: 'table', ...(run.chart || {}) };
-    if (cfg.type === 'table') { cfg.view = cfg.view || 'table'; }
+    if (cfg.type === 'table') { cfg.view = cfg.view || (hasGraph(run) && run.graph.rels.length ? 'graph' : 'table'); }
     const nums = run.columns.filter(isMeasure).map(c => c.name);                 // measures: can be summed
     const all = [...run.columns.filter(c => !isMeasure(c)), ...run.columns.filter(isMeasure)].map(c => c.name);   // dimensions first
     const measureOpts = [...nums, [COUNT, 'Count of rows']];
     const canChart = run.rows.length > 0 && run.columns.length > 0;
-    let view = cfg.view || (run.analysis ? 'table' : canChart && cfg.type !== 'table' ? 'chart' : 'table');
+    const canGraph = hasGraph(run);
+    let view = cfg.view || (run.analysis ? 'table' : canGraph && run.graph.rels.length ? 'graph' : canChart && cfg.type !== 'table' ? 'chart' : 'table');
     if (view === 'chart' && !canChart) view = 'table';
+    if (view === 'graph' && !canGraph) view = 'table';
     const body = h('div', {});
     const save = () => { if (!ctx.readonly) api('PUT', `/api/chat/runs/${run.id}/chart`, cfg).catch(() => {}); };
     const setView = v => { view = cfg.view = v; save(); paint(); };
@@ -721,7 +739,7 @@ export function runCard(run, ctx = {}) {
       h('button', { onclick: () => download(`query-${run.id}.csv`, csvOf(run), 'text/csv') }, run.analysis ? 'Data used (CSV)' : 'CSV'),
       ...(run.analysis?.result?.tables || []).map(t => h('button', { onclick: () => download(`query-${run.id}-${t.key}.csv`, csvOf(t), 'text/csv') }, `${t.title} (CSV)`)),
       run.shared_view ? null : h('button', { onclick: () => { location.href = `/api/chat/runs/${run.id}/export.xlsx`; } }, 'Excel (.xlsx)'),
-      ctx.readonly ? null : h('button', { onclick: () => addToReport(run) }, '＋ Add to a report…'),
+      ctx.readonly || run.language === 'Cypher' ? null : h('button', { onclick: () => addToReport(run) }, '＋ Add to a report…'),
       canChart ? h('button', { onclick: () => { const imgs = cfg.type === 'table' || cfg.type === 'kpi' ? [] : chartPanels(run, cfg).map(p => chartImage(run, p)).filter(Boolean); if (!imgs.length) return toast('Open the Chart view and choose a chart first', true); imgs.forEach((img, i) => fetch(img).then(r => r.blob()).then(b => download(`query-${run.id}${imgs.length > 1 ? '-' + (i + 1) : ''}.png`, b))); } }, 'Chart image (PNG)') : null);
     pop.addEventListener('click', () => pop.classList.add('hidden'));
     exportMenu.append(h('button', { class: 'btn sm', onclick: e => { e.stopPropagation(); pop.classList.toggle('hidden'); } }, '⬇ Export'), pop);
@@ -730,15 +748,16 @@ export function runCard(run, ctx = {}) {
     sec.append(h('div', { class: 'sec-head' }, h('h3', {}, run.analysis ? 'Data used' : 'Result'),
       h('span', { class: 'small dim' }, `${run.row_count.toLocaleString()} row${run.row_count === 1 ? '' : 's'}${run.truncated ? ' (row limit reached)' : ''}${run.rows.length < run.row_count ? ` · first ${run.rows.length.toLocaleString()} shown here` : ''}`),
       h('span', { class: 'spacer' }), viewBtns, exportMenu), body,
-      (run.measures || []).length ? h('div', { class: 'measure-defs' }, run.measures.map(m => measureDetails(m))) : null);
+      ...((run.measures || []).length ? [h('div', { class: 'measure-defs' }, run.measures.map(m => measureDetails(m)))] : []));
 
     function paint() {
       block?.destroy(); block = null;          // only the data chart: the predictive panel above keeps its charts
-      fill(viewBtns, ...[['chart', 'Chart'], ['table', 'Table'], ['summary', 'Summary']].filter(v => v[0] !== 'chart' || canChart)
+      fill(viewBtns, ...[['graph', 'Graph'], ['chart', 'Chart'], ['table', 'Table'], ['summary', 'Summary']].filter(v => (v[0] !== 'chart' || canChart) && (v[0] !== 'graph' || canGraph))
         .map(([v, l]) => h('button', { class: 'btn sm' + (view === v ? ' active' : ''), onclick: () => setView(v) }, l)));
       fill(body);
       if (run.context?.filters?.length) body.append(h('p', { class: 'small', style: 'margin:0 0 8px' }, h('span', { class: 'badge warn', title: 'An administrator has limited which rows this person can see in this data model' }, ctx.readonly ? '🔒 Data filters were applied to this query' : '🔒 Your data filters are applied')));
       if (view === 'table') return body.append(dataTable(run, run.can_drill ? { drill: (row, i) => showRecords(run, row, i) } : {}));
+      if (view === 'graph') { block = graphBlock({ ...run, id: run.id }, { readonly: ctx.readonly }); return body.append(block.el); }
       if (view === 'summary') return body.append(summaryBlock(run));
       block = chartBlock(run, cfg, { onChange: save });
       body.append(block.el);

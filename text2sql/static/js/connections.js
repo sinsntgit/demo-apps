@@ -75,9 +75,9 @@ export async function connectionsView(root) {
       h('div', { class: 'grid2' }, field('Description', desc), field('Currency of amounts', currencySel, 'used by reports: amounts in different currencies are never added up')),
       h('div', { class: 'grid2' }, field('Industry', industrySel, 'arranges executive reports: their sections and key figures (Admin → Report industries)'), h('div', {})),
       h('h3', { style: 'margin-top:16px' }, 'Connection'), fieldsEl,
-      type === 'files' ? h('p', { class: 'small dim' }, 'Leave the folder blank to upload files through the browser (“Files” button). Each CSV file and Excel sheet becomes a table.') : h('p', { class: 'small dim' }, 'Credentials are encrypted at rest. Use a database account that only has SELECT permission.'),
+      type === 'files' ? h('p', { class: 'small dim' }, 'Leave the folder blank to upload files through the browser (“Files” button). Each CSV file and Excel sheet becomes a table.') : h('p', { class: 'small dim' }, 'Credentials are encrypted at rest. Use an account that can only read: SELECT permission in an SQL database, the “reader” role in Neo4j.'),
       h('h3', { style: 'margin-top:16px' }, 'Access & privacy'), active, restricted,
-      field('Masked columns', masked, 'one name or pattern per line; values are hidden in results'), samples, field('Sample-value columns', sampleCols, 'table.column, one per line; applied at the next schema sync')),
+      field('Masked columns', masked, 'one name or pattern per line; values are hidden in results (Neo4j: property names, hidden in nodes, relationships and tables)'), samples, field('Sample-value columns', sampleCols, 'table.column, one per line; applied at the next schema sync (not used for Neo4j)')),
     { wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
       const payload = { name: name.value, description: desc.value, db_type: type, config: cfg, is_active: active.input.checked, restricted: restricted.input.checked,
         allow_samples: samples.input.checked, sample_columns: lines(sampleCols), masked_columns: lines(masked), currency, industry };

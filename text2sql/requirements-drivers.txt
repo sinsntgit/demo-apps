@@ -4,3 +4,4 @@ pymysql>=1.1                # MySQL, SingleStore
 pymssql>=2.3                # Microsoft SQL Server
 oracledb>=2.2               # Oracle (thin mode, no client libraries needed)
 snowflake-sqlalchemy>=1.6   # Snowflake
+neo4j>=5                    # Neo4j graph databases (read-only; Bolt)

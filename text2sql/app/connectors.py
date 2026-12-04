@@ -43,6 +43,11 @@ DB_TYPES = {
         F("role", "Role"), F("schemas", "Schemas (comma separated)", placeholder="PUBLIC")]},
     "files": {"label": "Excel / CSV folder", "driver": "duckdb", "fields": [
         F("folder", "Folder path on the server", placeholder="leave blank to upload files here")]},
+    # graph database: queried with Cypher, read-only (app/neo4j_conn.py, app/cypherguard.py)
+    "neo4j": {"label": "Neo4j (graph)", "driver": "neo4j", "fields": [
+        F("uri", "Address", required=True, placeholder="neo4j://127.0.0.1:7687"),
+        F("database", "Database", placeholder="leave blank for the default database"),
+        F("username", "Username", placeholder="neo4j"), F("password", "Password", type="password", secret=True)]},
     # not a database: two or more data models answered together (app/matching.py, routers/combined.py)
     "combined": {"label": "Combined data model", "driver": "", "fields": []},
 }
@@ -50,7 +55,7 @@ DEFAULT_PORT = {"postgres": 5432, "mysql": 3306, "singlestore": 3306, "mssql": 1
 DIALECT_NAME = {
     "postgres": "PostgreSQL", "mysql": "MySQL", "singlestore": "SingleStore (MySQL-compatible)",
     "mssql": "Microsoft SQL Server (T-SQL)", "oracle": "Oracle", "snowflake": "Snowflake", "files": "DuckDB",
-    "combined": "DuckDB",
+    "combined": "DuckDB", "neo4j": "Cypher (Neo4j)",
 }
 NOT_A_SOURCE = "A combined data model has no database of its own: it uses the data models it combines."
 SECRET_FIELDS = {"password"}
@@ -137,6 +142,11 @@ def forget(conn_id):
         for k in [k for k in _engines if k[0] == conn_id]:
             _engines.pop(k).dispose()
         _duck.pop(conn_id, None)
+    try:                                   # a changed Neo4j address / password must not reuse the old connection
+        from . import neo4j_conn
+        neo4j_conn.forget()
+    except Exception:
+        pass
 
 
 # Read-only sessions, the database's own guarantee behind the SQL check: if one cannot be switched on, the query is refused
@@ -324,6 +334,8 @@ def run_query(conn, cfg: dict, sql: str, max_rows: int, timeout_s: int) -> dict:
     """Run an already-guarded SELECT. Returns {columns, rows, truncated, ms}."""
     if conn.db_type == "combined":
         raise ConnectorError(NOT_A_SOURCE)
+    if conn.db_type == "neo4j":
+        return _run_neo4j(cfg, sql, max_rows, timeout_s)
     def work():
         t0 = time.time()
         if conn.db_type == "files":
@@ -402,9 +414,45 @@ _WRITE_PROBE = {
 }
 
 
+def _run_neo4j(cfg, cypher, max_rows, timeout_s):
+    from . import neo4j_conn
+    try:
+        r = neo4j_conn.run(cfg, cypher, max_rows + 1, timeout_s)
+    except neo4j_conn.Neo4jError as e:
+        raise ConnectorError(str(e))
+    out = _package(r["names"], r["rows"], max_rows, r["ms"])
+    out["truncated"] = out["truncated"] or r["truncated"]
+    out["graph"] = r["graph"]
+    return out
+
+
+def _neo4j_schema(cfg, timeout_s):
+    from . import neo4j_conn
+    try:
+        raw = neo4j_conn.introspect(cfg, timeout_s)
+    except neo4j_conn.Neo4jError as e:
+        raise ConnectorError(str(e))
+    tables = []
+    for lab in raw["labels"]:
+        tables.append({"schema": None, "name": lab["label"], "type": "node", "fks": [],
+                       "comment": f"Node label ({lab['count']} nodes)" if lab["count"] is not None else "Node label",
+                       "columns": [{"name": p["name"], "type": p["type"], "nullable": True, "pk": False, "comment": ""}
+                                   for p in lab["properties"]]})
+    for rel in raw["relationship_types"]:
+        joins = "; ".join(f"(:{j['from']})-[:{rel['type']}]->(:{j['to']})" for j in rel["joins"])
+        tables.append({"schema": None, "name": rel["type"], "type": "relationship", "fks": [],
+                       "comment": "Relationship type" + (f" {joins}" if joins else ""),
+                       "columns": [{"name": p["name"], "type": p["type"], "nullable": True, "pk": False, "comment": ""}
+                                   for p in rel["properties"]]})
+    return {"tables": tables, "graph": raw}
+
+
 def write_access(conn, cfg) -> dict:
     """Could this database account change data, structure or descriptions if AskData ever let a statement through?
     {"can_write": True | False | None (not known), "detail": "..."}. Read-only probes of the account's own privileges."""
+    if conn.db_type == "neo4j":
+        from . import neo4j_conn
+        return neo4j_conn.write_access(cfg)
     if conn.db_type == "files":
         return {"can_write": False, "detail": "Files are read into memory; AskData never changes them."}
     sql = _WRITE_PROBE.get(conn.db_type)
@@ -451,6 +499,12 @@ def write_access(conn, cfg) -> dict:
 def test(conn, cfg) -> str:
     if conn.db_type == "combined":
         raise ConnectorError(NOT_A_SOURCE)
+    if conn.db_type == "neo4j":
+        from . import neo4j_conn
+        try:
+            return neo4j_conn.test(cfg)
+        except neo4j_conn.Neo4jError as e:
+            raise ConnectorError(str(e))
     probe = {"oracle": "SELECT 1 FROM dual"}.get(conn.db_type, "SELECT 1")
     if conn.db_type == "files":
         con = _duck_db(conn.id, cfg)
@@ -465,6 +519,9 @@ def introspect(conn, cfg, timeout_s=120) -> dict:
     """Read table/column metadata (never row data, unless sample columns were opted in)."""
     if conn.db_type == "combined":
         raise ConnectorError(NOT_A_SOURCE)
+    if conn.db_type == "neo4j":
+        return _neo4j_schema(cfg, timeout_s)
+
     def work():
         tables = []
         if conn.db_type == "files":
@@ -552,7 +609,12 @@ def table_fqn(t) -> str:
 
 
 def table_ddl(t) -> str:
-    """Compact CREATE TABLE text used in prompts and shown in the UI."""
+    """Compact CREATE TABLE text used in prompts and shown in the UI (graph: node labels and relationship types)."""
+    if t.get("type") in ("node", "relationship"):
+        props = ", ".join(f"{c['name']}: {c['type']}" for c in t["columns"])
+        if t["type"] == "node":
+            return f"(:{t['name']} {{{props}}})" + (f"  -- {t['comment']}" if t.get("comment") else "")
+        return f"[:{t['name']} {{{props}}}]" + (f"  -- {t['comment']}" if t.get("comment") else "")
     fk_by_col = {}
     for fk in t.get("fks", []):
         if len(fk["columns"]) == 1:

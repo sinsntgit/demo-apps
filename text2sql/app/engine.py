@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 import concurrent.futures
 import contextvars
+import fnmatch
 import json
 
 from . import connectors, graph, llm, matching, predict, retrieval, rowfilter, security, sqlguard, summarize
@@ -39,6 +40,20 @@ Rules:
 {predictive}
 Reply with a single JSON object and nothing else:
 {{"sql": "<the query, or empty string>", "explanation": "<one or two sentences on how the query answers the question>", "followups": ["<3 natural next questions a business user might ask of this same data>"], "clarification": "<question for the user, only when sql is empty>"{analysis_key}}}"""
+
+CYPHER_SYSTEM = """You translate business questions into a single read-only Cypher query for a Neo4j graph database.
+
+Rules:
+- Use only the node labels, relationship types and property names in the schema provided. Never invent names. Relationship direction matters: follow the patterns shown in the schema.
+- Write one read-only statement (MATCH, OPTIONAL MATCH, WITH, UNWIND, RETURN, WHERE, ORDER BY, SKIP, LIMIT). Never CREATE, MERGE, SET, DELETE, REMOVE, DROP, LOAD CSV or CALL anything. No multiple statements.
+- To show how things connect (a graph / network / "who is related to whom" question), RETURN the nodes and relationships themselves (for example RETURN a, r, b, or a path); to count, rank or list, RETURN readable scalar columns with clear aliases and use aggregation (count, sum, avg, collect) with ORDER BY.
+- Unless the question asks for every row, end listings with LIMIT {max_rows}. Keep graph answers small (LIMIT 100 relationships or fewer).
+- Prefer the patterns in the verified example queries and follow the business documentation when it defines a term.
+- You never see the data. Do not guess literal property values that are not in the schema notes, documentation or examples; if a filter value is unknown, match case-insensitively (toLower(x) CONTAINS toLower('...')) or ask.
+- If the question cannot be answered from this schema, or is too ambiguous, do not write Cypher; ask one short clarifying question instead.
+
+Reply with a single JSON object and nothing else (the Cypher goes in the "sql" field):
+{{"sql": "<the Cypher query, or empty string>", "explanation": "<one or two sentences on how the query answers the question>", "followups": ["<3 natural next questions>"], "clarification": "<question for the user, only when sql is empty>", "analysis": null}}"""
 
 PREDICTIVE = """
 Predictive questions
@@ -243,12 +258,15 @@ def build_prompt(db: Session, conn: Connection, question: str, history: list[Que
     if history:
         tail.append("## Conversation so far (the new question may refer back to it)")
         for h in history[-3:]:
-            tail.append(f"Question: {h.question}\nSQL:\n{h.final_sql or h.generated_sql}")
+            tail.append(f"Question: {h.question}\n{'Cypher' if conn.db_type == 'neo4j' else 'SQL'}:\n{h.final_sql or h.generated_sql}")
     tail.append(f"## Question\n{question}")
 
-    system = SYSTEM.format(dialect=connectors.DIALECT_NAME[conn.db_type], max_rows=max_rows,
-                           predictive=PREDICTIVE.format() if predictive else "",
-                           analysis_key=', "analysis": <object as described above, or null>' if predictive else "") + "\n\n" + stable
+    if conn.db_type == "neo4j":
+        system = CYPHER_SYSTEM.format(max_rows=max_rows) + "\n\n" + stable
+    else:
+        system = SYSTEM.format(dialect=connectors.DIALECT_NAME[conn.db_type], max_rows=max_rows,
+                               predictive=PREDICTIVE.format() if predictive else "",
+                               analysis_key=', "analysis": <object as described above, or null>' if predictive else "") + "\n\n" + stable
     context["history_turns"] = min(len(history), 3)
     return system, "\n\n".join(tail), context
 
@@ -300,7 +318,8 @@ def _knowledge(db: Session, conn: Connection, question: str, earlier: list[str],
             chosen.append((t, d))
             used += len(d)
 
-    parts = ["## Database schema"]
+    parts = ["## Graph schema (node labels with their properties, relationship types with their properties)" if conn.db_type == "neo4j"
+             else "## Database schema"]
     if not chosen and not extra_ddl:
         parts.append("(no schema has been synced for this data model)")
     parts += [d for _, d in chosen]
@@ -329,6 +348,16 @@ def _knowledge(db: Session, conn: Connection, question: str, earlier: list[str],
 
 def _mask(conn: Connection, checked, res: dict):
     """Hide the values of masked columns in a result, in place."""
+    if conn.db_type == "neo4j":
+        _mask_graph(conn, res)
+        names = [c["name"] for c in res["columns"]]
+        masked = {i for i, n in enumerate(names) if any(fnmatch.fnmatch(n.lower(), p.lower().split(".")[-1]) for p in conn.masked_columns or [])}
+        for row in res["rows"]:
+            for i in masked:
+                row[i] = "••••••" if row[i] is not None else None
+        for i in masked:
+            res["columns"][i].update(type="string", masked=True, role="dimension")
+        return
     names = [c["name"] for c in res["columns"]]
     masked = sqlguard.masked_output_columns(checked, names, conn.masked_columns or [])
     for row in res["rows"]:
@@ -338,6 +367,48 @@ def _mask(conn: Connection, checked, res: dict):
     for i in masked:
         res["columns"][i].update(type="string", masked=True, role="dimension")
         res["columns"][i].pop("additive", None)
+
+
+def _guard(conn: Connection, text: str):
+    """Read-only check for the data model's language (SQL, or Cypher for a graph). Raises sqlguard.SQLBlocked."""
+    checked = sqlguard.check(text, conn.db_type)
+    if conn.db_type == "neo4j":
+        for pat in conn.masked_columns or []:   # a masked property may not be read, filtered on or returned by name
+            if any(fnmatch.fnmatch(p.lower(), pat.lower().split(".")[-1]) for p in checked.properties):
+                raise sqlguard.SQLBlocked(f"This query uses the property '{pat.split('.')[-1]}', which is masked on this data model.")
+    return checked
+
+
+def _filter(db, conn: Connection, checked, filters: list, user):
+    if conn.db_type != "neo4j":
+        return rowfilter.apply(checked, filters, conn.db_type, user)
+    if filters:
+        raise sqlguard.SQLBlocked("Row-level data filters cannot be applied to a graph data model yet, so graph queries are not "
+                                  "available to you on it. Ask an administrator.")
+    return checked.sql, []
+
+
+def _mask_graph(conn: Connection, res: dict):
+    """Masked properties (patterns on the data model) are hidden in nodes and relationships of a graph answer."""
+    pats = [p.lower().split(".")[-1] for p in conn.masked_columns or []]
+    if not pats:
+        return
+    hit = lambda k: any(fnmatch.fnmatch(k.lower(), p) for p in pats)   # noqa: E731
+    for o in [*res.get("graph", {}).get("nodes", []), *res.get("graph", {}).get("rels", [])]:
+        for k in list(o["props"]):
+            if hit(k):
+                o["props"][k] = "••••••"
+    for row in res["rows"]:
+        for i, v in enumerate(row):
+            if isinstance(v, str) and v.startswith('{"') and '"props"' in v:
+                try:
+                    o = json.loads(v)
+                    for k in list(o.get("props", {})):
+                        if hit(k):
+                            o["props"][k] = "••••••"
+                    row[i] = json.dumps(o, ensure_ascii=False)
+                except ValueError:
+                    pass
 
 
 def run_sql(db: Session, conn: Connection, sql: str, cfg: dict, user, spec: dict | None = None, plan: dict | None = None,
@@ -353,14 +424,16 @@ def run_sql(db: Session, conn: Connection, sql: str, cfg: dict, user, spec: dict
             raise planner.PlanError("This answer has no stored plan; ask the question again.")
         res = planner.run(db, conn, planner.clean(plan, planner.members_by_alias(db, conn)), cfg, user, cap)
     else:
-        checked = sqlguard.check(sql, conn.db_type)
+        checked = _guard(conn, sql)
         # the person's data filters, and (dashboards) the filters they picked on the page - negative ids, reported apart
-        to_run, applied = rowfilter.apply(checked, rowfilter.applicable(db, user, conn) + list(extra_filters or []), conn.db_type, user)
+        to_run, applied = _filter(db, conn, checked, rowfilter.applicable(db, user, conn) + list(extra_filters or []), user)
         res = connectors.run_query(conn, security.decrypt_json(conn.config_enc), to_run, cap, cfg["query_timeout_s"])
         _mask(conn, checked, res)
         res["filters"] = [i for i in applied if i > 0]
         res["picked_filters"] = [i for i in applied if i < 0]
     res["summary"] = summarize.summarize(res["columns"], res["rows"], res["truncated"])
+    if res.get("graph") is not None:
+        res["summary"] = summarize.graph_summary(res["graph"], res["columns"], res["rows"], res["truncated"], res["summary"])
     res["row_count"] = len(res["rows"])
     if spec:
         res["analysis"] = {"spec": spec, **analyse(spec, res["columns"], res["rows"])}
@@ -412,8 +485,8 @@ def execute(db: Session, run: QueryRun, conn: Connection, cfg: dict, model: LLMM
     while True:
         problem = None
         try:
-            checked = sqlguard.check(run.final_sql, conn.db_type)
-            to_run, applied = rowfilter.apply(checked, filters, conn.db_type, user)
+            checked = _guard(conn, run.final_sql)
+            to_run, applied = _filter(db, conn, checked, filters, user)
             res = connectors.run_query(conn, conn_cfg, to_run, cap, cfg["query_timeout_s"])
         except sqlguard.SQLBlocked as e:
             problem, status = str(e), "blocked"
@@ -456,9 +529,19 @@ def _sql_key(sql: str, db_type: str) -> str:
         return " ".join((sql or "").lower().split())
 
 
+_CYPHER_START = re.compile(r"^\s*(```(?:cypher)?\s*)?(match|optional\s+match|unwind|call|with)\b", re.I)
+
+
+def looks_like_cypher(conn: Connection, text: str) -> bool:
+    """A person typed a Cypher query into the Ask box of a graph data model (rather than a question in words)."""
+    return conn.db_type == "neo4j" and bool(_CYPHER_START.match(text)) and bool(re.search(r"\breturn\b", text, re.I)) and "(" in text
+
+
 def answer_source(db: Session, conn: Connection, run: QueryRun) -> dict:
     """Where an answer's SQL came from, shown with every answer: a demo stand-in model, a person's edit, the same SQL as a
     verified example, or written now by the AI model."""
+    if (run.context or {}).get("typed"):
+        return {"kind": "typed", "label": "Cypher typed by you"}
     if (run.context or {}).get("demo_model"):
         return {"kind": "demo", "label": "Demo stand-in model, not a real AI model"}
     if run.edited:
@@ -475,10 +558,16 @@ def _finish(run: QueryRun, res: dict, cfg: dict, spec: dict | None):
     run.status, run.error = "success", ""
     run.columns, run.row_count, run.truncated, run.db_ms = res["columns"], len(res["rows"]), res["truncated"], res["ms"]
     run.summary = summarize.summarize(res["columns"], res["rows"], res["truncated"])
+    if res.get("graph") is not None:
+        run.summary = summarize.graph_summary(res["graph"], res["columns"], res["rows"], res["truncated"], run.summary)
     if not run.chart:
         run.chart = summarize.suggest_chart(res["columns"], res["rows"])
     shown = res["rows"][:cfg["max_rows"]]                   # the data table shows (and stores) at most max_rows
     run._live_rows = shown                                  # for this response, even when nothing is stored
+    if res.get("graph") is not None:                        # Neo4j: the nodes and relationships behind the answer (capped)
+        run._live_graph = res["graph"]
+        if cfg["store_results"]:
+            run.context = {**(run.context or {}), "graph": res["graph"]}
     run.result_rows = shown if cfg["store_results"] else None
     if spec:
         outcome = analyse(spec, res["columns"], res["rows"])

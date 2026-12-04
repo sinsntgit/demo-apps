@@ -395,3 +395,39 @@ def summarize(columns: list[dict], rows: list[list], truncated: bool) -> dict:
         caveats.append(f"Some rows have no value for {', '.join(nulls[:3])}; they are left out of the figures above.")
     out["bullets"] = b + caveats
     return out
+
+
+# ---- graph answers (Neo4j) ----------------------------------------------------------
+def graph_summary(graph: dict, columns: list[dict], rows: list[list], truncated: bool, base: dict) -> dict:
+    """What a graph answer holds, in words: node types, relationship types and the best-connected nodes. Computed here from
+    the returned nodes and relationships; nothing is sent to a model. `base` is the ordinary summary of the table."""
+    nodes, rels = graph.get("nodes", []), graph.get("rels", [])
+    if not nodes:
+        return base
+    by_label: dict = {}
+    for n in nodes:
+        by_label[(n.get("labels") or ["(no label)"])[0]] = by_label.get((n.get("labels") or ["(no label)"])[0], 0) + 1
+    by_type: dict = {}
+    for r in rels:
+        by_type[r["type"]] = by_type.get(r["type"], 0) + 1
+    degree: dict = {}
+    for r in rels:
+        for k in (r["start"], r["end"]):
+            degree[k] = degree.get(k, 0) + 1
+    name = {n["id"]: next((str(n["props"][k]) for k in ("name", "title", "label", "id") if n["props"].get(k) not in (None, "")), (n.get("labels") or ["node"])[0]) for n in nodes}
+    top = sorted(degree.items(), key=lambda kv: -kv[1])[:3]
+    plural = lambda n, w: f"{n:,} {w}{'' if n == 1 else 's'}"      # noqa: E731
+    bullets = [f"Node types: " + ", ".join(f"{k} ({v})" for k, v in sorted(by_label.items(), key=lambda kv: -kv[1])[:6]) + "."]
+    if by_type:
+        bullets.append("Relationship types: " + ", ".join(f"{k} ({v})" for k, v in sorted(by_type.items(), key=lambda kv: -kv[1])[:6]) + ".")
+    if top and top[0][1] > 1:
+        bullets.append("Most connected: " + ", ".join(f"{name[k]} ({v} relationships)" for k, v in top if v > 1) + ".")
+    if graph.get("truncated") or truncated:
+        bullets.append("The answer is larger than what is drawn or listed here; only the first part is shown.")
+    out = dict(base)
+    out["headline"] = f"The answer holds {plural(len(nodes), 'node')} and {plural(len(rels), 'relationship')}."
+    out["bullets"] = bullets
+    gi = {i for i, v in enumerate(rows[0] if rows else []) if isinstance(v, str) and v.startswith(('{"id"', '{"nodes"'))}
+    gnames = {columns[i]["name"] for i in gi if i < len(columns)}
+    out["stats"] = [x for x in (base.get("stats") or []) if x.get("column") not in gnames]
+    return out

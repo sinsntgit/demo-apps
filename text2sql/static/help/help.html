@@ -583,6 +583,42 @@
 <p>Every bundled sample comes with a ready-made dashboard (Retail, SAP, FMCG, CRM, Manufacturing, Insurance, Logistics, SaaS, Hospital), made from the sample's verified questions in a chat of the first administrator called <i>&lt;title&gt; - sample questions</i>. Installations that are updated get them once; a sample dashboard you delete does not come back.</p>
 </section>
 
+<section id="graph" data-title="Graph data (Neo4j)">
+<h2>Graph data (Neo4j)</h2>
+<p>A <b>Neo4j</b> data model lets you ask questions of a graph database — people, products, accounts and the relationships between them — and see the answer as a <b>graph</b>, a <b>table</b>, a <b>chart</b> or a <b>summary</b>. It is read-only, like every other data model: nothing you ask, type or click can create, change or delete a node, a relationship or anything in the database.</p>
+<h3>Connecting</h3>
+<ol>
+<li><b>Data models → Connect a data source</b>, choose <b>Neo4j (graph)</b>.</li>
+<li><b>Address</b>: for example <code>neo4j://127.0.0.1:7687</code> (Neo4j Desktop on the same computer as AskData) or <code>neo4j+s://xxxx.databases.neo4j.io</code> (Aura). <b>Database</b> can stay blank for the default database. Enter the user name and password; the password is encrypted at rest and never shown again.</li>
+<li><b>Test connection</b>, then <b>Sync schema</b>. AskData reads the <i>node labels</i> (such as Person), the <i>relationship types</i> (such as WORKS_IN), their property names and types, and which labels each relationship joins. It never reads property values.</li>
+</ol>
+<p>Use a Neo4j user with the <b>reader</b> role if your edition has roles (Enterprise, Aura). Neo4j Community and Desktop have no roles; AskData still reads in read-only transactions and refuses any query that could change data, so the data cannot be changed through AskData either way.</p>
+<h3>Asking</h3>
+<ul>
+<li><b>In words</b> — “Who works on the Atlas Platform project?”. The AI model writes a Cypher query from the question and the graph schema (labels, relationship types, property names, your notes and verified examples). It never sees any data.</li>
+<li><b>In Cypher</b> — type or paste a query that starts with <code>MATCH</code> (or <code>OPTIONAL MATCH</code>, <code>WITH</code>, <code>UNWIND</code>, <code>CALL</code>) and has a <code>RETURN</code> straight into the Ask box. No AI model is used; the answer is labelled “Cypher typed by you”. You can also press <b>Edit Cypher</b> on any answer to change the query and run it again.</li>
+</ul>
+<p>Return nodes and relationships (<code>RETURN a, r, b</code> or a path) to get a graph; return plain columns (<code>RETURN d.name, count(p)</code>) to get a table you can chart.</p>
+<h3>The graph view</h3>
+<figure><img src="/static/help/img/neo4j-graph.png" alt="A graph answer: the summary, then three people joined by KNOWS relationships, with the graph panel on the right"><figcaption>A graph answer: the summary on top, the graph below, the Graph / Chart / Table / Summary views on the right.</figcaption></figure>
+<ul>
+<li><b>Click a node</b> to see all its labels, its id and <b>every property</b>, and how many relationships of each type it has (outgoing → / incoming ←). <b>Click a line</b> to see the relationship type, the two nodes it joins and <b>all its properties</b>.</li>
+<li><b>Select several</b> nodes (hold Shift while clicking, or drag a box on an empty part): the panel compares their properties side by side and lists the relationships <b>between</b> them, each with its type and properties. <b>Show relationships between them</b> draws any that are not on screen yet.</li>
+<li><b>Expand</b> (the button, or double-click a node) adds what the node is connected to. <b>Collapse</b> (the button, or double-click again) removes what that expansion brought in, including the sub-nodes it brought in, but keeps anything that was part of the answer or was reached from another expanded node.</li>
+<li><b>Node types</b> under the graph: click a type to hide or show it. <b>Layout</b> changes how the graph is arranged; <b>Fit</b> and <b>Reset</b> bring the view back; <b>Image (PNG)</b> saves it.</li>
+</ul>
+<figure><img src="/static/help/img/neo4j-multi.png" alt="Two selected nodes compared side by side with the relationship between them listed with its properties"><figcaption>Two nodes selected: their properties side by side and the relationship between them with its own properties (the salary is masked).</figcaption></figure>
+<p>Expand, details and relationships are fixed read-only lookups run on the server for the node ids you clicked. They obey the same access rules, masking and audit log as a question.</p>
+<h3>Privacy and limits</h3>
+<ul>
+<li><b>Masked columns</b> work on property names: list <code>salary</code> and that property is hidden (••••••) in the graph, the property panel and the table, and a query that reads it by name is refused.</li>
+<li><b>Row filters are not available for graph data models yet.</b> If an administrator has set a data filter for you on a graph data model, graph questions are refused for you rather than run without it.</li>
+<li>Only the first part of a very large graph is drawn (up to 300 nodes and 600 relationships); the answer says when it is cut. Each query has the same time limit as other data models.</li>
+<li>Graph answers cannot be added to reports or dashboards yet, and “see the records behind this figure” is not offered. Export the table (CSV / Excel) instead.</li>
+<li><b>Try it:</b> <code>sample_data/neo4j/company_graph.cypher</code> creates a small invented company graph (people, departments, projects, clients) to paste into Neo4j Browser; <code>questions.md</code> next to it lists questions to ask.</li>
+</ul>
+</section>
+
 <section id="security" data-title="Security &amp; 2FA">
 <h2>Your account, password and two-factor authentication</h2>
 <p>Click your name at the bottom of the left menu to open <b>My account</b>.</p>
@@ -634,6 +670,7 @@
 <li><b>The audit log.</b> Every refused statement is recorded under Admin → Audit log as <i>query.blocked</i>, with who asked and why it was refused.</li>
 </ol>
 <figure><img src="/static/help/img/connection-readonly.png" alt="Test connection result on the Sample: CRM data model: OK, and a green Read-only badge"><figcaption>Test connection reports whether the account can change data.</figcaption></figure>
+<p><b>Neo4j (graph).</b> The same four layers, in Cypher: only a single read query is accepted (<code>CREATE</code>, <code>MERGE</code>, <code>SET</code>, <code>DELETE</code>, <code>REMOVE</code>, <code>DROP</code>, <code>FOREACH</code>, <code>LOAD CSV</code>, schema and user commands, <code>apoc.*</code> and every other procedure except read-only metadata ones are refused); every query runs in a read transaction that the Neo4j server itself enforces; the account's roles are shown by <b>Test connection</b> where Neo4j reports them; refusals are audited.</p>
 <p>SQL Server, SingleStore and Snowflake have no read-only session AskData can switch on: there, layers 1, 3 and 4 apply, and the account's own permissions are what stops a change at the database. Snowflake's privileges are not checked automatically — make sure its role has only <code>USAGE</code> and <code>SELECT</code>.</p>
 </section>
 
@@ -792,6 +829,7 @@
 <tr><td>SQL Server</td><td>Host, port (1433), database, username, password, schemas</td><td>SQL authentication. Schemas default to <code>dbo</code>.</td></tr>
 <tr><td>Oracle</td><td>Host, port (1521), service name, username, password, schemas / owners</td><td>Uses the service name (not SID). No Oracle client software is needed.</td></tr>
 <tr><td>Snowflake</td><td>Account identifier, username, password, database, warehouse, role, schemas</td><td>Account identifier looks like <code>orgname-accountname</code> (without <code>.snowflakecomputing.com</code>).</td></tr>
+<tr><td>Neo4j (graph)</td><td>Address (<code>neo4j://host:7687</code>), database, username, password</td><td>Queried in Cypher, read-only. See <a href="#/help/graph">Graph data (Neo4j)</a>.</td></tr>
 <tr><td>Excel / CSV folder</td><td>Folder path on the server — or leave blank and upload files</td><td>See below. Only a <b>platform administrator</b> can point a data model at a folder on the server (it could hold another company's files); company administrators upload the files instead.</td></tr>
 </table>
 <h3>Use a read-only database account</h3>
