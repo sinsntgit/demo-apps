@@ -125,7 +125,7 @@ export async function graphTab(el, ctx) {
   const mapRow = m => {
     const s = st?.maps?.find(x => x.id === m.id);
     return h('tr', {},
-      h('td', {}, h('b', {}, clsLabel(ctx, m.class)), m.ai ? h('span', { class: 'badge warn', style: 'margin-left:6px', title: 'Proposed automatically: check it, then confirm' }, 'draft') : null),
+      h('td', { style: 'white-space:nowrap;vertical-align:top' }, h('b', {}, clsLabel(ctx, m.class)), m.ai ? h('span', { class: 'badge warn', style: 'margin-left:6px', title: 'Proposed automatically: check it, then confirm' }, 'draft') : null),
       h('td', { class: 'small' }, m.table, h('div', { class: 'dim' }, g.sources.find(d => d.id === m.source)?.name || ''),
         m.where.column ? h('div', { class: 'dim' }, `only rows where ${m.where.column} = “${m.where.value}”`) : null),
       h('td', { class: 'small' }, m.key || h('span', { class: 'dim' }, 'row number'), m.label ? h('div', { class: 'dim' }, `named by ${m.label}`) : null),
@@ -343,12 +343,12 @@ function explorerCard(ctx, g) {
 function neo4jRow(ctx, g, redraw) {
   const n = g.neo4j;
   if (!n) return null;
-  const dep = n.deployed, box = (...x) => h('div', { class: 'stack', style: 'gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:8px' }, h('div', { class: 'small', style: 'font-weight:600' }, 'Neo4j'), ...x);
+  const dep = n.deployed, box = (...x) => h('div', { class: 'stack', style: 'gap:6px;padding:10px 12px;border:1px solid var(--border);border-radius:8px' }, h('div', { class: 'small', style: 'font-weight:600' }, 'Neo4j'), ...x);
   const where = dep ? `${dep.store} · database “${dep.database}” · ${dep.nodes.toLocaleString()} nodes, ${dep.relationships.toLocaleString()} relationships · ${fmtTime(dep.at)}` : '';
   if (!g.can_edit) return dep ? box(h('div', { class: 'small muted' }, 'A copy of this graph is in Neo4j: ' + where)) : null;
   if (!n.stores.length && !dep) return box(h('div', { class: 'small muted' }, 'To query this graph with Cypher in Neo4j (for example from another application), choose a Neo4j server here.' + (state.me.role === 'admin' ? '' : ' None has been added yet: ask an administrator (Admin › Graph stores).')),
     state.me.role === 'admin' ? h('div', {}, h('button', { class: 'btn sm primary', onclick: async () => { const { storeModal } = await import('./admin.js'); storeModal(null, redraw); } }, '＋ New Neo4j server')) : null);
-  const put = async (store_id, auto) => { try { await api('PUT', `/api/ontologies/${ctx.id}/graph/neo4j`, { store_id: store_id ? Number(store_id) : null, auto }); redraw(); } catch (e) { fail(e); redraw(); } };
+  const put = async (store_id, auto) => { try { await api('PUT', `/api/ontologies/${ctx.id}/graph/neo4j`, { store_id: store_id ? (String(store_id).startsWith('ds:') ? store_id : Number(store_id)) : null, auto }); redraw(); } catch (e) { fail(e); redraw(); } };
   const sel = select([['', 'Not copied to Neo4j'], ...n.stores.map(x => [x.id, `${x.name} — ${x.uri} · database ${x.database}${x.others.length ? ` (${x.others.length} other graph${x.others.length > 1 ? 's' : ''})` : ' (empty)'}`])], n.store_id || '', v => put(v, v ? n.auto : false), { class: 'inline' });
   const chosen = n.stores.find(x => x.id === n.store_id);
   const addServer = state.me.role === 'admin' ? h('button', { class: 'btn sm', title: 'Add another Neo4j server or database to choose from', onclick: async () => { const { storeModal } = await import('./admin.js'); storeModal(null, redraw); } }, '＋ New Neo4j server') : null;
@@ -365,7 +365,8 @@ function neo4jRow(ctx, g, redraw) {
     if (!await confirmDialog('Remove the copy from Neo4j?', 'Everything of this graph is deleted from the Neo4j database. Nothing else in it is touched, and the knowledge graph here stays.', 'Remove')) return;
     try { await api('POST', `/api/ontologies/${ctx.id}/graph/neo4j/remove`); toast('Removing the copy from Neo4j…'); await ctx.reload(); } catch (e) { fail(e); }
   } }, 'Remove from Neo4j') : null;
-  return box(h('div', { class: 'row wrap' }, sel, addServer, n.store_id ? auto : null, h('span', { class: 'spacer' }), rm, deploy), note,
+  sel.style.flex = '1 1 360px'; sel.style.minWidth = '260px';
+  return box(h('div', { class: 'row wrap' }, sel, addServer), h('div', { class: 'row wrap', style: 'align-items:center' }, n.store_id ? auto : null, h('span', { class: 'spacer' }), rm, deploy), note,
     dep ? h('div', { class: 'small muted' }, 'In Neo4j: ' + where + ' · graph id ', h('code', {}, dep.kg)) : h('div', { class: 'small muted' }, 'Choose a server, then copy: the graph is written to Neo4j as nodes and relationships, with the ontology beside it as a schema layer.'),
     n.behind ? h('div', { class: 'banner warn' }, 'The graph has been built again since it was copied. Copy it again to bring Neo4j up to date.') : null);
 }
@@ -381,7 +382,7 @@ function storageRow(ctx, g, redraw) {
     } catch (e) { fail(e); }
   };
   const live = g.storage === 'live';
-  return h('div', { class: 'stack', style: 'gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:8px' },
+  return h('div', { class: 'stack', style: 'gap:6px;padding:10px 12px;border:1px solid var(--border);border-radius:8px' },
     h('div', { class: 'small', style: 'font-weight:600' }, 'Where the data lives'),
     h('label', { class: 'check' }, h('input', { type: 'radio', name: 'kg-storage', checked: !live, onchange: () => save('stored') }),
       h('span', {}, 'A copy on this server', h('div', { class: 'small dim' }, 'Fast. The data is as it was at the last build — build again, or schedule nightly or weekly rebuilds.'))),

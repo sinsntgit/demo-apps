@@ -16,10 +16,10 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import builder, exports, kg, kgdocs, kg_neo4j, security
+from .. import builder, datasources as dsrc, exports, kg, kgdocs, kg_neo4j, security
 from ..db import SessionLocal, get_db, now
 from ..deps import RANK, audit, current_user, get_ontology, get_settings, level
-from ..models import GraphStore, Job, KnowledgeGraph, Ontology, TestRun, User
+from ..models import DataSource, GraphStore, Job, KnowledgeGraph, Ontology, TestRun, User
 from .ontologies import _active_job, _get_test, _job, _launch, _model
 
 router = APIRouter(prefix="/api", tags=["knowledge graph"])
@@ -102,10 +102,19 @@ def _neo4j_state(db, user, rec) -> dict:
             continue
         o2 = db.get(Ontology, r.ontology_id)
         holders.setdefault(where[d["store_id"]], []).append(o2.name if o2 and level(db, user, o2) else "a graph you cannot open")
-    stores = [{"id": g.id, "name": g.name, "uri": g.uri, "database": g.database, "others": sorted(holders.get((g.uri, g.database), []))} for g in all_stores]
+    tag = dsrc.STORE_TAG
+    stores = [{"id": g.id, "name": g.name, "uri": g.uri, "database": g.database, "others": sorted(holders.get((g.uri, g.database), []))}
+              for g in all_stores if tag not in g.name]
+    for ds in db.scalars(select(DataSource).where(DataSource.kind == "graph").order_by(DataSource.name)):      # Neo4j data sources the person manages
+        if dsrc.level(db, user, ds) == "manage":
+            c = dsrc.config(ds)
+            key = (kg_neo4j.check_uri(c["host"]) if c.get("host") else "", c.get("database") or "neo4j")
+            stores.append({"id": f"ds:{ds.id}", "name": f"{ds.name} (data source)", "uri": key[0], "database": key[1], "others": sorted(holders.get(key, []))})
+    chosen = next((g for g in all_stores if g.id == n.get("store_id")), None)
+    chosen_id = f"ds:{chosen.name.rsplit(tag, 1)[1]}" if chosen and tag in chosen.name else n.get("store_id")
     dep = n.get("deployed")
     behind = bool(dep and rec and rec.built_at and dep.get("built_at") != rec.built_at.isoformat())
-    return {"stores": stores if user.role != "viewer" else [], "store_id": n.get("store_id"), "auto": bool(n.get("auto")), "deployed": dep,
+    return {"stores": stores if user.role != "viewer" else [], "store_id": chosen_id, "auto": bool(n.get("auto")), "deployed": dep,
             "behind": behind, "live": bool(rec and kg.is_live(rec))}
 
 
@@ -192,7 +201,7 @@ def build(oid: int, request: Request, user: User = Depends(current_user), db: Se
 
 
 class Neo4jIn(BaseModel):
-    store_id: int | None = None
+    store_id: int | str | None = None            # a server entry's id, or "ds:<id>" for a Neo4j data source
     auto: bool = False
 
 
@@ -203,15 +212,26 @@ def set_neo4j(oid: int, body: Neo4jIn, request: Request, user: User = Depends(cu
     rec = kg.record(db, oid, create=True)
     _need_data(db, user, o, rec)
     cur = dict(rec.neo4j or {})
-    store = db.get(GraphStore, body.store_id) if body.store_id else None
-    if body.store_id and (not store or not store.enabled):
+    sid = body.store_id
+    if isinstance(sid, str):
+        if sid.startswith("ds:") and sid[3:].isdigit():
+            ds = dsrc.get(db, user, int(sid[3:]), "manage")
+            if ds.kind != "graph":
+                raise HTTPException(400, "That data source is not a Neo4j database.")
+            sid = dsrc.sync_store(db, ds, user.email).id
+        elif sid.isdigit():
+            sid = int(sid)
+        else:
+            raise HTTPException(400, "That Neo4j server is not available.")
+    store = db.get(GraphStore, sid) if sid else None
+    if sid and (not store or not store.enabled):
         raise HTTPException(400, "That Neo4j server is not available.")
-    if cur.get("deployed") and body.store_id != cur.get("store_id"):
+    if cur.get("deployed") and sid != cur.get("store_id"):
         raise HTTPException(409, "A copy of this graph is in Neo4j. Remove it first, then choose another server.")
     if body.auto and kg.is_live(rec):
         raise HTTPException(400, "A live knowledge graph keeps no copy, so there is nothing to copy to Neo4j.")
-    rec.neo4j = {**cur, "store_id": body.store_id, "auto": bool(body.auto and body.store_id)}
-    audit(db, request, user, "graph.neo4j_target", o.name, f"{store.name if store else 'none'}; automatic: {bool(body.auto and body.store_id)}")
+    rec.neo4j = {**cur, "store_id": sid, "auto": bool(body.auto and sid)}
+    audit(db, request, user, "graph.neo4j_target", o.name, f"{store.name if store else 'none'}; automatic: {bool(body.auto and sid)}")
     db.commit()
     return _state(db, user, o)
 
@@ -222,6 +242,7 @@ def _start_neo4j(db, request, user, o, rec, action: str):
     store = db.get(GraphStore, n.get("store_id") or 0)
     if not store or not store.enabled:
         raise HTTPException(400, "Choose a Neo4j server first.")
+    dsrc.resync(db, store)
     if action == "deploy" and (rec.status != "ready" or not rec.store or kg.is_live(rec)):
         raise HTTPException(400, "Build the knowledge graph first. Only a stored graph can be copied to Neo4j (a live graph keeps nothing).")
     if _active_job(db, o.id):

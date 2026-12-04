@@ -103,6 +103,33 @@ def relink(db: Session, ds: DataSource):
         i.note = _table_note(p)
 
 
+STORE_TAG = " · data source #"
+
+
+def sync_store(db: Session, ds: DataSource, by: str = ""):
+    """A Neo4j data source used as the place to copy a knowledge graph to: kept as a server entry (named after the data source,
+    marked with its number) holding the same address, user, database and (encrypted) password. Refreshed each time it is used."""
+    from .models import GraphStore
+    cfg = config(ds)
+    name = f"{ds.name}{STORE_TAG}{ds.id}"
+    g = db.scalar(select(GraphStore).where(GraphStore.name.like(f"%{STORE_TAG}{ds.id}")))
+    if not g:
+        g = GraphStore(name=name, kind="neo4j", created_by=by)
+        db.add(g)
+    g.name, g.uri, g.username, g.database, g.enabled = name, cfg.get("host", ""), cfg.get("user", ""), cfg.get("database") or "neo4j", True
+    g.password_enc = security.encrypt(cfg["password"]) if cfg.get("password") else ""
+    db.flush()
+    return g
+
+
+def resync(db: Session, store) -> None:
+    """Bring a server entry that stands for a Neo4j data source up to date with it (the data source may have been edited)."""
+    if STORE_TAG in (store.name or ""):
+        ds = db.get(DataSource, int(store.name.rsplit(STORE_TAG, 1)[1] or 0)) if store.name.rsplit(STORE_TAG, 1)[1].isdigit() else None
+        if ds and ds.kind == "graph":
+            sync_store(db, ds)
+
+
 def graph_store(ds: DataSource):
     """A graph data source's connection in the shape kg_neo4j expects."""
     from types import SimpleNamespace

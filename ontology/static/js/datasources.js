@@ -19,7 +19,7 @@ export async function dataSourcesView(root, arg) {
     h('div', { class: 'meta' }, h('span', {}, h('b', {}, d.tables), ' tables'), h('span', {}, h('b', {}, d.documents), ' documents'), h('span', {}, h('b', {}, d.used_by), ' ontologies'),
       h('span', { style: 'margin-left:auto' }, d.refreshed_at ? ago(d.refreshed_at) : '')));
   fill(root, h('div', { class: 'page' },
-    h('div', { class: 'page-head' }, h('div', { style: 'flex:1;min-width:260px' }, h('h1', {}, 'Data sources'),
+    h('div', { class: 'page-head', style: 'align-items:flex-start' }, h('div', { style: 'flex:1;min-width:260px' }, h('h1', {}, 'Data sources'),
       h('div', { class: 'muted', style: 'margin-top:4px' }, 'Databases, datasets and documents that ontologies are built from. Set one up once — its tables are profiled and its documents read — then build as many ontologies from it as you need.')),
       data.can_create ? h('button', { class: 'btn primary', onclick: () => createForm(data.db_types) }, '＋ New data source') : null),
     data.items.length ? h('div', { class: 'cards' }, data.items.map(card)) : h('div', { class: 'card empty' }, h('p', {}, 'No data sources yet.'),

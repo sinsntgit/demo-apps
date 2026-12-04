@@ -1063,6 +1063,9 @@ def _graph(ctx: Ctx, o: Ontology, cfg: dict):
         from . import kg_neo4j
         from .models import GraphStore
         store = ctx.db.get(GraphStore, auto["store_id"])
+        if store:
+            from . import datasources
+            datasources.resync(ctx.db, store)
         if store and store.enabled:
             rec.status = "ready"
             try:
@@ -1082,6 +1085,9 @@ def _neo4j(ctx: Ctx, o: Ontology, cfg: dict):
     rec = kg.record(ctx.db, o.id)
     cur = dict((rec.neo4j if rec else None) or {})
     store = ctx.db.get(GraphStore, int(ctx.job.params.get("store_id") or cur.get("store_id") or 0))
+    if store:
+        from . import datasources
+        datasources.resync(ctx.db, store)
     if not rec or not store or not store.enabled:
         raise Stop("The Neo4j server chosen for this graph is no longer available.")
     try:

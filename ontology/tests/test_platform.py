@@ -1024,6 +1024,21 @@ def test_knowledge_graph_to_neo4j(admin, monkeypatch):
     c.post(f"/api/ontologies/{oid}/graph/match", headers=H, json={})
     g = c.get(f"/api/ontologies/{oid}/graph").json()
     assert g["neo4j"]["stores"] == [{"id": st["id"], "name": "Local Neo4j", "uri": "neo4j://127.0.0.1:7687", "database": "neo4j", "others": []}] and g["neo4j"]["deployed"] is None
+    # a Neo4j data source can be chosen as the place to copy to (kept as a server entry, refreshed from the data source)
+    from app import datasources as _ds
+    fakegraph = _FakeGraphDB()
+    monkeypatch.setattr(kg_neo4j, "open_driver", lambda store: fakegraph)
+    nds = c.post("/api/datasources", headers=H, json={"name": "My Neo4j", "kind": "graph", "host": "neo4j://127.0.0.1:7687", "database": "neo4j", "user": "neo4j", "password": "pw!"})
+    monkeypatch.setattr(kg_neo4j, "open_driver", lambda store: fake)
+    assert nds.status_code == 200, nds.text
+    listed = c.get(f"/api/ontologies/{oid}/graph").json()["neo4j"]["stores"]
+    assert [x["name"] for x in listed] == ["Local Neo4j", "My Neo4j (data source)"] and listed[1]["id"] == f"ds:{nds.json()['id']}"
+    assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": "ds:99999"}).status_code == 404
+    assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": f"ds:{nds.json()['id']}"}).status_code == 200
+    assert c.get(f"/api/ontologies/{oid}/graph").json()["neo4j"]["store_id"] == f"ds:{nds.json()['id']}"
+    assert [x["name"] for x in c.get(f"/api/ontologies/{oid}/graph").json()["neo4j"]["stores"]] == ["Local Neo4j", "My Neo4j (data source)"]   # not listed twice
+    c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": None})
+    assert c.delete(f"/api/datasources/{nds.json()['id']}", headers=H).status_code == 200
     assert c.post(f"/api/ontologies/{oid}/graph/neo4j/deploy", headers=H).status_code == 400            # no server chosen
     assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": 9999}).status_code == 400
     assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": st["id"], "auto": False}).status_code == 200
