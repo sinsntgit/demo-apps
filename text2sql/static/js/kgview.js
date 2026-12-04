@@ -139,7 +139,7 @@ export function graphBlock(run, ctx = {}) {
   const collapseSel = () => {
     const sel = cy.nodes(':selected').map(n => n.id());
     const open = sel.filter(i => cy.getElementById(i).hasClass('expanded'));
-    if (!open.length) return toast('Select an expanded node to collapse it.');
+    if (!open.length) return toast(cy.nodes('.expanded').length ? 'That node is not expanded (it shows a +). Select a node that shows a −, then collapse.' : 'Nothing is expanded yet. Double-click a node (it shows a +) to expand it; it then shows a −.');
     open.forEach(collapse);
     relayout(true); afterChange(); showPanel();
   };
@@ -166,7 +166,7 @@ export function graphBlock(run, ctx = {}) {
       h('h4', { style: 'margin:0' }, 'The graph'),
       h('p', { class: 'small muted', style: 'margin:0' }, `${nodes.length} node${nodes.length === 1 ? '' : 's'}, ${edges.length} relationship${edges.length === 1 ? '' : 's'}${run.graph.truncated ? ' · the answer was larger than the view, so only the first part is drawn' : ''}.`),
       h('ul', { class: 'small', style: 'margin:0;padding-left:18px' }, Object.entries(byType).sort((a, b) => b[1] - a[1]).map(([t, c]) => h('li', {}, h('b', {}, t), ` × ${c}`))),
-      h('p', { class: 'small muted', style: 'margin:0' }, 'Click a node or a line to see all its properties. Shift-click or drag a box to select several. Double-click a node to expand it (show what it is connected to); double-click again to collapse.'));
+      h('p', { class: 'small muted', style: 'margin:0' }, 'Click a node or a line to see all its properties. Shift-click or drag a box to select several. Double-click a node to expand it (show what it is connected to); double-click again to collapse. A + before a name means it can be expanded; a − means it is expanded.'));
   }
 
   function nodeCard(n, open) {
@@ -269,7 +269,7 @@ export function graphBlock(run, ctx = {}) {
     cy = cytoscape({
       container: canvas, boxSelectionEnabled: true, wheelSensitivity: 0.25, minZoom: 0.1, maxZoom: 3,
       elements: [], style: [
-        { selector: 'node', style: { 'background-color': n => colourOf(n.data('kind')), label: 'data(label)', color: text, 'font-size': 10, 'text-valign': 'bottom', 'text-margin-y': 4, width: 26, height: 26, 'border-width': 2, 'border-color': n => colourOf(n.data('kind')), 'text-wrap': 'ellipsis', 'text-max-width': 90 } },
+        { selector: 'node', style: { 'background-color': n => colourOf(n.data('kind')), label: n => (live ? (n.hasClass('expanded') ? '− ' : '+ ') : '') + n.data('label'), color: text, 'font-size': 10, 'text-valign': 'bottom', 'text-margin-y': 4, width: 26, height: 26, 'border-width': 2, 'border-color': n => colourOf(n.data('kind')), 'text-wrap': 'ellipsis', 'text-max-width': 90 } },
         { selector: 'node.expanded', style: { 'border-style': 'double', 'border-width': 5 } },
         { selector: 'node:selected', style: { 'border-color': '#ffb000', 'border-width': 4, 'overlay-opacity': 0 } },
         { selector: 'edge', style: { width: 1.6, 'line-color': line, 'target-arrow-color': line, 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', label: 'data(label)', 'font-size': 8, color: text, 'text-rotation': 'autorotate', 'text-background-color': theme() === 'dark' ? '#1c1c1a' : '#ffffff', 'text-background-opacity': 0.85, 'text-background-padding': 1 } },

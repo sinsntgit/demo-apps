@@ -355,6 +355,31 @@ export function emptyLegend(kinds) {
   return k.length ? h('div', { class: 'small dim empty-legend' }, 'In this table: 0 is a real zero', k.map(x => ` · ${EMPTY[x][0]} ${x === 'blank' ? 'blank, nothing recorded' : x === 'na' ? 'not applicable, nothing to work it out from' : 'hidden by policy'}`)) : null;
 }
 
+/** A table whose columns are values (not nodes) drawn as a graph: each value of "From" and "To" is a node, each row a line. Done in the browser, nothing is sent. */
+function rowsGraph(run, a, b, rel) {
+  const nodes = new Map(), rels = [], at = c => run.columns.findIndex(x => x.name === c);
+  const ia = at(a), ib = at(b), ir = rel ? at(rel) : -1;
+  const node = (col, v) => { const id = `v:${col}:${v}`; if (!nodes.has(id)) nodes.set(id, { id, labels: [col], props: { name: String(v) } }); return id; };
+  run.rows.slice(0, 600).forEach((r, i) => {
+    if (r[ia] == null || r[ib] == null || r[ia] === '' || r[ib] === '') return;
+    rels.push({ id: `e:${i}`, type: ir >= 0 && r[ir] != null ? String(r[ir]) : 'RELATED TO', start: node(a, r[ia]), end: node(b, r[ib]), props: {} });
+  });
+  return { nodes: [...nodes.values()].slice(0, 300), rels, truncated: run.rows.length > 600 || nodes.size > 300 };
+}
+function asGraph(run, done) {
+  const names = run.columns.map(c => c.name), pick = (i) => select(names, names[i] ?? names[0]);
+  const from = pick(0), to = pick(1), rel = select([['', '(none: all lines say RELATED TO)'], ...names.map(n => [n, n])], '');
+  modal('Show this table as a graph', h('div', { class: 'stack' },
+    h('p', { class: 'small muted', style: 'margin:0' }, 'Each value in the two columns becomes a node, and each row a line between them. Use it when the query returned names or values instead of whole nodes. It is drawn here only; it does not query the graph again.'),
+    field('From (nodes)', from), field('To (nodes)', to), field('Line text', rel, 'optional column that names the relationship')),
+    { actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: () => {
+      if (from.value === to.value) return toast('Choose two different columns.', true);
+      const g = rowsGraph(run, from.value, to.value, rel.value);
+      if (!g.nodes.length) return toast('Those columns have no values to draw.', true);
+      close(); done(g);
+    } }, 'Show graph')] });
+}
+
 /** The same readable label as plain text (for the PDF). */
 function graphText(v) {
   if (typeof v !== 'string' || v[0] !== '{' || !/^\{"(id|nodes)"/.test(v)) return null;
@@ -760,7 +785,7 @@ export function runCard(run, ctx = {}) {
     const all = [...run.columns.filter(c => !isMeasure(c)), ...run.columns.filter(isMeasure)].map(c => c.name);   // dimensions first
     const measureOpts = [...nums, [COUNT, 'Count of rows']];
     const canChart = run.rows.length > 0 && run.columns.length > 0;
-    const canGraph = hasGraph(run);
+    let canGraph = hasGraph(run), derived = false;     // derived: a graph drawn here from two columns of the table (no live expand)
     let view = cfg.view || (run.analysis ? 'table' : canGraph && run.graph.rels.length ? 'graph' : canChart && cfg.type !== 'table' ? 'chart' : 'table');
     if (view === 'chart' && !canChart) view = 'table';
     if (view === 'graph' && !canGraph) view = 'table';
@@ -789,11 +814,13 @@ export function runCard(run, ctx = {}) {
     function paint() {
       block?.destroy(); block = null;          // only the data chart: the predictive panel above keeps its charts
       fill(viewBtns, ...[['graph', 'Graph'], ['chart', 'Chart'], ['table', 'Table'], ['summary', 'Summary']].filter(v => (v[0] !== 'chart' || canChart) && (v[0] !== 'graph' || canGraph))
-        .map(([v, l]) => h('button', { class: 'btn sm' + (view === v ? ' active' : ''), onclick: () => setView(v) }, l)));
+        .map(([v, l]) => h('button', { class: 'btn sm' + (view === v ? ' active' : ''), onclick: () => setView(v) }, l)),
+        run.language === 'Cypher' && !canGraph && run.columns.length >= 2 && run.rows.length
+          ? h('button', { class: 'btn sm', title: 'Draw two of the columns as nodes joined by lines', onclick: () => asGraph(run, g => { run.graph = g; derived = true; canGraph = true; setView('graph'); }) }, '⛓ Show as graph') : null);
       fill(body);
       if (run.context?.filters?.length) body.append(h('p', { class: 'small', style: 'margin:0 0 8px' }, h('span', { class: 'badge warn', title: 'An administrator has limited which rows this person can see in this data model' }, ctx.readonly ? '🔒 Data filters were applied to this query' : '🔒 Your data filters are applied')));
       if (view === 'table') return body.append(dataTable(run, run.can_drill ? { drill: (row, i) => showRecords(run, row, i) } : {}));
-      if (view === 'graph') { block = graphBlock({ ...run, id: run.id }, { readonly: ctx.readonly }); return body.append(block.el); }
+      if (view === 'graph') { block = graphBlock({ ...run, id: run.id, connection_id: derived ? null : run.connection_id }, { readonly: ctx.readonly }); return body.append(block.el); }
       if (view === 'summary') return body.append(summaryBlock(run));
       block = chartBlock(run, cfg, { onChange: save });
       body.append(block.el);

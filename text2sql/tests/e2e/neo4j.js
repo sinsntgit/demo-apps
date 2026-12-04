@@ -79,6 +79,10 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await clickNode('Cara', { double: true });
     await page.waitForFunction(() => document.querySelector('.kg')._cy().nodes().filter(n => n.data('name') === 'Globex').length === 1, null, { timeout: 8000 });
     if (!(await status()).includes('4 nodes')) throw new Error('after expand: ' + await status());
+    const lab = n => page.evaluate(x => document.querySelector('.kg')._cy().nodes().filter(e => e.data('name') === x)[0].renderedStyle('label'), n);
+    if (!(await lab('Cara')).startsWith('− ') || !(await lab('Ann')).startsWith('+ ')) throw new Error('markers: ' + await lab('Cara') + ' / ' + await lab('Ann'));
+    await page.locator('.kg-canvas').click({ position: { x: 5, y: 5 } }); await page.click('.kg button:has-text("Collapse")');
+    await page.waitForSelector('.toast:has-text("shows a")', { timeout: 5000 });
     await page.locator('.kg').screenshot({ path: `${OUT}/neo4j-expanded.png` });
     await clickNode('Cara', { double: true });
     await page.waitForFunction(() => document.querySelector('.kg')._cy().nodes().filter(n => n.data('name') === 'Globex').length === 0, null, { timeout: 8000 });
@@ -123,6 +127,16 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
       if (!txt.includes('Graph') || !txt.includes('Table') || !txt.includes('Cypher') || txt.includes('"props"') || !txt.includes('(Person)')) throw new Error(view + ' pdf text: ' + txt.slice(0, 600));
       if (Number(imgs) < 1) throw new Error('no graph picture in the PDF (' + view + ')');
     }
+  });
+
+  await step('a Cypher answer made of plain values can be shown as a graph', async () => {
+    await page.fill('.composer textarea', 'MATCH (p:Person)-[:WORKS_AT]->(c:Company) RETURN p.name AS person, c.name AS company'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('.run')].some(r => r.innerText.includes('company') && r.innerText.includes('Show as graph')), null, { timeout: 30000 });
+    if (await page.locator('.run').last().locator('.kg').count()) throw new Error('a values-only answer must not open as a graph');
+    await page.locator('.run').last().locator('button:has-text("Show as graph")').click();
+    await page.click('.modal button:text-is("Show graph")');
+    await page.waitForFunction(() => { const c = [...document.querySelectorAll('.kg')].pop()?._cy?.(); return c && c.nodes().length === 5 && c.edges().length === 3; }, null, { timeout: 10000 });
+    await page.locator('.run').last().screenshot({ path: `${OUT}/neo4j-from-table.png` });
   });
 
   console.log(errors.length ? 'console errors: ' + errors.join(' | ') : 'console errors: none');
