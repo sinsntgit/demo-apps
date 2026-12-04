@@ -1,0 +1,57 @@
+id: dcat-catalog
+name: DCAT data catalogue
+industry: Government & public sector
+domain: Catalogues of datasets and data services, in the style of the W3C Data Catalog Vocabulary (DCAT) used by open-data portals worldwide
+scope: Catalogues, datasets, distributions (downloadable forms), data services, publishers, themes, licences, spatial and temporal coverage and update frequency.
+summary: A way to describe what data an organisation publishes. A Catalogue lists Datasets; each Dataset has one or more Distributions (a CSV file, an API) and is published by an agent under a licence, about a theme, covering a place and a period. A condensed starter model of DCAT, not the W3C recommendation itself.
+purpose: Gives open-data and data-governance teams a standard structure for portals, data inventories and cross-portal search.
+read: A Catalogue has Records and Datasets. A Dataset is available as Distributions, accessed through DataServices. Each has a publisher, licence and themes.
+in: Catalogues and records; Datasets and distributions; Data services; Publishers, licences, themes; Coverage and update frequency
+out: Data quality measurements; Access control; The data content itself
+std: dcat | high | Classes and properties follow DCAT version 3. | dcat:Catalog, dcat:Dataset, dcat:Distribution, dcat:DataService
+std: dcterms | medium | Titles, publishers and licences use Dublin Core terms. | dct:title, dct:publisher, dct:license
+std: skos | low | Themes are SKOS concepts. | skos:Concept
+== Catalogue | Catalogue | The collection.
+Catalogue | A curated collection of metadata about datasets and data services.
+  - title : string !
+  - description : string
+  - last modified : dateTime
+  > publisher > Agent 1 | | publishes catalogue
+  > lists dataset > Dataset * | | listed in
+  > lists service > DataService * | | listed in catalogue
+Agent | A person or organisation that publishes or maintains data.
+  - name : string !
+  - contact email : string
+== Data | Datasets | The data and its forms.
+Dataset | A collection of data published or curated by one agent and available in one or more forms.
+  - title : string !
+  - description : string
+  - issued : date
+  - modified : date
+  - update frequency : string
+  - temporal start : date
+  - temporal end : date
+  - spatial coverage : string
+  > published by > Agent 1 | | publishes dataset
+  > has distribution > Distribution * | | distribution of
+  > has theme > Theme * | | theme of
+  > licensed under > Licence ? | | licence of
+Distribution | A specific available form of a dataset, such as a CSV download or an API endpoint.
+  - format : string
+  - media type : string
+  - byte size : count
+  - download url : link
+  - access url : link
+  > served by > DataService ? | | serves distribution
+DataService | A service that gives access to data, such as a query API.
+  - title : string !
+  - endpoint url : link
+== Terms | Themes and licences | Classification and rights.
+Theme | A subject area used to classify datasets, such as transport or health.
+  - label : string !
+Licence | The terms under which data may be reused.
+  - name : string !
+  - url : link
+rule: constraint | Distribution needs an access point | A distribution has an access url or a download url. | Distribution
+uc: Find open data | Citizen developer | Which datasets on a theme are available as CSV and under which licence? | Dataset, Distribution, Theme, Licence | Dataset.has theme, Dataset.has distribution, Dataset.licensed under
+uc: Who publishes it | Data steward | Which agents publish datasets and how often are they updated? | Dataset, Agent | Dataset.published by

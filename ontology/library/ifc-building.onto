@@ -1,0 +1,72 @@
+id: ifc-building
+name: IFC building and construction information
+industry: Real estate & construction
+domain: Built-asset information across design, construction and operation, in the style of buildingSMART IFC (ISO 16739) and its linked-data form ifcOWL
+scope: Projects, sites, buildings and storeys, spaces, building elements (walls, doors, slabs), types, materials, systems, properties and quantities, and the actors and documents around them.
+summary: A way to describe a building as data. A Project has Sites, Buildings and Storeys with Spaces. Elements (walls, doors, pumps) sit in those spaces, have a Type, Materials, Properties and Quantities, and belong to Systems such as heating. A condensed starter model of IFC, not ISO 16739 itself.
+purpose: Gives owners, designers, contractors and facility managers one model for handover, quantity take-off and asset management.
+read: The spatial structure (Site, Building, Storey, Space) contains Elements. Elements have Types, Materials, PropertySets and Quantities and are grouped into Systems. Actors and Documents relate to elements.
+in: Spatial structure; Building elements and types; Materials, properties, quantities; Systems; Actors and documents
+out: Geometry and CAD detail; Cost estimating; Scheduling (4D)
+std: ifc | high | Classes follow buildingSMART IFC and ifcOWL. | ifc:IfcProject, ifc:IfcBuilding, ifc:IfcBuildingStorey, ifc:IfcSpace, ifc:IfcWall, ifc:IfcDoor, ifc:IfcSystem
+std: brick | low | Building systems and sensors can be mapped to Brick. | brick:Equipment
+== Spatial | Spatial structure | Where things are.
+Project | The overall construction or renovation undertaking.
+  - name : string !
+  - phase : string
+  > has site > Site * | | site of
+Site | A defined area of land where construction happens.
+  - name : string !
+  - address : string
+  > has building > Building * | | building on
+Building | A structure with a roof and walls that stands more or less permanently.
+  - name : string !
+  - construction year : year
+  > has storey > Storey * | | storey of
+Storey | A horizontal layer of a building, such as a floor.
+  - name : string !
+  - elevation : decimal
+  > has space > Space * | | space on
+Space | A defined area or volume, such as a room or corridor.
+  - name : string !
+  - area : decimal
+  - usage : string
+== Elements | Elements and types | The things built.
+BuildingElement | A physical component of a building, such as a wall, door, slab or pump.
+  - tag : string !
+  - name : string
+  > located in > Space ? | | contains element
+  > has type > ElementType ? | | type of
+  > made of > Material * | | material of
+  > has property set > PropertySet * | | property set of
+  > part of system > BuildingSystem * | | system contains
+Wall : BuildingElement | A vertical element that encloses or divides space.
+Door : BuildingElement | An element that gives passage between spaces.
+Slab : BuildingElement | A horizontal element such as a floor or roof slab.
+Equipment : BuildingElement | A mechanical or electrical device such as an air handling unit.
+ElementType | The shared definition of a kind of element, such as a standard fire door.
+  - name : string !
+  - manufacturer : string
+Material | A substance used in an element, such as concrete or steel.
+  - name : string !
+PropertySet | A named group of properties of an element, such as fire rating or thermal transmittance.
+  - name : string !
+  > has quantity > Quantity * | | quantity of
+Quantity | A measured amount such as length, area, volume or weight.
+  - name : string !
+  - value : decimal !
+  - unit : string
+BuildingSystem | A set of elements working together, such as heating, ventilation or fire protection.
+  - name : string !
+== Actors | Actors and documents | People and records.
+Actor | An organisation or person involved in the project, such as architect or contractor.
+  - name : string !
+  - role : string
+  > responsible for > BuildingElement * | | has responsible actor
+Document | A drawing, specification or certificate about the building.
+  - name : string !
+  - url : link
+  > describes > BuildingElement * | | described by document
+rule: constraint | One storey parent | Each space belongs to exactly one storey. | Space, Storey
+uc: Quantity take-off | Cost planner | What is the total area of walls per storey? | Wall, Quantity, Storey | BuildingElement.located in, PropertySet.has quantity
+uc: Equipment by system | Facility manager | Which pieces of equipment belong to the ventilation system and who is responsible? | Equipment, BuildingSystem, Actor | BuildingElement.part of system, Actor.responsible for

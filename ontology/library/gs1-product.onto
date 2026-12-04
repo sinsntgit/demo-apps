@@ -1,0 +1,58 @@
+id: gs1-product
+name: GS1 product and trade data
+industry: Consumer goods & retail
+domain: Product identification and trade item data used across consumer goods, retail and healthcare, in the style of the GS1 Web Vocabulary and GS1 identification keys
+scope: Trade items and their identifiers (GTIN), packaging levels, brands, product claims, locations (GLN), organisations and the offers that put products on the market.
+summary: A way to describe products the way trading partners exchange them. A TradeItem has a GTIN barcode number, a brand, a net content and packaging levels (each, case, pallet). Organisations and places are identified by GLNs. Offers say who sells what, where and at what price. A condensed starter model of the GS1 vocabulary, not the GS1 standard itself.
+purpose: Gives manufacturers, retailers and data pools a shared structure for product master data, catalogue exchange and shelf data.
+read: A TradeItem is identified by a GTIN. Items nest through packaging hierarchy (a case contains eaches). A Brand belongs to an Organisation, which is identified by a GLN and has Locations. An Offer links an item, a seller, a place and a price.
+in: Trade items and GTINs; Packaging hierarchy; Brands and claims; Organisations and locations (GLN); Offers and prices
+out: Logistics events (EPCIS); Product images and rich content; Detailed regulatory attributes by market
+std: gs1 | high | Terms follow the GS1 Web Vocabulary and the GS1 identification keys (GTIN, GLN). | gs1:Product, gs1:Brand, gs1:Offer, gs1:Place, gs1:Organization
+std: gr | medium | Offers and prices follow GoodRelations. | gr:Offering
+std: schema | low | Alignment with schema.org Product and Offer. | schema:Product
+== Items | Trade items | What is sold and shipped.
+TradeItem | A product or service that is priced, ordered or invoiced at any point in the supply chain.
+  - gtin : string ! | Global Trade Item Number printed as the barcode.
+  - name : string !
+  - description : string
+  - net content : decimal
+  - net content unit : string
+  - packaging level : string | Each, inner pack, case or pallet.
+  - launch date : date
+  > made by brand > Brand 1 | | brand of
+  > contains > TradeItem * | | contained in
+  > has claim > ProductClaim * | | claim of
+  > classified as > ProductCategory ? | | category of
+Brand | A name under which products are marketed.
+  - name : string !
+  > owned by > Organisation 1 | | owns brand
+ProductClaim | A statement about a product such as organic, gluten free or recyclable packaging.
+  - name : string !
+  - certified by : string
+ProductCategory | A class in a product classification such as the GS1 Global Product Classification.
+  - code : string !
+  - name : string !
+  > narrower than > ProductCategory ? | | has narrower category
+== Parties | Organisations and places | Who and where.
+Organisation | A company or other legal entity that makes, sells or buys products.
+  - name : string !
+  - gln : string | Global Location Number of the party.
+  > has location > Location * | | location of
+Location | A physical place such as a store, warehouse or factory.
+  - gln : string !
+  - name : string
+  - country : string
+== Market | Offers | Putting products on the market.
+Offer | An offer by a seller to supply a trade item at a price in a place and period.
+  - price : amount !
+  - currency : string
+  - valid from : date
+  - valid to : date
+  > offers item > TradeItem 1 | | offered in
+  > made by seller > Organisation 1 | | makes offer
+  > available at > Location * | | has offer
+rule: constraint | GTIN unique | A GTIN identifies exactly one trade item. | TradeItem
+rule: constraint | Packaging nesting | A trade item cannot contain itself directly or indirectly. | TradeItem
+uc: Product master data | Category manager | Which trade items does a brand have and how are they packaged? | TradeItem, Brand | TradeItem.made by brand, TradeItem.contains
+uc: Where is it sold | Retail analyst | At which locations is a trade item on offer and at what price? | Offer, TradeItem, Location | Offer.offers item, Offer.available at

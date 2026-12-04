@@ -1,0 +1,38 @@
+id: geosparql-places
+name: GeoSPARQL features and geometries
+industry: Government & public sector
+domain: Geospatial features, geometries and spatial relations, in the style of the OGC GeoSPARQL standard
+scope: Features (a town, a parcel, a river), their geometries (point, line, polygon) with coordinate reference systems, spatial relations (within, touches, overlaps), spatial datasets and administrative hierarchies.
+summary: A way to describe places as data. A Feature has one or more Geometries expressed in a coordinate reference system; features relate by within, touches or overlaps, and form administrative hierarchies. A condensed starter model of GeoSPARQL (OGC 11-052r4), not the standard itself.
+purpose: Gives GIS, planning, logistics and public-service teams a shared way to publish and join place data.
+read: A SpatialObject is either a Feature or a Geometry. A Feature has a default Geometry. Geometries are points, lines or polygons and carry a coordinate system.
+in: Features and geometries; Spatial relations; Coordinate reference systems; Administrative hierarchies
+out: Map rendering; Raster data; Routing
+std: geosparql | high | Classes and properties follow OGC GeoSPARQL. | geo:Feature, geo:Geometry, geo:hasGeometry, geo:sfWithin, geo:sfTouches
+std: dcat | low | Spatial datasets can be catalogued with DCAT. | dcat:Dataset
+== Spatial | Features and geometries | Places and their shapes.
+SpatialObject | Anything that can have a spatial representation.
+  - name : string
+Feature : SpatialObject | A thing in the world with a location, such as a city, building, parcel or river.
+  - identifier : string
+  - feature type : string
+  > has geometry > Geometry * | | geometry of
+  > has default geometry > Geometry ? | | default geometry of
+  > within > Feature * | | contains feature
+  > touches > Feature * | | touched by
+  > overlaps > Feature * | | overlapped by
+  > part of area > AdministrativeArea ? | | has feature
+Geometry : SpatialObject | A shape such as a point, line or polygon, with coordinates in a coordinate reference system.
+  - wkt : string ! | The shape in Well-Known Text.
+  - dimension : integer
+  - srs name : string | The coordinate reference system, for example EPSG:4326.
+Point : Geometry | A single position.
+Line : Geometry | A path made of connected positions.
+Polygon : Geometry | An area bounded by a closed line.
+AdministrativeArea : Feature | A country, region or municipality with an official boundary.
+  - code : string
+  - level : integer
+  > within area > AdministrativeArea ? | | has sub area
+rule: constraint | Geometry has coordinates | Every geometry has a WKT value. | Geometry
+uc: What is inside | Planner | Which features lie within this municipality? | Feature, AdministrativeArea | Feature.part of area, Feature.within
+uc: Shape of a place | GIS analyst | What geometry and coordinate system describe this feature? | Feature, Geometry | Feature.has geometry

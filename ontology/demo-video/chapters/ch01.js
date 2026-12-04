@@ -8,7 +8,7 @@ module.exports = {
       act: async c => {
         await c.click('.nav a[data-path="templates"]'); await c.page.waitForSelector('.ocard'); await c.sleep(600);
         await c.hl('button:has-text("All industries")', 2600, 'Nineteen industries'); await c.sleep(2400);
-        await c.click('button:has-text("Retail & e-commerce")'); await c.sleep(1800);
+        await c.click('button:has-text("Consumer goods & retail")'); await c.sleep(1800);
         await c.click('button:has-text("All industries")'); } },
     { say: "Search by name, concept or standard. Preview any of them as a diagram, then copy it into your library and extend it, or have AI tailor it for you at once.",
       act: async c => {

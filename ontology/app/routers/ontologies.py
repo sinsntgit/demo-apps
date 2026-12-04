@@ -371,6 +371,35 @@ def use_template(tid: str, body: UseIn, request: Request, user: User = Depends(b
     return {"id": o.id, "job": job}
 
 
+class CombineIn(BaseModel):
+    ids: list[str]
+    name: str
+    folder_id: int | None = None
+    instruction: str = ""
+    model_id: int | None = None
+
+
+@router.post("/templates/combine")
+def combine_templates(body: CombineIn, request: Request, user: User = Depends(builder_up), db: Session = Depends(get_db)):
+    """One new ontology made from two or more pre-built ones. Name clashes are resolved by prefixing, nothing is dropped."""
+    ids = list(dict.fromkeys(body.ids))
+    if len(ids) < 2:
+        raise HTTPException(400, "Choose at least two ontologies to combine.")
+    if len(ids) > 12:
+        raise HTTPException(400, "Combine at most 12 ontologies at once.")
+    items = [_template(i) for i in ids]
+    model = _model(db, body.model_id) if body.instruction.strip() else None
+    content = prebuilt.combine(items, onto.s(body.name, 255))
+    o = _new_copy(db, user, content, body.name, body.folder_id, "Pre-built library: " + " + ".join(i["name"] for i in items)[:260],
+                  "Combined from the pre-built library: " + ", ".join(i["name"] for i in items))
+    audit(db, request, user, "ontology.from_library", o.name, "combined: " + ", ".join(ids))
+    db.commit()
+    job = None
+    if model:
+        job = _job(_launch(db, request, user, o, "refine", model, {"instruction": body.instruction.strip()[:6000]}))
+    return {"id": o.id, "job": job, "classes": len(o.content["classes"])}
+
+
 class CopyIn(BaseModel):
     name: str
     folder_id: int | None = None

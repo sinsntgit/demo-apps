@@ -426,18 +426,25 @@ def test_every_library_ontology_is_sound():
     from app import exports, library, onto, reasoner
     library.load.cache_clear()
     items = library.load()
-    assert len(items) >= 22 and len({i["industry"] for i in items.values()}) >= 18
+    assert len(items) >= 37 and len({i["industry"] for i in items.values()}) >= 19
+    assert {"apqc-pcf-consumer-products", "apqc-pcf-banking", "apqc-pcf-utilities", "apqc-pcf-consumer-electronics", "prov-o", "rdf-data-cube"} <= set(items) and items["apqc-pcf-consumer-products"]["industry"] == "Consumer goods & retail"
+    focused = {"apqc-pcf-consumer-products", "apqc-pcf-consumer-electronics", "apqc-pcf-banking", "apqc-pcf-utilities", "prov-o", "rdf-data-cube", "gs1-product", "dcat-catalog", "sosa-sensing", "saref-smart-energy", "ifc-building",
+               "legislation-eli", "geosparql-places", "cidoc-heritage", "odrl-rights"}
     for tid, item in items.items():
         c = item["content"]
         st = onto.stats(c)
-        assert st["classes"] >= 18 and st["object_properties"] >= 15 and st["data_properties"] >= 25, (tid, st)
-        assert st["use_cases"] >= 3 and st["rules"] >= 4 and st["standards"] >= 3 and st["modules"] >= 4, (tid, st)
+        if tid in focused:           # one published standard each: smaller by nature than a whole-industry model
+            assert st["classes"] >= 6 and st["object_properties"] >= 14 and st["data_properties"] >= 8, (tid, st)
+            assert st["use_cases"] >= 2 and st["rules"] >= 1 and st["standards"] >= 2 and st["modules"] >= 1, (tid, st)
+        else:
+            assert st["classes"] >= 18 and st["object_properties"] >= 15 and st["data_properties"] >= 25, (tid, st)
+            assert st["use_cases"] >= 3 and st["rules"] >= 4 and st["standards"] >= 3 and st["modules"] >= 4, (tid, st)
         q = onto.quality(c)
         assert q["score"] >= 93 and not [f for f in q["findings"] if f["severity"] == "high"], (tid, q["score"], [f["title"] for f in q["findings"]])
         assert all(u["classes"] and u["properties"] for u in c["use_cases"]), tid
         assert all(s["in_catalogue"] for s in c["standards"]), tid
         g = Graph().parse(data=exports.export(c, "ttl")[0], format="turtle")
-        assert len(g) > 400, tid
+        assert len(g) > (150 if tid in focused else 400), tid
         r = reasoner.run(c, "owlrl")
         assert r["consistent"] and not r["problems"] and not r["unsatisfiable"], (tid, r["problems"])
 
@@ -492,6 +499,29 @@ def test_use_a_library_ontology_and_duplicate(admin, fake_llm):
     ann.delete(f"/api/ontologies/{d.json()['id']}", headers=H)
     for email in ("lib-vic@test.local", "lib-ann@test.local"):
         c.delete(f"/api/admin/users/{next(u['id'] for u in c.get('/api/admin/users').json() if u['email'] == email)}", headers=H)
+
+
+def test_combine_library_ontologies(admin):
+    c, _ = admin
+    ids = ["prov-o", "rdf-data-cube", "dcat-catalog", "gs1-product", "apqc-pcf-consumer-products"]
+    parts = [c.get(f"/api/templates/{i}").json()["content"] for i in ids]
+    r = c.post("/api/templates/combine", headers=H, json={"ids": ids, "name": "Product data lineage"})
+    assert r.status_code == 200, r.text
+    o = c.get(f"/api/ontologies/{r.json()['id']}").json()
+    cc = o["content"]
+    assert len(cc["classes"]) == sum(len(p["classes"]) for p in parts) and len(cc["properties"]) == sum(len(p["properties"]) for p in parts)
+    assert len(cc["individuals"]) == sum(len(p["individuals"]) for p in parts)
+    assert len({k["id"].lower() for k in cc["classes"]}) == len(cc["classes"])
+    assert any(k["id"].startswith("Dcat") for k in cc["classes"]) or any(k["id"] == "Agent" for k in cc["classes"])      # a clashing name was prefixed, none dropped
+    assert o["name"] == "Product data lineage" and o["version"] == 1 and o["based_on"].startswith("Pre-built library:")
+    from app import onto
+    assert not [f for f in onto.quality(cc)["findings"] if f["severity"] == "high"]
+    assert c.post("/api/templates/combine", headers=H, json={"ids": ["prov-o"], "name": "x"}).status_code == 400
+    assert c.post("/api/templates/combine", headers=H, json={"ids": ["prov-o", "nope"], "name": "x"}).status_code == 404
+    vic = make_user(c, "comb-vic@test.local", "viewer")
+    assert vic.post("/api/templates/combine", headers=H, json={"ids": ids[:2], "name": "x"}).status_code == 403
+    c.delete(f"/api/ontologies/{r.json()['id']}", headers=H)
+    c.delete(f"/api/admin/users/{next(u['id'] for u in c.get('/api/admin/users').json() if u['email'] == 'comb-vic@test.local')}", headers=H)
 
 
 def test_diagram_collapse_and_attribute_toggle(admin):

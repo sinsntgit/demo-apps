@@ -220,7 +220,7 @@ def load() -> dict:
         from . import sample
         c = sample.content()
         c["meta"]["name"] = "Retail order management"
-        out["retail"] = {"id": "retail", "name": "Retail order management", "industry": "Retail & e-commerce", "content": c}
+        out["retail"] = {"id": "retail", "name": "Retail order management", "industry": "Consumer goods & retail", "content": c}
     return dict(sorted(out.items(), key=lambda kv: (kv[1]["industry"], kv[1]["name"])))
 
 
@@ -230,3 +230,85 @@ def summary(item: dict) -> dict:
     return {"id": item["id"], "name": item["name"], "industry": item["industry"], "domain": c["meta"]["domain"], "summary": c["explanation"]["summary"],
             "classes": st["classes"], "properties": st["object_properties"] + st["data_properties"], "use_cases": st["use_cases"],
             "modules": [m["name"] for m in c["modules"]], "standards": [s["name"].split(" - ")[0].split(" (")[0] for s in c["standards"]]}
+
+
+def combine(items: list, name: str) -> dict:
+    """Merge several library ontologies into one content document.
+
+    Nothing is lost: when two ontologies use the same id for a class, property, value or module, the later
+    one gets its source's id as a prefix (Organization -> ProvOrganization) and everything pointing at it is
+    renumbered with it. Standards are listed once; rules and use cases are renumbered."""
+    import copy
+    out = {"meta": {"name": name, "domain": "", "scope": ""}, "standards": [], "modules": [], "classes": [], "properties": [],
+           "individuals": [], "rules": [], "use_cases": [], "explanation": {}}
+    taken = {k: set() for k in ("classes", "properties", "individuals", "modules")}
+    domains, scopes, summaries, reads, sin, sout, notes = [], [], [], [], [], [], {}
+    for item in items:
+        c = copy.deepcopy(item["content"])
+        pfx = onto.ident(item["id"].replace("-", " "), True)
+        rn: dict = {k: {} for k in taken}
+        for k, upper in (("modules", True), ("classes", True), ("properties", False)):
+            for x in c[k]:
+                new = x["id"]
+                if new.lower() in {t.lower() for t in taken[k]}:
+                    new = onto.ident(pfx + " " + x["id"], upper) if upper else onto.ident(pfx + " " + x["id"], False)
+                    n = 2
+                    while new.lower() in {t.lower() for t in taken[k]}:
+                        new, n = onto.ident(f"{pfx} {x['id']} {n}", upper), n + 1
+                rn[k][x["id"]] = new
+                taken[k].add(new)
+        for x in c["modules"]:
+            x["id"] = rn["modules"][x["id"]]
+        for x in c["classes"]:
+            x["id"], x["module"] = rn["classes"][x["id"]], rn["modules"].get(x.get("module"), x.get("module"))
+            if x.get("parent"):
+                x["parent"] = rn["classes"].get(x["parent"], x["parent"])
+        for x in c["properties"]:
+            x["id"] = rn["properties"][x["id"]]
+            x["domain"] = rn["classes"].get(x["domain"], x["domain"])
+            if x["kind"] == "object":
+                x["range"] = rn["classes"].get(x["range"], x["range"])
+            if x.get("inverse"):
+                x["inverse"] = rn["properties"].get(x["inverse"], x["inverse"])
+        for x in c["individuals"]:
+            x["type"] = rn["classes"].get(x["type"], x["type"])
+            new = x["id"]
+            while new.lower() in {t.lower() for t in taken["individuals"]}:
+                new = onto.ident(pfx + " " + new, True)
+            x["id"] = new
+            taken["individuals"].add(new)
+        for r in c["rules"]:
+            r["applies_to"] = [rn["classes"].get(a, a) for a in r.get("applies_to", [])]
+        for u in c["use_cases"]:
+            u["classes"] = [rn["classes"].get(a, a) for a in u.get("classes", [])]
+            u["properties"] = [rn["properties"].get(a, a) for a in u.get("properties", [])]
+        for key in ("modules", "classes", "properties", "individuals"):
+            out[key].extend(c[key])
+        for s in c["standards"]:
+            if not any(t["id"] == s["id"] for t in out["standards"]):
+                out["standards"].append(s)
+        out["rules"].extend(c["rules"])
+        out["use_cases"].extend(c["use_cases"])
+        e = c.get("explanation", {})
+        domains.append(c["meta"].get("domain", ""))
+        scopes.append(c["meta"].get("scope", ""))
+        summaries.append(f"{item['name']}: {e.get('summary', '')}")
+        if e.get("how_to_read"):
+            reads.append(f"{item['name']}: {e['how_to_read']}")
+        sin += e.get("scope_in", [])
+        sout += e.get("scope_out", [])
+        notes.update({rn["modules"].get(k, k): v for k, v in e.get("module_notes", {}).items()})
+    for n, r in enumerate(out["rules"], 1):
+        r["id"] = f"R{n}"
+    for n, u in enumerate(out["use_cases"], 1):
+        u["id"] = f"UC{n}"
+    names = [i["name"] for i in items]
+    out["meta"]["domain"] = " + ".join(d for d in domains if d)[:600]
+    out["meta"]["scope"] = " ".join(s for s in scopes if s)[:1500]
+    out["explanation"] = {"summary": "Combined from the pre-built library: " + "; ".join(names) + ". " + " ".join(summaries),
+                          "purpose": "A starting model that brings together " + ", ".join(names) + ". Review where the parts overlap and link or merge the classes that mean the same thing.",
+                          "how_to_read": " ".join(reads), "scope_in": list(dict.fromkeys(sin)), "scope_out": list(dict.fromkeys(sout)), "module_notes": notes,
+                          "standards_approach": "Each part is a starter model written for this application and aligned to the published standards listed "
+                                                "here. They condense the core concepts and are not the official standards. Where two parts used the same name "
+                                                "for different things, the later one was prefixed with its source."}
+    return out

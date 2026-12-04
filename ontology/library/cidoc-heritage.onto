@@ -1,0 +1,55 @@
+id: cidoc-heritage
+name: CIDOC CRM cultural heritage
+industry: Culture & heritage
+domain: Museum, library and archive collections as events, things, people, places and times, in the style of the CIDOC Conceptual Reference Model (ISO 21127)
+scope: Physical and conceptual objects, the events that created, moved, changed or owned them, the people and groups involved, places and time-spans, appellations and identifiers, and information resources about them.
+summary: A way to describe collections through what happened to them. A HumanMadeObject was produced in a Production event by an Actor at a Place and in a Time-Span, was later acquired, moved or exhibited by other events, and carries Identifiers. A condensed starter model of CIDOC CRM (ISO 21127), not the standard itself.
+purpose: Gives museums, libraries, archives and digital humanities projects a shared, event-based model to integrate collection data.
+read: Everything is either a thing, an actor, a place, a time-span or an event. Events link them. The history of an object is the list of events it took part in.
+in: Objects and types; Events (production, acquisition, move, exhibition); Actors; Places and time-spans; Identifiers and names; Information resources
+out: Image and media files; Conservation science detail; Visitor and ticketing data
+std: cidoc | high | Classes follow CIDOC CRM (ISO 21127). | crm:E22_Human-Made_Object, crm:E5_Event, crm:E39_Actor, crm:E53_Place, crm:E52_Time-Span
+std: skos | low | Types and vocabularies are SKOS concepts. | skos:Concept
+== Things | Things | Objects and what they are.
+Thing | Something that has an identity: a physical object, a work or an idea.
+  - label : string !
+  > identified by > Identifier * | | identifies
+  > has type > ConceptualType * | | type of
+  > current location > Place ? | | holds thing
+HumanMadeObject : Thing | A physical object made by people, such as a painting, tool or manuscript.
+  - material : string
+  - dimension description : string
+  > produced by > Production ? | | produced
+  > carries > InformationObject * | | carried by
+InformationObject : Thing | An identifiable piece of information independent of its carrier, such as a text or a design.
+ConceptualType : Thing | A concept used to classify things, such as oil painting or amphora.
+Identifier | A name or number by which a thing is known, such as an accession number.
+  - value : string !
+  - scheme : string
+== Actors | Actors, places and times | Who, where and when.
+Actor | A person or group who can carry out actions.
+  - name : string !
+  - birth or founding : year
+  - death or dissolution : year
+Place | A geographic or named location.
+  - name : string !
+  - parent place : string
+TimeSpan | A period of time, possibly uncertain, with earliest and latest dates.
+  - begin : date
+  - end : date
+  - description : string
+== Events | Events | What happened.
+Event | Something that happened at a place over a time-span, involving actors and things.
+  - label : string !
+  > took place at > Place ? | | place of event
+  > in time span > TimeSpan ? | | time span of event
+  > carried out by > Actor * | | carried out
+  > involved > Thing * | | involved in
+Production : Event | The making of a physical object.
+Acquisition : Event | A change of ownership of a thing.
+  > transferred title to > Actor ? | | acquired through
+Move : Event | A change of place of a thing, such as a loan or transport.
+Exhibition : Event | The showing of things to the public.
+rule: constraint | Production once | A human-made object is produced by at most one production event. | HumanMadeObject, Production
+uc: Biography of an object | Curator | Which events produced, moved and exhibited this object, when, and who took part? | HumanMadeObject, Event, Actor, TimeSpan | Event.involved, Event.carried out by
+uc: Works by a maker | Researcher | Which objects were produced by a given actor at a given place? | Production, Actor, Place, HumanMadeObject | Event.carried out by, Event.took place at

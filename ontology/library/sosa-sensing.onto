@@ -1,0 +1,53 @@
+id: sosa-sensing
+name: SOSA/SSN sensors and observations
+industry: Information technology
+domain: Sensors, observations and actuation for the Internet of Things, in the style of the W3C and OGC Semantic Sensor Network (SSN) ontology and its lightweight core SOSA
+scope: Platforms hosting sensors, the properties they observe, features of interest, observations, results, procedures, actuators and samples.
+summary: A way to describe measurements from devices. A Sensor, hosted on a Platform, makes an Observation of an ObservableProperty (temperature, pressure) of a FeatureOfInterest (a room, a pump) using a Procedure and yields a Result at a time. Actuators act on features. A condensed starter model of SOSA/SSN, not the W3C/OGC standard itself.
+purpose: Gives IoT, smart building, industrial and environmental monitoring teams one model for device data.
+read: Observation links sensor, property, feature, procedure, result and time. Platforms host sensors and actuators. Actuations use actuators to change a property.
+in: Sensors, platforms; Observations and results; Features and properties; Actuators; Procedures and samples
+out: Device firmware and protocols; Time series storage; Alerting logic
+std: sosa | high | Classes follow SOSA/SSN. | sosa:Sensor, sosa:Observation, sosa:Platform, sosa:FeatureOfInterest, sosa:ObservableProperty, sosa:Actuator
+std: time | medium | Phenomenon and result times use OWL-Time. | time:Instant
+std: qudt | low | Units of measure can use QUDT. | qudt:Unit
+== Devices | Devices | Things that sense and act.
+Platform | An entity that hosts other entities, such as a vehicle, building, machine or weather station.
+  - name : string !
+  > hosts > Sensor * | | hosted by
+  > hosts actuator > Actuator * | | actuator hosted by
+Sensor | A device or process that observes a property and produces a result.
+  - name : string !
+  - model : string
+  > observes > ObservableProperty * | | observed by
+  > implements > Procedure ? | | implemented by
+Actuator | A device that changes the state of something in the world.
+  - name : string !
+  > acts on > ObservableProperty * | | acted on by
+== Observations | Observations | What was measured.
+FeatureOfInterest | The thing whose property is observed, such as a room, pump or river reach.
+  - name : string !
+  > has property > ObservableProperty * | | property of
+ObservableProperty | A quality of a feature that can be observed, such as temperature or flow rate.
+  - name : string !
+  - unit : string
+Observation | The act of carrying out a procedure to estimate the value of a property of a feature, producing a result.
+  - result value : decimal
+  - result unit : string
+  - result time : dateTime !
+  > made by > Sensor 1 | | made observation
+  > of property > ObservableProperty 1 | | has observation
+  > of feature > FeatureOfInterest 1 | | has observation of feature
+  > used procedure > Procedure ? | | used in observation
+Procedure | A description of how an observation or actuation is made, such as a calibration method.
+  - name : string !
+  - description : string
+Actuation | The act of changing a property of a feature using an actuator.
+  - actuation time : dateTime
+  > made by > Actuator 1 | | made actuation
+  > of feature > FeatureOfInterest 1 | | actuated
+Sample : FeatureOfInterest | A feature taken from another feature for observation, such as a water sample.
+  > sampled from > FeatureOfInterest ? | | sampled as
+rule: constraint | Result needs a time | Every observation has a result time. | Observation
+uc: Readings for a feature | Operations engineer | Which observations of temperature exist for this machine and which sensors made them? | Observation, Sensor, FeatureOfInterest, ObservableProperty | Observation.made by, Observation.of feature
+uc: Sensors on a platform | Facility manager | Which sensors does each platform host and what do they observe? | Platform, Sensor, ObservableProperty | Platform.hosts, Sensor.observes

@@ -1,0 +1,54 @@
+id: saref-smart-energy
+name: SAREF smart appliances and energy
+industry: Energy & utilities
+domain: Smart devices, functions, services, commands, states and energy measurements in homes and buildings, in the style of ETSI SAREF (Smart Applications REFerence ontology)
+scope: Devices and what they can do (functions), the services that expose functions, commands and states, measurements and units, profiles of energy use, and building spaces.
+summary: A way to describe smart devices and their energy use. A Device performs Functions, offered through Services, and has States. It makes Measurements of Properties in Units. Devices sit in building Spaces. A condensed starter model of SAREF (ETSI TS 103 264), not the standard itself.
+purpose: Gives smart home, smart grid and building energy teams a shared vocabulary so devices from different makers interoperate.
+read: A Device has Functions (sensing, actuating, metering). A Service represents a Function to the network. Commands change States; Measurements record Properties in Units.
+in: Devices and functions; Services, commands and states; Measurements and units; Energy profiles; Spaces
+out: Network protocols; Billing and tariffs; Grid operations
+std: saref | high | Classes follow ETSI SAREF. | saref:Device, saref:Function, saref:Service, saref:Command, saref:State, saref:Measurement, saref:Property, saref:UnitOfMeasure
+std: sosa | low | Measurements can also be modelled as observations. | sosa:Observation
+std: qudt | low | Units can use QUDT. | qudt:Unit
+== Devices | Devices | Things and their abilities.
+Device | A tangible object designed to accomplish a task, such as a thermostat, washing machine or smart meter.
+  - name : string !
+  - manufacturer : string
+  - model : string
+  > has function > Function * | | function of
+  > offers > Service * | | offered by
+  > has state > State ? | | state of
+  > located in > Space ? | | contains device
+  > consumes profile > EnergyProfile * | | profile of
+Function | What a device can do, such as sensing, metering, actuating or switching.
+  - name : string !
+  > has command > Command * | | command of
+Service | The way a function is made available to the network.
+  - name : string !
+  > represents > Function 1 | | represented by
+Command | An action a device can be told to take, such as switch on or set temperature.
+  - name : string !
+State | A condition of a device, such as on, off or standby.
+  - name : string !
+== Measures | Measurements | What devices report.
+Property | A quality that can be measured, such as temperature, power or energy.
+  - name : string !
+UnitOfMeasure | A unit such as watt, kilowatt hour or degree Celsius.
+  - symbol : string !
+Measurement | A value of a property recorded at a time in a unit.
+  - value : decimal !
+  - time : dateTime !
+  > of property > Property 1 | | measured in
+  > in unit > UnitOfMeasure 1 | | unit of measurement
+  > made by > Device 1 | | made measurement
+EnergyProfile | The pattern of power or energy a device uses over a cycle, such as a washing cycle.
+  - name : string !
+  - total energy kwh : decimal
+== Space | Spaces | Where devices are.
+Space | A place in a building such as a room, floor or whole house.
+  - name : string !
+  > part of > Space ? | | has part
+rule: constraint | Measurement has unit | A measurement states the unit its value is in. | Measurement, UnitOfMeasure
+uc: Energy by device | Energy analyst | How much energy did each device measure over a period? | Measurement, Device, Property | Measurement.made by, Measurement.of property
+uc: What can it do | Integrator | Which functions and commands does a device offer through services? | Device, Function, Service, Command | Device.has function, Function.has command

@@ -1,0 +1,43 @@
+id: odrl-rights
+name: ODRL rights and policies
+industry: Data & analytics
+domain: Permissions, prohibitions and obligations over assets such as data, content and services, in the style of the W3C Open Digital Rights Language (ODRL)
+scope: Policies (offers, agreements, sets), the rules in them, actions, assets, parties, constraints and duties.
+summary: A way to say who may do what with what, under which conditions. A Policy holds Permissions, Prohibitions and Obligations about an Asset, assigned from one Party to another, each on an Action and limited by Constraints. A condensed starter model of ODRL, not the W3C recommendation itself.
+purpose: Gives data-sharing, licensing and governance teams a machine-readable way to express usage terms and consent.
+read: A Policy contains Rules. A Rule names an action on an asset, who assigns it and who receives it, and may have constraints and duties.
+in: Policies and rules; Actions; Assets and parties; Constraints and duties
+out: Enforcement systems; Legal contract text; Payment
+std: odrl | high | Classes follow the ODRL Information Model. | odrl:Policy, odrl:Permission, odrl:Prohibition, odrl:Duty, odrl:Constraint, odrl:Asset, odrl:Party
+std: dcat | low | Assets are often DCAT datasets. | dcat:Dataset
+== Policies | Policies and rules | The terms.
+Policy | A set of rules about assets, such as a licence offer or an agreement.
+  - uid : string !
+  - policy type : string | Set, Offer or Agreement.
+  > has rule > Rule + | | rule of
+Rule | A statement of what may, may not or must be done.
+  > on action > Action 1 | | action of rule
+  > about asset > Asset 1 | | asset of rule
+  > assigner > Party ? | | assigns
+  > assignee > Party ? | | assigned to
+  > limited by > Constraint * | | constrains
+Permission : Rule | Allows an action on an asset.
+  > requires duty > Duty * | | duty of permission
+Prohibition : Rule | Forbids an action on an asset.
+Duty : Rule | An obligation to take an action, such as to pay or attribute.
+Constraint | A condition on a rule, such as a date, place, purpose or recipient.
+  - left operand : string !
+  - operator : string !
+  - right operand : string !
+== Subjects | Assets, parties and actions | What and who.
+Asset | A resource the rules are about, such as a dataset, article or API.
+  - name : string !
+  - uri : link
+Party | A person or organisation that takes part in a policy.
+  - name : string !
+Action | Something that can be done with an asset, such as use, distribute, modify, derive or delete.
+  - name : string !
+* Use, Reproduce, Distribute, Modify, Derive, Attribute, Delete, Compensate
+rule: constraint | Rules need an action and an asset | Every rule names an action and an asset. | Rule, Action, Asset
+uc: Can I use this | Data consumer | May this organisation reproduce and distribute the dataset and what duties apply? | Policy, Permission, Duty, Action | Policy.has rule, Permission.requires duty
+uc: Who granted what | Data owner | Who has been given permission to use this asset and under which constraints? | Permission, Party, Constraint | Rule.assignee, Rule.limited by

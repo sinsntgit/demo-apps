@@ -1,0 +1,73 @@
+id: rdf-data-cube
+name: RDF Data Cube and SDMX statistical data
+industry: Data & analytics
+domain: Multi-dimensional statistical data: data sets, structure definitions, dimensions, measures, attributes, observations, slices and code lists, in the style of the W3C RDF Data Cube Vocabulary with SDMX content-oriented guidelines
+scope: How a statistical data set is described (its structure and the dimensions, measures and attributes it uses), the observations it holds, slices and groups of them, the code lists behind dimension values, and the SDMX cross-domain concepts that give shared meaning to them.
+summary: A way to publish numbers organised along dimensions, such as time, place and category. A DataSet follows a DataStructureDefinition that names its dimensions (what the numbers are broken down by), measures (what is counted) and attributes (units, status, notes). Each Observation holds one value at one combination of dimension values. SDMX content-oriented guidelines supply shared concepts, code lists and subject domains so that different publishers mean the same thing. A starter model of the Data Cube Vocabulary and SDMX guidelines, not the standards themselves.
+purpose: Gives statistics offices, analytics teams and open-data publishers a common structure for publishing, linking and comparing statistical data.
+read: A DataSet has a structure (DSD) made of Components: Dimensions identify an observation, Measures carry its value, Attributes qualify it. Observations belong to a DataSet and take one value for each dimension. Slices fix some dimensions and group the rest. Dimension values come from CodeLists whose Codes may be arranged in a hierarchy. Concepts from the SDMX cross-domain list (such as frequency, reference area and unit multiplier) give the components their meaning.
+in: Data sets and structure definitions; Dimensions, measures and attributes; Observations, slices and groups; Code lists and codes; SDMX cross-domain concepts and subject domains
+out: Statistical production processes; Data transport formats (SDMX-ML, CSV); Query and dissemination services
+std: sdmx | high | The class and property structure follows the W3C RDF Data Cube Vocabulary and the SDMX information model and content-oriented guidelines. | qb:DataSet, qb:DataStructureDefinition, qb:DimensionProperty, qb:MeasureProperty, qb:AttributeProperty, qb:Observation, qb:Slice
+std: skos | medium | Code lists are SKOS concept schemes and codes are SKOS concepts. | skos:ConceptScheme, skos:Concept
+std: dcat | medium | Data sets are published as catalogue entries. | dcat:Dataset
+std: time | low | Time dimensions can use OWL-Time. | time:Interval
+std: qudt | low | Units of measure can be linked to QUDT. | qudt:Unit
+== Structure | Structure | What a data set is made of.
+DataStructureDefinition | The structure of a data set: which dimensions, measures and attributes it has and how they are arranged.
+  - label : string
+  > has component > ComponentSpecification + | | component of
+  > has slice key > SliceKey * | | slice key of
+ComponentSpecification | A component used in a structure, with its order and whether it is required.
+  - order : integer
+  - required : boolean
+  > uses component > Component 1 | | used in specification
+Component | A property that can appear in a data set structure.
+  - label : string !
+  - definition text : string
+  > has concept > Concept ? | | concept of
+  > has range > CodeList ? | | range of
+Dimension : Component | A component that identifies what an observation applies to, such as time period, reference area or product.
+Measure : Component | A component that carries the observed value, such as population or average price.
+Attribute : Component | A component that qualifies an observation, such as unit of measure, observation status or note.
+  - attachment level : string | Whether it applies to the data set, a slice or each observation.
+SliceKey | A subset of the dimensions that is fixed to define slices, such as all values for one country.
+  > fixes dimension > Dimension + | | fixed in slice key
+== Data | Data | The data themselves.
+DataSet | A collection of observations, such as unemployment by country and month, published together and following one structure.
+  - title : string !
+  - published at : dateTime
+  - publisher : string
+  > has structure > DataStructureDefinition 1 | | structure of
+  > has slice > Slice * | | slice of
+  > has observation > Observation * | | observation of
+Slice | A subset of a data set in which some dimensions have fixed values, such as one country across all months.
+  > follows key > SliceKey 1 | | key of slice
+  > has observation > Observation * | | observation in slice
+Observation | One value of a measure at one combination of dimension values.
+  - value : decimal
+  - observation status : string | For example estimated, provisional or final.
+  - unit : string
+  > dimension value > Code * | | value of observation
+  > in data set > DataSet 1 | | contains observation
+== Codes | Code lists and concepts | Shared meaning for dimension values.
+CodeList | A controlled list of codes that dimension values are taken from, such as ISO country codes or frequencies.
+  - label : string !
+  - uri : link
+  > contains > Code + | | in code list
+Code | One value of a code list, such as DE for Germany or M for monthly.
+  - notation : string !
+  - label : string
+  > narrower than > Code ? | | has narrower code
+Concept | A concept from the SDMX content-oriented guidelines that gives meaning to components, such as frequency, reference area, unit multiplier or observation status.
+  - label : string !
+  - definition text : string
+SubjectDomain | A statistical subject area, such as demography, labour or national accounts, used to classify data sets.
+  - label : string !
+  > covers > DataSet * | | in subject domain
+* Frequency, Reference area, Time period, Unit of measure, Unit multiplier, Observation status, Confidentiality status, Decimals, Title, Comment
+rule: constraint | One value per dimension | Every observation has exactly one value for each dimension in its data set's structure. | Observation, Dimension, DataSet
+rule: constraint | One measure at least | A structure has at least one measure. | DataStructureDefinition, Measure
+uc: What is in the data set | Analyst | Which dimensions, measures and attributes does this data set have, and from which code lists are the values taken? | DataSet, DataStructureDefinition, Component, CodeList | DataSet.has structure, Component.has range
+uc: Find comparable data | Data publisher | Which data sets use the same concepts, such as reference area and frequency? | Component, Concept, DataSet | Component.has concept
+uc: Slice for a country | Statistician | Which observations of the data set fall in the slice for one country across all periods? | DataSet, Slice, Observation | Observation.observation in slice, DataSet.has slice

@@ -45,7 +45,7 @@
 
 <section id="prebuilt" data-title="Pre-built library">
 <h2>Pre-built library — ready-made ontologies by industry</h2>
-<p><b>Pre-built library</b> in the menu holds 22 ready-made ontologies across 19 industries. Each is a complete, working model — modules, classes, relationships, attributes, controlled values, rules and use cases — that you can copy and build on instead of starting from nothing.</p>
+<p><b>Pre-built library</b> in the menu holds 37 ready-made ontologies across 20 industries, including models built around published standards (APQC process classification (Consumer Products, Consumer Electronics, Banking, Utilities), PROV-O, RDF Data Cube/SDMX, GS1, DCAT, SOSA/SSN, SAREF, IFC, ELI, GeoSPARQL, CIDOC CRM, ODRL). Each is a complete, working model — modules, classes, relationships, attributes, controlled values, rules and use cases — that you can copy and build on instead of starting from nothing.</p>
 <figure><img src="/static/help/img/prebuilt.png" alt="The pre-built library"><figcaption>The pre-built library: filter by industry or search by name, concept or standard.</figcaption></figure>
 <table>
 <tr><th>Industry</th><th>Ontology</th><th>Aligned to</th></tr>
@@ -89,6 +89,8 @@
 <h3>Duplicating any ontology</h3>
 <p><b>⧉ Duplicate</b> at the top of any ontology you can see makes a separate, private copy that you own — the current version with its explanation, use cases and source material. Use it to try a different design, or to start a variant for another business unit, without touching the original. Version history and test results are not copied.</p>
 <figure><img src="/static/help/img/duplicate.png" alt="Duplicate dialog"><figcaption>Duplicating an ontology.</figcaption></figure>
+<h3>Combining several pre-built ontologies</h3>
+<p>Tick <b>Combine</b> on two or more cards (up to 12), then press <b>Combine into a new ontology</b> in the bar that appears. Name it, pick a folder and, if you like, give the AI an instruction to connect the parts. One new ontology is created containing every class, relationship, attribute, value, rule and use case of the selected ones. If two use the same name for different things, the later one is prefixed with its source (for example <code>ProvOrganization</code>) so nothing is overwritten. The originals are not changed. Review where the parts overlap and link or merge them.</p>
 <h3>Adding your own ontologies to the pre-built library</h3>
 <p>The library is a folder of plain-text files (<code>library/*.onto</code>) on the server; an administrator with access to the server can add a file in the same simple format and restart the application. The format is described at the top of <code>app/library.py</code>. A file with a mistake is skipped and reported in the server log; it never stops the application.</p>
 </section>
@@ -119,7 +121,7 @@
 <h3>What happens during a build</h3>
 <ol>
 <li><b>Reading the source material</b> — database structure and documents.</li>
-<li><b>Researching industry standards</b> — candidates are picked from the built-in catalogue of 65 published ontologies and standards (schema.org, FIBO, HL7 FHIR, GS1, ISO 20022, SKOS, PROV-O and so on); the AI chooses those that fit, says how each is used, and may add others it knows.</li>
+<li><b>Researching industry standards</b> — candidates are picked from the built-in catalogue of 67 published ontologies and standards (schema.org, FIBO, HL7 FHIR, GS1, ISO 20022, SKOS, PROV-O and so on); the AI chooses those that fit, says how each is used, and may add others it knows.</li>
 <li><b>Designing the class hierarchy</b> on top of those standards.</li>
 <li><b>Adding relationships, attributes, controlled values and rules.</b></li>
 <li><b>Completeness review</b> — the draft is read critically against the scope and your use cases, and the gaps found are closed.</li>

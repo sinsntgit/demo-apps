@@ -7,6 +7,8 @@ export async function templatesView(root, arg) {
   const data = await api('GET', '/api/templates');
   const canUse = state.me.role !== 'viewer';
   let industry = '', q = '';
+  const picked = new Map();           // id -> template, for “combine”
+  const bar = h('div', {});
   const grid = h('div', {});
   const chips = h('div', { class: 'steps', style: 'margin-bottom:14px' });
   const drawChips = () => fill(chips, [['', `All industries · ${data.items.length}`], ...data.industries.map(i => [i, i])].map(([k, l]) =>
@@ -15,12 +17,41 @@ export async function templatesView(root, arg) {
     const items = data.items.filter(t => (!industry || t.industry === industry) &&
       (!q || [t.name, t.industry, t.domain, t.summary, t.modules.join(' '), t.standards.join(' ')].join(' ').toLowerCase().includes(q)));
     fill(grid, items.length ? h('div', { class: 'cards' }, items.map(t => h('a', { class: 'ocard', href: '#/templates/' + t.id, onclick: e => { e.preventDefault(); preview(t.id); } },
-      h('div', { class: 'small', style: 'color:var(--accent);font-weight:650;text-transform:uppercase;letter-spacing:.04em;font-size:11px' }, t.industry),
+      h('div', { class: 'row', style: 'gap:8px' }, h('div', { class: 'small', style: 'flex:1;color:var(--accent);font-weight:650;text-transform:uppercase;letter-spacing:.04em;font-size:11px' }, t.industry),
+        canUse ? h('label', { class: 'small', title: 'Select to combine with others', style: 'display:flex;gap:5px;align-items:center;cursor:pointer', onclick: e => e.stopPropagation() },
+          h('input', { type: 'checkbox', checked: picked.has(t.id), onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? picked.set(t.id, t) : picked.delete(t.id); drawBar(); } }), 'Combine') : null),
       h('h3', {}, t.name), h('div', { class: 'small muted', style: 'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden' }, t.summary),
       h('div', { class: 'terms' }, t.standards.slice(0, 4).map(s => h('code', {}, s))),
       h('div', { class: 'meta' }, h('span', {}, h('b', {}, t.classes), ' classes'), h('span', {}, h('b', {}, t.properties), ' properties'), h('span', {}, h('b', {}, t.use_cases), ' use cases')))))
       : h('div', { class: 'card empty' }, 'Nothing in the library matches. Try another word or industry.'));
   };
+
+  const drawBar = () => fill(bar, picked.size ? h('div', { class: 'banner info', style: 'display:flex;gap:12px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5' },
+    h('span', { style: 'flex:1;min-width:200px' }, h('b', {}, picked.size + ' selected: '), [...picked.values()].map(t => t.name).join(' · ')),
+    h('button', { class: 'btn', onclick: () => { picked.clear(); drawBar(); draw(); } }, 'Clear'),
+    h('button', { class: 'btn primary', disabled: picked.size < 2, title: picked.size < 2 ? 'Select at least two' : '', onclick: () => combineForm([...picked.values()]) }, 'Combine into a new ontology')) : null);
+
+  async function combineForm(ts) {
+    const [lib, models] = await Promise.all([api('GET', '/api/library').catch(() => ({ folders: [] })), api('GET', '/api/models').catch(() => [])]);
+    const name = h('input', { type: 'text', value: 'Combined: ' + ts.map(t => t.name.split(' - ')[0]).join(' + ').slice(0, 150), maxlength: 200 });
+    const folder = select([['', '— no folder —'], ...lib.folders.filter(f => f.level !== 'view').map(f => [f.id, f.name])], '');
+    const instr = h('textarea', { rows: 3, placeholder: 'Optional. Ask the AI to connect the parts, e.g. “Link Product to Dataset and merge duplicate Organisation classes.”' });
+    const model = select(models.map(m => [m.id, m.name + (m.is_default ? ' (default)' : '')]), models[0]?.id);
+    const total = ts.reduce((n, t) => n + t.classes, 0);
+    modal('Combine ' + ts.length + ' pre-built ontologies', h('div', { class: 'stack' },
+      h('p', { class: 'muted' }, 'One new ontology is created in your library from all of these. Classes, relationships, attributes, values, rules and use cases are all kept; when two use the same name for a class or property, the later one is prefixed with its source so nothing is overwritten. The pre-built originals are not changed.'),
+      h('ul', { class: 'bul' }, ts.map(t => h('li', {}, h('b', {}, t.name), h('span', { class: 'muted' }, ` — ${t.industry}, ${t.classes} classes`)))),
+      h('div', { class: 'small muted' }, `About ${total} classes in total.`),
+      field('Name of your ontology', name), field('Folder', folder),
+      field('Connect and tailor with AI straight away', instr, models.length ? 'leave empty to combine as they are' : 'needs an AI model — an administrator must enable one'),
+      models.length ? field('AI model', model) : null), {
+      wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
+        if (instr.value.trim() && !models.length) throw new Error('No AI model is enabled. Clear the instruction to combine them as they are.');
+        const r = await api('POST', '/api/templates/combine', { ids: ts.map(t => t.id), name: name.value, folder_id: folder.value ? Number(folder.value) : null,
+          instruction: instr.value, model_id: models.length ? Number(model.value) : null });
+        close(); location.hash = `#/o/${r.id}`;
+      }) }, 'Create combined ontology')] });
+  }
 
   async function preview(id) {
     let t;
@@ -83,7 +114,7 @@ export async function templatesView(root, arg) {
       h('div', { class: 'muted', style: 'margin-top:4px' }, `${data.items.length} ready-made ontologies across ${data.industries.length} industries. Open one to look at it, then copy it into your library and build on it.`)),
       h('input', { type: 'search', placeholder: 'Search by name, concept or standard…', style: 'max-width:300px', oninput: e => { q = e.target.value.trim().toLowerCase(); draw(); } }),
       h('a', { class: 'btn', href: '#/library' }, '← My ontologies')),
-    chips, grid));
+    chips, bar, grid));
   drawChips(); draw();
   if (arg && data.items.some(t => t.id === arg)) preview(arg);
 }

@@ -1,0 +1,50 @@
+id: legislation-eli
+name: Legislation (ELI and Akoma Ntoso)
+industry: Government & public sector
+domain: Laws and regulations as structured documents with versions, in the style of the European Legislation Identifier (ELI) and the OASIS Akoma Ntoso legal document model
+scope: Legal resources (acts), their expressions (language versions and consolidated versions), formats, structure (articles, paragraphs), the legal basis and amendments between acts, jurisdictions, and the dates of adoption, entry into force and application.
+summary: A way to describe legislation so it can be found and cited. A LegalResource (an act) has Expressions by language and date, each available in Formats, and made of numbered parts. Acts amend, repeal or implement other acts and are issued by an authority in a jurisdiction. A condensed starter model, not ELI or Akoma Ntoso themselves.
+purpose: Gives governments, regulators and legal-tech teams stable citation, consolidated texts and impact tracing across amendments.
+read: Work (the act) - Expression (a version in a language and time) - Format (file). An act has structural parts and relations to other acts.
+in: Acts, versions and formats; Structure of a text; Amendment, repeal and basis relations; Authorities and jurisdictions; Key dates
+out: Case law and judgments; Legislative drafting workflows; Full text of laws
+std: akn | high | Work/Expression/Format and structural elements follow Akoma Ntoso and ELI. | eli:LegalResource, eli:LegalExpression, eli:Format, akn:article
+std: dcterms | low | Titles and dates use Dublin Core terms. | dct:title
+== Acts | Acts and versions | What is enacted and how it is published.
+LegalResource | A legal act such as a regulation, directive or statute, identified independently of language and version.
+  - identifier : string !
+  - title : string !
+  - type : string
+  - adoption date : date
+  - entry into force : date
+  - application date : date
+  > issued by > Authority 1 | | issues act
+  > in jurisdiction > Jurisdiction 1 | | jurisdiction of
+  > has expression > LegalExpression + | | expression of
+  > amends > LegalResource * | | amended by
+  > repeals > LegalResource * | | repealed by
+  > based on > LegalResource * | | basis of
+  > implements > LegalResource * | | implemented by
+  > has part > LegalPart * | | part of act
+LegalExpression | A version of an act in one language and at one point in time, such as the consolidated English text in force on a date.
+  - language : string !
+  - version date : date
+  - consolidated : yesno
+  > has format > LegalFormat * | | format of
+LegalFormat | A file form of an expression such as HTML, PDF or XML.
+  - media type : string !
+  - url : link
+LegalPart | A structural element of an act: title, article, paragraph or annex.
+  - number : string !
+  - heading : string
+  - text : string
+  > contains > LegalPart * | | contained in
+== Bodies | Authorities and jurisdictions | Who enacts and where it applies.
+Authority | A body that enacts or publishes legislation such as a parliament or ministry.
+  - name : string !
+Jurisdiction | The area and level of government where a legal act applies.
+  - name : string !
+  - level : string
+rule: constraint | Version dates | An expression's version date is on or after the act's adoption date. | LegalExpression, LegalResource
+uc: Law in force on a date | Compliance officer | Which consolidated version of this act applied on a given date and where can it be read? | LegalResource, LegalExpression, LegalFormat | LegalResource.has expression, LegalExpression.has format
+uc: Amendment impact | Legal analyst | Which acts amend or repeal this regulation? | LegalResource | LegalResource.amends, LegalResource.repeals
