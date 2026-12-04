@@ -93,7 +93,17 @@ def main():
         npw = os.environ.get("NEO4J_PASSWORD") or getpass.getpass("Neo4j password: ")
     api = Api(a.url)
     print("Signing in…")
-    api.call("POST", "/api/auth/login", {"email": a.admin_email, "password": pw})
+    try:
+        api.call("POST", "/api/auth/login", {"email": a.admin_email.strip(), "password": pw})
+    except SystemExit as e:
+        if "401" in str(e) or "423" in str(e):
+            raise SystemExit(f"\nSign-in refused for '{a.admin_email.strip()}' (password of {len(pw)} characters received).\n"
+                             "  - Is that exactly the email you sign in with? Check it in the browser under Admin > Users.\n"
+                             "  - A password typed or pasted at the hidden prompt can be mis-read on Windows. Instead run:\n"
+                             "        set ONTO_ADMIN_PASSWORD=your-password\n"
+                             "    then the same command again (no prompt appears).\n"
+                             "  - Several wrong tries lock the account for a few minutes (message 423): wait, then retry.")
+        raise
 
     lib = api.call("GET", "/api/library")
     o = next((x for x in lib["ontologies"] if x["name"] == ONTOLOGY), None)
