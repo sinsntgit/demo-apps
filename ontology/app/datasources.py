@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import config as appconfig, profiling, security, sources
+from . import config as appconfig, kg_neo4j, profiling, security, sources
 from .db import now
 from .models import DataSource, DataSourceAccess, DataSourceItem, User
 
@@ -76,7 +76,7 @@ def _store_tables(db: Session, ds: DataSource, tables: list, file_name: str = ""
         else:
             db.add(DataSourceItem(data_source_id=ds.id, kind="table", name=t["name"][:500], file_name=file_name, profile=t, note=_table_note(t),
                                   include=not technical(t["name"])))
-    if ds.kind == "database":                         # tables that no longer exist in the database go
+    if ds.kind in ("database", "graph"):              # tables / labels that no longer exist in the database go
         for key, item in existing.items():
             if key not in seen:
                 db.delete(item)
@@ -103,7 +103,27 @@ def relink(db: Session, ds: DataSource):
         i.note = _table_note(p)
 
 
+def graph_store(ds: DataSource):
+    """A graph data source's connection in the shape kg_neo4j expects."""
+    from types import SimpleNamespace
+    cfg = config(ds)
+    return SimpleNamespace(id=0, name=ds.name, uri=cfg.get("host", ""), username=cfg.get("user", ""), database=cfg.get("database") or "neo4j",
+                           password_enc=security.encrypt(cfg["password"]) if cfg.get("password") else "")
+
+
+def read_graph(db: Session, ds: DataSource):
+    try:
+        res = kg_neo4j.profile(graph_store(ds), allow_personal=ds.personal_samples)
+    except kg_neo4j.Neo4jError as e:
+        raise profiling.ProfileError(str(e))
+    _store_tables(db, ds, res["tables"])
+    ds.notes, ds.status, ds.error, ds.refreshed_at = res["notes"], "ready", "", now()
+    return res
+
+
 def read_database(db: Session, ds: DataSource):
+    if ds.kind == "graph":
+        return read_graph(db, ds)
     cfg = config(ds)
     # Snowflake carries the schema in the URL; other databases are asked for it by name
     schema = None if cfg.get("db_type") == "snowflake" else (cfg.get("schema") or None)
@@ -218,7 +238,7 @@ def material(db: Session, ds: DataSource, share_samples: bool, include_all: bool
                 if c["personal"]:
                     c["top"], c["examples"] = [], []
         tables.append(profiling.describe(p, samples))
-    head = f"=== DATA SOURCE: {ds.name} ({'database' if ds.kind == 'database' else 'uploaded datasets'}" + \
+    head = f"=== DATA SOURCE: {ds.name} ({'graph database (node labels are listed as tables)' if ds.kind == 'graph' else 'database' if ds.kind == 'database' else 'uploaded datasets'}" + \
            (", statistics and sample values" if samples else ", statistics only - no values") + ") ==="
     if ds.description:
         head += f"\n{ds.description}"

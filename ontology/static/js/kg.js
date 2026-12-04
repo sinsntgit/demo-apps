@@ -186,7 +186,8 @@ export async function graphTab(el, ctx) {
   const explorer = g.status === 'ready' && g.can_see_data ? explorerCard(ctx, g) : null;
   fill(el, h('div', { class: 'stack' }, intro(), status, g.overview && g.overview.nodes.length ? overviewCard(ctx, g, explorer) : null,
     g.sources.length ? mapping : null, g.can_see_data && g.documents.length ? docsCard(ctx, g, redraw) : null, coverage,
-    explorer, g.status === 'ready' && g.can_see_data ? consoleCard(ctx, g) : null));
+    explorer, g.status === 'ready' && g.can_see_data ? consoleCard(ctx, g) : null,
+    g.status === 'ready' && g.can_see_data && g.neo4j?.deployed ? cypherCard(ctx, g) : null));
 }
 
 function intro() {
@@ -412,6 +413,32 @@ function consoleCard(ctx, g) {
   }, { class: 'inline', style: 'max-width:280px' });
   return h('div', { class: 'card stack', id: 'graph-console' }, h('div', { class: 'row wrap' }, h('h2', { style: 'margin:0;flex:1' }, 'Ask the graph (SPARQL)'), pick),
     h('p', { class: 'small muted', style: 'margin:0' }, 'Questions only (SELECT, ASK, CONSTRUCT, DESCRIBE): the graph cannot be changed by a query, and it never calls other servers. Every record has the type of its class and of all its parent classes, and a name (rdfs:label). Predefined prefixes: ', h('span', { class: 'mono small' }, pre)),
+    text, h('div', { class: 'row' }, run), out);
+}
+
+// ---- the Cypher console (the copy in Neo4j) ------------------------------------------------------------
+function cypherCard(ctx, g) {
+  const dep = g.neo4j.deployed;
+  const text = h('textarea', { rows: 6, spellcheck: 'false', style: 'font-family:var(--mono, monospace);font-size:13px' }, 'MATCH (n:Entity {kg: $kg})\nRETURN labels(n) AS labels, n.name AS name\nLIMIT 25');
+  const out = h('div', {});
+  const cell = c => c == null ? h('span', { class: 'dim' }, '—') : typeof c === 'object' ? h('code', { class: 'small', title: JSON.stringify(c, null, 2) }, JSON.stringify(c)) : String(c);
+  const run = h('button', { class: 'btn primary', onclick: () => busy(run, async () => {
+    fill(out, h('div', { class: 'row' }, h('span', { class: 'spinner' }), ' Running in Neo4j…'));
+    try {
+      const r = await api('POST', `/api/ontologies/${ctx.id}/graph/neo4j/query`, { cypher: text.value });
+      fill(out, h('div', { class: 'stack' }, h('div', { class: 'small muted' }, `${n(r.count)} row${r.count === 1 ? '' : 's'}${r.truncated ? ' — more exist, only the first are shown (add LIMIT or narrow the query)' : ''} · ${r.seconds} s`),
+        r.rows.length ? h('div', { class: 'tbl-wrap', style: 'max-height:420px' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, r.columns.map(c => h('th', {}, c)))),
+          h('tbody', {}, r.rows.map(row => h('tr', {}, row.map(c => h('td', {}, cell(c)))))))) : h('div', { class: 'banner warn' }, 'The query ran and found nothing.')));
+    } catch (e) { fill(out, h('div', { class: 'banner bad' }, e.message)); }
+  }) }, '▶ Run in Neo4j');
+  const examples = [['', '— an example —'],
+    ['MATCH (n:Entity {kg: $kg})\nRETURN labels(n) AS labels, n.name AS name\nLIMIT 25', 'Some records'],
+    ['MATCH (n:Entity {kg: $kg})\nUNWIND [l IN labels(n) WHERE NOT l IN [\'Entity\']] AS label\nRETURN label, count(*) AS records\nORDER BY records DESC', 'Records per class'],
+    ['MATCH (a:Entity {kg: $kg})-[r]->(b:Entity {kg: $kg})\nRETURN a.name AS from, type(r) AS relationship, b.name AS to\nLIMIT 25', 'Relationships'],
+    ['MATCH (c:OntClass {kg: $kg})\nRETURN c.label AS class, c.definition AS definition\nORDER BY class', 'The ontology’s classes (schema layer)']];
+  const pick = select(examples, '', v => { if (v) text.value = v; }, { class: 'inline', style: 'max-width:280px' });
+  return h('div', { class: 'card stack', id: 'neo4j-console' }, h('div', { class: 'row wrap' }, h('h2', { style: 'margin:0;flex:1' }, 'Ask Neo4j (Cypher)'), pick),
+    h('p', { class: 'small muted', style: 'margin:0' }, `Questions only, run against the copy in ${dep.store} (database “${dep.database}”): no changes, no procedures, a time limit, and at most 200 rows. Name the graph with `, h('code', {}, '{kg: $kg}'), ` — $kg is this graph’s id (${dep.kg}). Records of other graphs in the same database are refused.`),
     text, h('div', { class: 'row' }, run), out);
 }
 

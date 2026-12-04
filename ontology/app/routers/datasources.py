@@ -18,14 +18,15 @@ router = APIRouter(prefix="/api", tags=["datasources"])
 def _summary(db: Session, ds: DataSource, lvl: str) -> dict:
     counts = dict(db.execute(select(DataSourceItem.kind, func.count(DataSourceItem.id)).where(DataSourceItem.data_source_id == ds.id)
                              .group_by(DataSourceItem.kind)).all())
-    cfg = dsrc.config(ds) if ds.kind == "database" else {}
+    cfg = dsrc.config(ds) if ds.kind in ("database", "graph") else {}
     return {"id": ds.id, "name": ds.name, "description": ds.description, "kind": ds.kind, "owner": ds.owner_email, "visibility": ds.visibility,
             "level": lvl, "status": ds.status, "error": ds.error, "notes": ds.notes or [], "tables": counts.get("table", 0),
             "documents": counts.get("document", 0), "documentation": ds.documentation, "sample_values": ds.sample_values, "personal_samples": ds.personal_samples,
             "graph_personal": bool(ds.graph_personal), "keep_files": ds.keep_files is not False, "refreshed_at": ds.refreshed_at.isoformat() if ds.refreshed_at else None,
             "used_by": db.scalar(select(func.count(OntologyDataSource.id)).where(OntologyDataSource.data_source_id == ds.id)),
             "connection": {k: cfg.get(k, "") for k in DB_PUBLIC} | {"has_password": bool(cfg.get("password"))} if cfg else None,
-            "db_label": f"{sources.DB_TYPES.get(cfg.get('db_type'), {}).get('label', '')} {cfg.get('database', '')} on {cfg.get('host', '')}".strip() if cfg else ""}
+            "db_label": (f"Neo4j database {cfg.get('database', '')} at {cfg.get('host', '')}" if ds.kind == "graph" else
+                         f"{sources.DB_TYPES.get(cfg.get('db_type'), {}).get('label', '')} {cfg.get('database', '')} on {cfg.get('host', '')}".strip()) if cfg else ""}
 
 
 DB_PUBLIC = ("db_type", "host", "port", "database", "user", "schema", "warehouse", "role")
@@ -88,17 +89,28 @@ def _apply(ds: DataSource, body: SourceIn, creating: bool):
         if body.db_type == "snowflake" and not cfg["warehouse"]:
             raise HTTPException(400, "Snowflake needs a warehouse.")
         ds.config_enc = security.encrypt_json(cfg)
+    elif ds.kind == "graph":
+        from .. import kg_neo4j
+        try:
+            uri = kg_neo4j.check_uri(body.host)
+        except kg_neo4j.Neo4jError as e:
+            raise HTTPException(400, str(e))
+        if not body.user.strip() or not body.database.strip():
+            raise HTTPException(400, "Enter the user and the database name.")
+        old = dsrc.config(ds) if not creating else {}
+        ds.config_enc = security.encrypt_json({"db_type": "neo4j", "host": uri, "database": body.database.strip(), "user": body.user.strip(),
+                                               "password": body.password or old.get("password", "")})
 
 
 @router.post("/datasources")
 def create_source(body: SourceIn, request: Request, user: User = Depends(builder_up), db: Session = Depends(get_db)):
-    if body.kind not in ("database", "files"):
+    if body.kind not in ("database", "files", "graph"):
         raise HTTPException(400, "Unknown kind of data source.")
     ds = DataSource(kind=body.kind, owner_id=user.id, owner_email=user.email, name="")
     _apply(ds, body, True)
     db.add(ds)
     db.flush()
-    if ds.kind == "database":
+    if ds.kind in ("database", "graph"):
         if not security.limiter.allow(f"dbread:{user.id}", 20, 600):
             raise HTTPException(429, "Too many database reads. Try again in a few minutes.")
         try:
@@ -163,7 +175,7 @@ def set_documentation(dsid: int, body: DocIn, request: Request, user: User = Dep
 @router.post("/datasources/{dsid}/refresh")
 def refresh_source(dsid: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     ds = dsrc.get(db, user, dsid, "manage")
-    if ds.kind != "database":
+    if ds.kind not in ("database", "graph"):
         raise HTTPException(400, "Uploaded files are re-read when you upload a newer version of them (a file with the same name replaces the earlier one).")
     if not security.limiter.allow(f"dbread:{user.id}", 20, 600):
         raise HTTPException(429, "Too many database reads. Try again in a few minutes.")

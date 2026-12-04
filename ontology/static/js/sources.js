@@ -98,6 +98,16 @@ export function dbForm(opts = {}) {
   return el;
 }
 
+export function graphForm() {
+  const host = h('input', { type: 'text', placeholder: 'neo4j://127.0.0.1:7687' }), database = h('input', { type: 'text', placeholder: 'neo4j', value: 'neo4j' });
+  const user = h('input', { type: 'text', autocomplete: 'off', value: 'neo4j' }), password = h('input', { type: 'password', autocomplete: 'new-password' });
+  const el = h('div', { class: 'stack' }, h('div', { class: 'banner info' }, 'A Neo4j graph database. Each node label is read as a table (its properties are the columns; at most 1,000 nodes per label are sampled) and the relationship types are listed. Nothing is written. The password is stored encrypted so the graph can be re-read, and is never shown again. A read-only Neo4j user is enough.'),
+    h('div', { class: 'grid2' }, field('Address', host, 'neo4j://, bolt:// or neo4j+s://'), field('Database', database), field('User', user), field('Password', password)));
+  el.value = () => host.value.trim() ? { host: host.value.trim(), database: database.value.trim(), user: user.value.trim(), password: password.value } : null;
+  el.set = c => { host.value = c.host || ''; database.value = c.database || ''; user.value = c.user || ''; password.placeholder = c.has_password ? '•••••••• (unchanged)' : ''; };
+  return el;
+}
+
 export function failedList(failed) {
   return failed.length ? h('div', { class: 'banner warn' }, h('b', {}, `${failed.length} file${failed.length > 1 ? 's were' : ' was'} not added:`),
     h('ul', { class: 'bul' }, failed.slice(0, 12).map(f => h('li', {}, h('b', {}, f.name), ' — ', f.reason)), failed.length > 12 ? h('li', {}, `…and ${failed.length - 12} more`) : null)) : null;

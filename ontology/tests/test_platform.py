@@ -978,7 +978,7 @@ class _FakeNeo4j:
     def verify_connectivity(self):
         pass
 
-    def session(self, database=None):
+    def session(self, database=None, **kw):
         outer = self
 
         class Tx:
@@ -1046,8 +1046,44 @@ def test_knowledge_graph_to_neo4j(admin, monkeypatch):
     assert dep["kg"] == f"o{oid}" and dep["store"] == "Local Neo4j" and not g["neo4j"]["behind"]
     assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": None}).status_code == 409   # remove the copy first
     assert c.delete(f"/api/admin/graph-stores/{st['id']}", headers=H).status_code == 409                         # still in use
+    # the Cypher console: guarded, read-only session, scoped by $kg
+    from neo4j import graph as ng
+
+    class _Res(list):
+        def keys(self_): return ["name", "n"]
+        def consume(self_): return None
+
+    class _Rec(dict):
+        def __getitem__(self_, k): return dict.__getitem__(self_, k)
+    seen = []
+    node = ng.Node(None, "1", 1, ["Entity", "Customer"], {"kg": f"o{oid}", "name": "Priya", "_b": "x"})
+    other = ng.Node(None, "2", 2, ["Entity"], {"kg": "o999", "name": "Leak"})
+
+    class _Q(_FakeNeo4j):
+        def session(self_, database=None, **kw):
+            seen.append(kw.get("default_access_mode"))
+            class S:
+                def __enter__(s_): return s_
+                def __exit__(s_, *a): return False
+                def run(s_, stmt, **p):
+                    seen.append((str(getattr(stmt, "text", stmt)), p))
+                    return _Res([_Rec(name="Priya", n=other if "LEAK" in str(getattr(stmt, "text", stmt)) else node)] * 3)
+            return S()
+    monkeypatch.setattr(kg_neo4j, "open_driver", lambda store: _Q())
+    ok = c.post(f"/api/ontologies/{oid}/graph/neo4j/query", headers=H, json={"cypher": "MATCH (n:Entity {kg: $kg}) RETURN n.name AS name, n LIMIT 3", "limit": 2})
+    assert ok.status_code == 200, ok.text
+    r = ok.json()
+    assert r["columns"] == ["name", "n"] and r["count"] == 2 and r["truncated"] and seen[0] == "READ" and seen[1][1] == {"kg": f"o{oid}"}
+    assert r["rows"][0][1] == {"_labels": ["Customer", "Entity"], "kg": f"o{oid}", "name": "Priya"}             # internal keys hidden
+    for bad in ("MATCH (n {kg: $kg}) DETACH DELETE n", "MATCH (n {kg: $kg}) SET n.x = 1", "CALL db.labels()", "MATCH (n) RETURN n",
+                "MATCH (n {kg: $kg}) RETURN n; MATCH (m) RETURN m", "LOAD CSV FROM 'http://x' AS r RETURN r", ""):
+        assert c.post(f"/api/ontologies/{oid}/graph/neo4j/query", headers=H, json={"cypher": bad}).status_code == 400, bad
+    assert kg_neo4j.guard("MATCH (n {kg: $kg}) WHERE n.name = 'set; delete' RETURN n // create").startswith("MATCH")  # words in strings and comments are fine
+    assert c.post(f"/api/ontologies/{oid}/graph/neo4j/query", headers=H, json={"cypher": "MATCH (n {kg: $kg}) RETURN n /* LEAK */"}).status_code == 400   # a node of another graph is refused
+    monkeypatch.setattr(kg_neo4j, "open_driver", lambda store: fake)
     j = wait_job(c, c.post(f"/api/ontologies/{oid}/graph/neo4j/remove", headers=H).json()["id"])
     assert j["status"] == "done" and c.get(f"/api/ontologies/{oid}/graph").json()["neo4j"]["deployed"] is None
+    assert c.post(f"/api/ontologies/{oid}/graph/neo4j/query", headers=H, json={"cypher": "MATCH (n {kg: $kg}) RETURN n"}).status_code == 400   # no copy now
     assert any("DETACH DELETE" in q and p.get("kg") == f"o{oid}" for q, p in fake.calls)
     # automatic copy after every build
     c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": st["id"], "auto": True})
@@ -1362,3 +1398,66 @@ def test_later_parts_of_a_long_document_know_its_parties(admin, fake_llm):
     assert rel["p"] == "involvesParty" and rel["mentions"][0]["quote"] == "the assessee succeeds on every ground"
     c.delete(f"/api/ontologies/{oid}", headers=H)
     c.delete(f"/api/datasources/{ds['id']}", headers=H)
+
+
+class _FakeGraphDB:
+    """A tiny Neo4j database for the graph data source: two labels, one relationship type; answers only the read statements it knows."""
+    def __init__(self):
+        self.calls, self.modes = [], []
+        self.nodes = {"Customer": [{"name": "Asha", "age": 31, "vip": True}, {"name": "Ben", "age": 45}], "Order": [{"total": 12.5}, {"total": 40.0}, {"total": 9.0}]}
+
+    def verify_connectivity(self):
+        pass
+
+    def close(self):
+        pass
+
+    def session(self, database=None, default_access_mode=None, **kw):
+        outer = self
+        outer.modes.append(default_access_mode)
+
+        class Rec(dict):
+            def __getitem__(self_, k): return dict.__getitem__(self_, k) if isinstance(k, str) else list(self_.values())[k]
+
+        class Res(list):
+            def single(self_): return self_[0]
+
+        class S:
+            def __enter__(self_): return self_
+            def __exit__(self_, *a): return False
+            def run(self_, q, **p):
+                outer.calls.append((q, p))
+                if "db.labels" in q: return Res([Rec(label=k) for k in outer.nodes])
+                if "db.relationshipTypes" in q: return Res([Rec(relationshipType="PLACED")])
+                if q.startswith("MATCH ()-[r:"): return Res([Rec(c=2)])
+                if q.startswith("MATCH (a)-[:"): return Res([Rec(f=["Customer"], t=["Order"])])
+                for lab, rows in outer.nodes.items():
+                    if f"(n:`{lab}`)" in q:
+                        if "count(n)" in q: return Res([Rec(c=len(rows))])
+                        return Res([Rec(p=r) for r in rows[: p.get("n", 10**6)]])
+                return Res([])
+        return S()
+
+
+def test_graph_database_data_source(admin, monkeypatch):
+    """A Neo4j database as a data source: node labels become tables, properties columns; the password is encrypted and never
+    returned; every read uses read access only; wrong addresses are refused."""
+    from app import kg_neo4j
+    c, _ = admin
+    fake = _FakeGraphDB()
+    monkeypatch.setattr(kg_neo4j, "open_driver", lambda store: fake)
+    body = {"name": "Shop graph", "kind": "graph", "host": "neo4j://127.0.0.1:7687", "database": "neo4j", "user": "neo4j", "password": "S3cret-pw!"}
+    assert c.post("/api/datasources", headers=H, json={**body, "host": "http://x/y"}).status_code == 400
+    assert c.post("/api/datasources", headers=H, json={**body, "user": ""}).status_code == 400
+    r = c.post("/api/datasources", headers=H, json=body)
+    assert r.status_code == 200, r.text
+    d = c.get(f"/api/datasources/{r.json()['id']}").json()
+    assert d["kind"] == "graph" and d["status"] == "ready" and d["connection"]["has_password"] and "S3cret" not in json.dumps(d)
+    assert {i["name"] for i in d["items"]} == {"Customer", "Order"} and "Neo4j database neo4j" in d["db_label"]
+    cust = next(i for i in d["items"] if i["name"] == "Customer")
+    assert {col["name"] for col in cust["profile"]["columns"]} == {"name", "age", "vip"}
+    assert any("PLACED" in n for n in d["notes"]) and set(fake.modes) == {"READ"}
+    assert not any(w in q.upper() for q, _ in fake.calls for w in ("CREATE ", "MERGE ", " SET ", "DELETE"))
+    assert c.post(f"/api/datasources/{d['id']}/refresh", headers=H).status_code == 200
+    keep = c.put(f"/api/datasources/{d['id']}", headers=H, json={**body, "password": ""})                 # blank password = keep
+    assert keep.status_code == 200 and keep.json()["connection"]["has_password"]

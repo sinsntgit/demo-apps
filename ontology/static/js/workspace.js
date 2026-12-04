@@ -324,7 +324,7 @@ async function sourcesTab(el, ctx) {
           }) }, 'Add')] });
       } }, '＋ Add from the library') : null),
       linked.length ? h('div', { class: 'card flush' }, linked.map(d => h('div', { class: 'item row' },
-        h('span', { style: 'flex:1' }, d.can_use ? h('a', { href: '#/datasources/' + d.id }, h('b', {}, (d.kind === 'database' ? '🗄 ' : '📁 ') + d.name)) : h('b', {}, d.name),
+        h('span', { style: 'flex:1' }, d.can_use ? h('a', { href: '#/datasources/' + d.id }, h('b', {}, (d.kind === 'graph' ? '🕸 ' : d.kind === 'database' ? '🗄 ' : '📁 ') + d.name)) : h('b', {}, d.name),
           d.can_use ? h('div', { class: 'small muted' }, `${d.tables} tables · ${d.documents} documents · ${d.sample_values ? 'statistics and sample values' : 'statistics only'}`)
             : h('div', { class: 'small', style: 'color:var(--warn)' }, `You have no access to this data source (owner ${d.owner}); a build by you will be refused until you are given access or it is removed.`)),
         ctx.canEdit ? h('button', { class: 'btn sm', onclick: async () => { if (await confirmDialog('Stop using this data source?', `${d.name} is no longer read when the ontology is built. What was already built stays.`, 'Remove')) { await api('DELETE', `/api/ontologies/${ctx.id}/datasources/${d.id}`).catch(fail); redraw(); } } }, 'Remove') : null)))

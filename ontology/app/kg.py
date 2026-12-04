@@ -91,7 +91,7 @@ def catalogue(db, oid: int) -> list[dict]:
                             .order_by(DataSourceItem.name)):
             p = i.profile or {}
             out.append({"source": ds.id, "source_name": ds.name, "item": i.id, "table": i.name, "file": i.file_name,
-                        "rows": p.get("row_count"), "readable": ds.kind == "database" or dsrc.stored_path(i) is not None,
+                        "rows": p.get("row_count"), "readable": ds.kind in ("database", "graph") or dsrc.stored_path(i) is not None,
                         "columns": [{"name": c["name"], "type": c.get("type", ""), "role": c.get("role", ""), "personal": bool(c.get("personal")),
                                      "ref": c.get("ref", ""), "pk": bool(c.get("pk"))} for c in p.get("columns", [])]})
     return out
@@ -500,6 +500,12 @@ class _Reader:
                 cfg = dsrc.config(ds)
                 schema = None if cfg.get("db_type") == "snowflake" else (cfg.get("schema") or None)
                 cols, rows, total = self._sql(dsrc._url(cfg), item.name, schema)
+            elif ds.kind == "graph":
+                from . import kg_neo4j
+                try:
+                    cols, rows, total = kg_neo4j.read_label(dsrc.graph_store(ds), item.name, self.cap)
+                except kg_neo4j.Neo4jError as e:
+                    raise GraphError(f"{ds.name} / {item.name}: {e}")
             else:
                 path = dsrc.stored_path(item)
                 if not path and ds.keep_files is False:

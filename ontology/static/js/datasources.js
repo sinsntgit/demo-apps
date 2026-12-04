@@ -1,7 +1,8 @@
 // The data-source library: databases and uploaded datasets / documents, set up once and used by many ontologies.
 import { h, fill, api, busy, fail, toast, modal, field, check, select, confirmDialog, fmtTime, ago, state } from './core.js';
-import { filePicker, dbForm, failedList, fmtSize, DB_TYPES } from './sources.js';
+import { filePicker, dbForm, graphForm, failedList, fmtSize, DB_TYPES } from './sources.js';
 
+const ico = d => d.kind === 'graph' ? '🕸 ' : d.kind === 'database' ? '🗄 ' : '📁 ';
 const ROLE = { identifier: ['info', 'identifier'], reference: ['info', 'reference'], code: ['good', 'code list'], flag: ['good', 'yes / no'],
   date: ['', 'date'], measure: ['', 'measure'], text: ['', 'free text'], attribute: ['', 'attribute'] };
 
@@ -9,9 +10,9 @@ export async function dataSourcesView(root, arg) {
   if (arg) return detailView(root, Number(arg));
   const data = await api('GET', '/api/datasources');
   const card = d => h('a', { class: 'ocard', href: '#/datasources/' + d.id },
-    h('div', { class: 'row top' }, h('h3', { style: 'flex:1' }, (d.kind === 'database' ? '🗄 ' : '📁 ') + d.name),
+    h('div', { class: 'row top' }, h('h3', { style: 'flex:1' }, ico(d) + d.name),
       h('span', { class: 'badge ' + (d.status === 'ready' ? 'good' : d.status === 'error' ? 'bad' : '') }, d.status === 'ready' ? 'Ready' : d.status === 'error' ? 'Needs attention' : 'Empty')),
-    h('div', { class: 'small muted' }, d.kind === 'database' ? d.db_label : 'Uploaded datasets and documents'),
+    h('div', { class: 'small muted' }, d.kind !== 'files' ? d.db_label : 'Uploaded datasets and documents'),
     d.description ? h('div', { class: 'small muted', style: 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden' }, d.description) : null,
     h('div', { class: 'row wrap' }, h('span', { class: 'badge' }, d.level === 'manage' ? 'Owner' : 'Can use'), d.visibility === 'shared' ? h('span', { class: 'badge info' }, 'Shared with everyone') : null,
       d.sample_values ? null : h('span', { class: 'badge' }, 'statistics only')),
@@ -30,13 +31,13 @@ function createForm() {
   const name = h('input', { type: 'text', maxlength: 200, placeholder: 'e.g. Loan origination system' });
   const desc = h('textarea', { rows: 2, placeholder: 'What this data is about, in a sentence or two. Optional.' });
   const docs = h('textarea', { rows: 5, placeholder: 'Optional. Explain the data for the AI: what the system is for, what the main tables hold, what codes and statuses mean, business rules, abbreviations. You can paste a data dictionary. Documentation files can be uploaded on the next screen.' });
-  const db = dbForm({ dataSource: true });
+  const db = dbForm({ dataSource: true }), gr = graphForm();
   const samples = check('Share sample values with the AI model', true, null, 'Besides statistics, a few example values per column and the full list of values of code columns (statuses, types). This gives a better ontology. Untick for statistics only.');
   const body = h('div', {});
   const seg = h('div', { class: 'seg' });
   const draw = () => {
-    fill(seg, [['files', '📁 Upload datasets and documents'], ['database', '🗄 Connect a database']].map(([k, l]) => h('button', { class: kind === k ? 'on' : '', style: 'padding:6px 14px', onclick: () => { kind = k; draw(); } }, l)));
-    fill(body, kind === 'database' ? db
+    fill(seg, [['files', '📁 Upload datasets and documents'], ['database', '🗄 Connect a database'], ['graph', '🕸 Graph database (Neo4j)']].map(([k, l]) => h('button', { class: kind === k ? 'on' : '', style: 'padding:6px 14px', onclick: () => { kind = k; draw(); } }, l)));
+    fill(body, kind === 'database' ? db : kind === 'graph' ? gr
       : h('p', { class: 'small muted' }, 'You add files on the next screen: datasets (CSV, Excel, SQLite, JSON record lists) are profiled; documents (PDF, Word, PowerPoint, Markdown, text, JSON, XML, HTML) are read. You can upload whole folders.'));
   };
   draw();
@@ -47,6 +48,10 @@ function createForm() {
         const v = db.value(); if (!v || !v.host || !v.database) throw new Error('Enter at least the host and the database name.');
         Object.assign(payload, v);
         e.target.textContent = 'Reading the database…';
+      }
+      if (kind === 'graph') {
+        const v = gr.value(); if (!v || !v.database || !v.user) throw new Error('Enter the address, the database and the user.');
+        Object.assign(payload, v); e.target.textContent = 'Reading the graph…';
       }
       const r = await api('POST', '/api/datasources', payload);
       sessionStorage.setItem('onto-ds-tab', kind === 'files' ? 'files' : 'docs');      // next: add the files, or the documentation
@@ -122,7 +127,7 @@ async function detailView(root, id) {
     tables: () => tables.length ? h('div', { class: 'stack' },
       h('p', { class: 'small muted', style: 'margin:0' }, 'Click a table to see its profile and to describe it and its columns. Untick a table to leave it out of ontologies (logs, staging and audit tables are left out automatically).'),
       h('div', { class: 'tbl-wrap', style: 'max-height:none' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Use', 'Table', 'Rows', 'Columns', 'References', 'Code lists'].map(x => h('th', {}, x)))), h('tbody', {}, tables.map(tableRow)))))
-      : h('div', { class: 'card empty' }, d.kind === 'database' ? 'No tables were read.' : 'No datasets yet. Add CSV, Excel, SQLite or JSON files under Add files.'),
+      : h('div', { class: 'card empty' }, d.kind !== 'files' ? 'No tables were read.' : 'No datasets yet. Add CSV, Excel, SQLite or JSON files under Add files.'),
     docList: () => docs.length ? h('div', { class: 'tbl-wrap', style: 'max-height:none' }, h('table', { class: 'tbl' },
       h('thead', {}, h('tr', {}, ['Use', 'Document', 'What was read', 'Updated', ''].map(x => h('th', {}, x)))),
       h('tbody', {}, docs.map(i => h('tr', {}, h('td', { style: 'width:30px' }, h('input', { type: 'checkbox', checked: i.include, disabled: !manage, style: 'width:auto',
@@ -182,11 +187,11 @@ async function detailView(root, id) {
       job.result.glossary?.length ? h('div', { class: 'small' }, h('b', {}, 'Terms: '), job.result.glossary.map((g, n) => [n ? '; ' : '', h('b', {}, g.term), ' — ', g.meaning])) : null,
       job.result.questions?.length ? h('div', { class: 'small' }, h('b', {}, 'Not clear from the documentation — worth adding to the notes:'), h('ul', { class: 'bul' }, job.result.questions.map(q => h('li', {}, q)))) : null);
   if (job && ['queued', 'running'].includes(job.status)) setTimeout(() => { if (root.isConnected && location.hash === '#/datasources/' + id) reload(); }, 1500);
-  const refresh = d.kind === 'database' && manage ? h('button', { class: 'btn', title: 'Read the structure and profile again', onclick: e => busy(e.target, async () => {
-    e.target.textContent = 'Reading…'; await api('POST', `/api/datasources/${id}/refresh`); toast('Re-read.'); reload(); }).finally(() => { e.target.textContent = '↻ Re-read database'; }) }, '↻ Re-read database') : null;
+  const refresh = (d.kind !== 'files') && manage ? h('button', { class: 'btn', title: 'Read the structure and profile again', onclick: e => busy(e.target, async () => {
+    e.target.textContent = 'Reading…'; await api('POST', `/api/datasources/${id}/refresh`); toast('Re-read.'); reload(); }).finally(() => { e.target.textContent = d.kind === 'graph' ? '↻ Re-read graph' : '↻ Re-read database'; }) }, d.kind === 'graph' ? '↻ Re-read graph' : '↻ Re-read database') : null;
   fill(root, h('div', { class: 'page' },
     h('div', { class: 'ws-head' }, h('div', { style: 'flex:1;min-width:260px' }, h('div', { class: 'crumb' }, h('a', { href: '#/datasources' }, 'Data sources')),
-      h('h1', {}, (d.kind === 'database' ? '🗄 ' : '📁 ') + d.name),
+      h('h1', {}, ico(d) + d.name),
       h('div', { class: 'row wrap', style: 'margin-top:6px' }, h('span', { class: 'badge' }, manage ? 'Owner' : 'Can use'), d.visibility === 'shared' ? h('span', { class: 'badge info' }, 'Shared with everyone') : null,
         h('span', { class: 'badge ' + (d.sample_values ? 'good' : '') }, d.sample_values ? 'statistics + sample values' : 'statistics only'),
         h('span', { class: 'small dim' }, (d.db_label ? d.db_label + ' · ' : '') + `owner ${d.owner}` + (d.refreshed_at ? ` · read ${ago(d.refreshed_at)}` : ''))),
@@ -205,7 +210,7 @@ function settingsPane(d, reload) {
   const personal = check('Also for columns that look like personal data', d.personal_samples, null, 'Names, emails, phone numbers, ID numbers, addresses, dates of birth. Off by default. Takes effect for values read from now on — re-read or re-upload.');
   const keepFiles = d.kind === 'files' ? check('Keep a copy of uploaded datasets on this server', d.keep_files, null, 'Needed to build knowledge graphs from their rows. When off, datasets are profiled when uploaded and then deleted; their tables can still be mapped, but their rows cannot be loaded. Switching it off deletes the copies kept so far.') : null;
   const graphPersonal = check('Load personal data into knowledge graphs', d.graph_personal, null, 'Columns that look like personal data are left out of knowledge graphs built from this data source unless this is ticked. Only people who may use this data source see a graph’s records. Takes effect at the next build.');
-  const db = d.kind === 'database' ? dbForm({ dataSource: true }) : null;
+  const db = d.kind === 'database' ? dbForm({ dataSource: true }) : d.kind === 'graph' ? graphForm() : null;
   if (db && d.connection) db.set(d.connection);
   const save = h('button', { class: 'btn primary', onclick: () => busy(save, async () => {
     const payload = { name: name.value, description: desc.value, kind: d.kind, visibility: d.visibility, sample_values: samples.input.checked, personal_samples: personal.input.checked, graph_personal: graphPersonal.input.checked, ...(keepFiles ? { keep_files: keepFiles.input.checked } : {}) };
@@ -240,7 +245,7 @@ export async function pickDataSources(chosen = new Set(), exclude = new Set(), o
   const el = h('div', { class: 'stack' }, items.length ? h('div', { class: 'card flush' }, items.map(d => {
     const empty = !(d.tables || d.documents || d.documentation);
     const cb = h('input', { type: 'checkbox', checked: chosen.has(d.id), disabled: empty, style: 'width:auto', onchange: e => { e.target.checked ? chosen.add(d.id) : chosen.delete(d.id); } });
-    return h('label', { class: 'item row', style: empty ? 'opacity:.6' : 'cursor:pointer' }, cb, h('span', { style: 'flex:1' }, h('b', {}, (d.kind === 'database' ? '🗄 ' : '📁 ') + d.name),
+    return h('label', { class: 'item row', style: empty ? 'opacity:.6' : 'cursor:pointer' }, cb, h('span', { style: 'flex:1' }, h('b', {}, ico(d) + d.name),
       h('div', { class: 'small muted' }, empty ? 'Empty — add tables or documents to it first' : `${d.tables} tables · ${d.documents} documents` + (d.documentation ? ' · documented' : '') + (d.description ? ' · ' + d.description.slice(0, 110) : ''))),
       h('span', { class: 'badge' }, d.sample_values ? 'statistics + samples' : 'statistics only'));
   })) : h('p', { class: 'small dim', style: 'margin:0' }, 'You have no data sources yet. ', data.can_create ? [link('Set one up', '#/datasources'), ' on the Data sources page: connect a database or upload datasets and documents once, then build ontologies from it.'] : 'Ask an ontologist to share one with you.'),

@@ -243,6 +243,30 @@ def remove_neo4j(oid: int, request: Request, user: User = Depends(current_user),
     return _start_neo4j(db, request, user, o, rec, "remove")
 
 
+class CypherIn(BaseModel):
+    cypher: str
+    limit: int = 200
+
+
+@router.post("/ontologies/{oid}/graph/neo4j/query")
+def cypher_query(oid: int, body: CypherIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A read-only Cypher question to the Neo4j copy of this graph (same access as reading its records)."""
+    o, rec = _readable(db, user, oid)
+    dep = (rec.neo4j or {}).get("deployed")
+    store = db.get(GraphStore, (dep or {}).get("store_id") or 0)
+    if not dep or not store or not store.enabled:
+        raise HTTPException(400, "This graph has not been copied to Neo4j (or its server is switched off).")
+    try:
+        res = kg_neo4j.run_read(store, dep["kg"], body.cypher, body.limit, int(get_settings(db)["graph_query_seconds"]))
+    except kg_neo4j.Neo4jError as e:
+        audit(db, request, user, "graph.cypher_failed", o.name, body.cypher[:300])
+        db.commit()
+        raise HTTPException(400, str(e))
+    audit(db, request, user, "graph.cypher", o.name, f"{res['count']} rows · " + body.cypher[:300])
+    db.commit()
+    return res
+
+
 @router.delete("/ontologies/{oid}/graph")
 def remove(oid: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Delete the built graph (its copy of the data). The mapping is kept."""

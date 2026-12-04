@@ -407,3 +407,186 @@ def remove(store, kgid: str, check, stage) -> dict:
         if run:
             run.close()
         drv.close()
+
+
+# ---- a Neo4j database as a data source (read-only) ----------------------------------------------------------------
+def _q(name: str) -> str:
+    return str(name).replace("`", "``")
+
+
+def _plain(v):
+    """A node property as a plain value for profiling / graph building: numbers and text stay, everything else becomes text."""
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    if isinstance(v, (list, tuple)):
+        return ", ".join(str(_plain(x)) for x in v)
+    return str(v)
+
+
+def _declared(v) -> str:
+    return {bool: "BOOLEAN", int: "INTEGER", float: "FLOAT", str: "STRING"}.get(type(v), type(v).__name__.upper() if v is not None else "")
+
+
+def profile(store, allow_personal: bool = False, sample: int = 1000, max_labels: int = 150, budget_s: float = 120) -> dict:
+    """Structure and a profile of a Neo4j database: every node label is a "table" (its sampled nodes' properties are the columns), and
+    the relationship types between labels are listed in the notes and with the label they start from. Read access only; at most `sample`
+    nodes per label are read."""
+    from . import profiling
+    t0 = time.time()
+    drv = open_driver(store)
+    tables, values, notes = [], {}, []
+    try:
+        drv.verify_connectivity()
+        with drv.session(database=store.database, default_access_mode="READ") as s:
+            labels = sorted(r[0] for r in s.run("CALL db.labels() YIELD label RETURN label"))
+            if not labels:
+                raise Neo4jError("Connected, but the database holds no nodes (no labels).")
+            if len(labels) > max_labels:
+                notes.append(f"Only the first {max_labels} of {len(labels)} labels were read.")
+                labels = labels[:max_labels]
+            rels: dict = {}                                    # starting label -> lines
+            for typ in sorted(r[0] for r in s.run("CALL db.relationshipTypes() YIELD relationshipType RETURN relationshipType")):
+                total = s.run(f"MATCH ()-[r:`{_q(typ)}`]->() RETURN count(r)").single()[0]
+                ends = set()
+                for r in s.run(f"MATCH (a)-[:`{_q(typ)}`]->(b) WITH a, b LIMIT 500 RETURN DISTINCT labels(a) AS f, labels(b) AS t"):
+                    ends.add((r["f"][0] if r["f"] else "", r["t"][0] if r["t"] else ""))
+                for f, t in sorted(ends):
+                    rels.setdefault(f, []).append(f"(:{f})-[:{typ}]->(:{t})")
+                notes.append(f"Relationship {typ}: {total:,} in the database" + (f", e.g. {', '.join(sorted(f'{f} → {t}' for f, t in ends)[:4])}" if ends else ""))
+            for lab in labels:
+                if time.time() - t0 > budget_s:
+                    notes.append(f"{lab}: not profiled (time limit reached).")
+                    continue
+                count = s.run(f"MATCH (n:`{_q(lab)}`) RETURN count(n)").single()[0]
+                props = [r["p"] for r in s.run(f"MATCH (n:`{_q(lab)}`) RETURN properties(n) AS p LIMIT $n", n=sample)]
+                freq: dict = {}
+                for p in props:
+                    for k in p:
+                        freq[k] = freq.get(k, 0) + 1
+                keys = sorted(freq, key=lambda k: (-freq[k], k))[:200]
+                rows = [tuple(_plain(p.get(k)) for k in keys) for p in props]
+                declared = {k: next((_declared(p[k]) for p in props if p.get(k) is not None), "") for k in keys}
+                prof, vals = profiling.profile_table(lab, keys, rows, declared, count, allow_personal=allow_personal)
+                prof["kind"] = "label"
+                prof["db_comment"] = "Node label. Relationships: " + "; ".join(sorted(set(rels.get(lab, [])))[:12]) if rels.get(lab) else "Node label."
+                tables.append(prof)
+                values[lab] = vals
+    except Neo4jError:
+        raise
+    except Exception as e:                                     # noqa: BLE001
+        if type(e).__module__.startswith("neo4j"):
+            raise Neo4jError(explain(e, store))
+        raise
+    finally:
+        drv.close()
+    return {"tables": tables, "notes": notes, "seconds": round(time.time() - t0, 1)}
+
+
+def read_label(store, label: str, cap: int) -> tuple:
+    """-> (columns, rows, total) of the nodes with this label (properties as columns, at most `cap` nodes). Read access only."""
+    drv = open_driver(store)
+    try:
+        with drv.session(database=store.database, default_access_mode="READ") as s:
+            total = s.run(f"MATCH (n:`{_q(label)}`) RETURN count(n)").single()[0]
+            props = [r["p"] for r in s.run(f"MATCH (n:`{_q(label)}`) RETURN properties(n) AS p LIMIT $n", n=int(cap))]
+    except Exception as e:                                     # noqa: BLE001
+        if type(e).__module__.startswith("neo4j"):
+            raise Neo4jError(explain(e, store))
+        raise
+    finally:
+        drv.close()
+    freq: dict = {}
+    for p in props:
+        for k in p:
+            freq[k] = freq.get(k, 0) + 1
+    keys = sorted(freq, key=lambda k: (-freq[k], k))[:200]
+    return keys, [tuple(_plain(p.get(k)) for k in keys) for p in props], total
+
+
+# ---- the Cypher console: read-only questions to the deployed copy --------------------------------------------------
+_FORBIDDEN = {"CREATE", "MERGE", "SET", "DELETE", "DETACH", "REMOVE", "DROP", "LOAD", "FOREACH", "CALL", "START", "USING", "GRANT", "DENY",
+              "REVOKE", "ALTER", "RENAME", "TERMINATE", "SHOW", "USE", "APOC", "DBMS"}
+MAX_CYPHER = 4000
+
+
+def guard(cypher: str) -> str:
+    """Accept only a read-only Cypher question about one graph: no writes, no procedures (CALL), no schema or admin commands, one
+    statement, and it must use the parameter $kg (the graph's id) so it names the graph it asks about. Returns the cleaned query."""
+    q = (cypher or "").strip().rstrip(";").strip()
+    if not q:
+        raise Neo4jError("Write a Cypher query first.")
+    if len(q) > MAX_CYPHER:
+        raise Neo4jError(f"The query is too long (at most {MAX_CYPHER:,} characters).")
+    bare = re.sub(r"/\*.*?\*/", " ", q, flags=re.S)                              # comments
+    bare = re.sub(r"//[^\n]*", " ", bare)
+    bare = re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`[^`]*`", " ", bare)       # strings and quoted names
+    if ";" in bare:
+        raise Neo4jError("Only one statement at a time.")
+    words = {w.upper() for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", bare)}
+    bad = sorted(words & _FORBIDDEN)
+    if bad:
+        raise Neo4jError(f"Only questions are allowed here: {', '.join(bad)} is not permitted (no changes, no procedures, no admin commands).")
+    if not re.search(r"\$kg\b", bare):
+        raise Neo4jError("Name the graph: use the parameter $kg, for example MATCH (n:Entity {kg: $kg}) RETURN n LIMIT 25.")
+    if not words & {"MATCH", "RETURN", "WITH", "UNWIND", "OPTIONAL"}:
+        raise Neo4jError("This does not look like a Cypher query (it needs MATCH … RETURN …).")
+    return q
+
+
+def _cell(v, kgid: str):
+    """One result value as JSON; a node or relationship of another graph is refused (the console is scoped to one graph)."""
+    from neo4j import graph as g
+    if isinstance(v, g.Node):
+        if v.get("kg") not in (None, kgid):
+            raise Neo4jError("The query reached another graph in this database. Restrict every pattern with {kg: $kg}.")
+        return {"_labels": sorted(v.labels), **{k: _cell(x, kgid) for k, x in v.items() if k not in ("_b", "_c")}}
+    if isinstance(v, g.Relationship):
+        if v.get("kg") not in (None, kgid):
+            raise Neo4jError("The query reached another graph in this database. Restrict every pattern with {kg: $kg}.")
+        return {"_type": v.type, **{k: _cell(x, kgid) for k, x in v.items() if k not in ("_b", "_c")}}
+    if isinstance(v, g.Path):
+        return {"_path": [_cell(n, kgid) for n in v.nodes], "_relationships": [_cell(r, kgid) for r in v.relationships]}
+    if isinstance(v, (list, tuple)):
+        return [_cell(x, kgid) for x in v]
+    if isinstance(v, dict):
+        return {k: _cell(x, kgid) for k, x in v.items()}
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    return str(v)
+
+
+def run_read(store, kgid: str, cypher: str, limit: int = 200, seconds: int = 30) -> dict:
+    """Run a guarded query in a read-only session with a time limit; at most `limit` rows come back."""
+    q = guard(cypher)
+    limit = max(1, min(int(limit), 1000))
+    t0 = time.time()
+    drv = open_driver(store)
+    try:
+        try:
+            from neo4j import Query
+            stmt = Query(q, timeout=max(1, int(seconds)))
+        except ImportError:
+            stmt = q
+        with drv.session(database=store.database, default_access_mode="READ") as s:
+            res = s.run(stmt, kg=kgid)
+            cols = list(res.keys())
+            rows, more = [], False
+            for rec in res:
+                if len(rows) >= limit:
+                    more = True
+                    break
+                rows.append([_cell(rec[c], kgid) for c in cols])
+            if more:
+                res.consume()
+    except Neo4jError:
+        raise
+    except Exception as e:                                     # noqa: BLE001
+        if type(e).__module__.startswith("neo4j"):
+            msg = getattr(e, "message", "") or str(e)
+            if "Syntax" in str(getattr(e, "code", "")) or "Syntax" in type(e).__name__:
+                raise Neo4jError("Cypher could not read the query: " + re.sub(r"\s+", " ", msg)[:300])
+            raise Neo4jError(explain(e, store))
+        raise
+    finally:
+        drv.close()
+    return {"columns": cols, "rows": rows, "count": len(rows), "truncated": more, "seconds": round(time.time() - t0, 2)}
