@@ -1552,4 +1552,8 @@ def test_apqc_framework_loads_into_a_linked_graph(admin):
     cl, pr = g["stats"]["classes"], g["stats"]["properties"]
     assert (cl["ProcessCategory"], cl["ProcessGroup"], cl["Process"], cl["Activity"], cl["Task"]) == (13, 74, 365, 1371, 216)
     assert pr["inCategory"] == 74 and pr["inGroup"] == 365 and pr["partOfProcess"] == 1371 and pr["partOfActivity"] == 216
+    assert g["coverage"]["unmapped_classes"] == [], g["coverage"]["unmapped_classes"]               # the example data covers the other nine classes too
+    assert pr["owns"] >= 300 and pr["supports"] >= 300 and pr["contains"] >= 300 and pr["performs"] >= 1000 and pr["measures"] == 9 and pr["forMeasure"] == 18
+    q = c.post(f"/api/ontologies/{oid}/graph/query", headers=H, json={"sparql": "SELECT ?u ?p WHERE { ?u a :OrganisationUnit ; :owns ?p } LIMIT 5"}).json()
+    assert len(q["rows"]) == 5
     c.delete(f"/api/ontologies/{oid}", headers=H)
