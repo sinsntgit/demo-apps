@@ -231,12 +231,25 @@ def _bundled_questions() -> dict:
     return _SAMPLE_QUESTIONS
 
 
+def _graph_sample_questions(conn: Connection) -> list[str]:
+    """A Neo4j data model that holds the bundled company graph (sample_data/neo4j) is offered that graph's questions."""
+    if conn.db_type != "neo4j":
+        return []
+    import json
+    try:
+        spec = json.loads((config.BASE_DIR / "sample_data" / "neo4j" / "company_graph_questions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    have = {t["name"] for t in (conn.schema_json or {}).get("tables", [])}
+    return [q["question"] for q in spec["questions"]] if set(spec["needs_labels"]) <= have else []
+
+
 @router.get("/{conn_id}/sample-questions")
 def sample_questions(conn_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Questions to try on the Ask page: a bundled sample's own list, else the data model's latest approved examples.
     Question text only - never SQL."""
     conn = get_connection(db, user, conn_id)                     # access and company checked
-    qs = _bundled_questions().get(conn.name)
+    qs = _bundled_questions().get(conn.name) or _graph_sample_questions(conn)
     if not qs:
         qs = list(db.scalars(select(TrainingItem.question).where(TrainingItem.connection_id == conn.id, TrainingItem.kind == "sql_pair",
                                                                   TrainingItem.status == "approved", TrainingItem.question != "")

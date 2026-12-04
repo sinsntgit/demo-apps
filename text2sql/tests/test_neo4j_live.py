@@ -10,11 +10,13 @@ from tests.conftest import H
 from tests.test_platform import ask
 
 URI = os.environ.get("T2S_TEST_NEO4J")
-pytestmark = pytest.mark.skipif(not URI, reason="T2S_TEST_NEO4J not set")
+
 
 
 @pytest.fixture(scope="module")
 def neo(admin):
+    if not URI:
+        pytest.skip("T2S_TEST_NEO4J not set")
     client, _, model = admin
     cfg = {"uri": URI, "username": os.environ.get("T2S_TEST_NEO4J_USER", ""), "password": os.environ.get("T2S_TEST_NEO4J_PASSWORD", "")}
     conn = client.post("/api/connections", headers=H, json={
@@ -113,3 +115,37 @@ def test_graph_summary_is_computed_locally(neo, fake_llm):
     assert run["summary"]["headline"].startswith("The answer holds 3 nodes and 3 relationships")
     assert any("Most connected" in b for b in run["summary"]["bullets"])
     assert "props" not in str(run["summary"])               # no node data in the summary text
+
+
+# ---- the bundled company graph (sample_data/neo4j): only when a server holds it, T2S_TEST_NEO4J_COMPANY=1 ------------------
+COMPANY = os.environ.get("T2S_TEST_NEO4J_COMPANY")
+
+
+@pytest.mark.skipif(not COMPANY, reason="T2S_TEST_NEO4J_COMPANY not set (load sample_data/neo4j/company_graph.cypher first)")
+def test_company_graph_sample_questions(admin, fake_llm):
+    import json
+    from app import config
+    client, _, model = admin
+    cfg = {"uri": URI, "username": os.environ.get("T2S_TEST_NEO4J_USER", ""), "password": os.environ.get("T2S_TEST_NEO4J_PASSWORD", "")}
+    conn = client.post("/api/connections", headers=H, json={"name": "Company graph", "db_type": "neo4j", "config": cfg}).json()["id"]
+    assert client.get(f"/api/connections/{conn}/sample-questions").json()["questions"] == []      # nothing synced yet
+    assert client.post(f"/api/connections/{conn}/sync", headers=H).json()["tables"] >= 10
+    spec = json.loads((config.BASE_DIR / "sample_data" / "neo4j" / "company_graph_questions.json").read_text(encoding="utf-8"))
+    offered = client.get(f"/api/connections/{conn}/sample-questions").json()["questions"]
+    assert offered == [q["question"] for q in spec["questions"]][:10]
+    for q in spec["questions"]:
+        run = ask(client, conn, model, q["question"])["run"]
+        assert run["status"] == "success" and run["row_count"] > 0, (q["question"], run["error"])
+        assert bool(run["graph"] and run["graph"]["rels"]) == (q["shows"] == "graph"), q["question"]
+    run = ask(client, conn, model, "How many people work in each department?")["run"]
+    assert dict(map(tuple, run["rows"])) == {"Engineering": 5, "Sales": 3, "Operations": 2}
+
+
+def test_company_questions_file_is_valid_read_only_cypher():
+    """Always runs: every sample Cypher passes the read-only guard and the questions are unique."""
+    import json
+    from app import config, cypherguard
+    spec = json.loads((config.BASE_DIR / "sample_data" / "neo4j" / "company_graph_questions.json").read_text(encoding="utf-8"))
+    assert len({q["question"] for q in spec["questions"]}) == len(spec["questions"]) >= 8
+    for q in spec["questions"]:
+        assert cypherguard.check(q["cypher"]).cypher and q["shows"] in ("graph", "table", "chart")

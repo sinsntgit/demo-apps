@@ -1,0 +1,27 @@
+{
+  "name": "Company graph (Neo4j sample)",
+  "description": "Questions for sample_data/neo4j/company_graph.cypher. Each has the Cypher that answers it, so you can also paste that into the Ask box.",
+  "needs_labels": ["Person", "Department", "Project", "Client"],
+  "questions": [
+    {"question": "Show how the people in Engineering report to each other", "shows": "graph",
+     "cypher": "MATCH (p:Person)-[:WORKS_IN]->(:Department {name:'Engineering'}) MATCH (p)-[r:REPORTS_TO]->(boss:Person) RETURN p, r, boss"},
+    {"question": "Who works on the Atlas Platform project, and for how many hours a week?", "shows": "table",
+     "cypher": "MATCH (p:Person)-[a:ASSIGNED_TO]->(:Project {name:'Atlas Platform'}) RETURN p.name AS person, a.role AS role, a.hours_per_week AS hours_per_week ORDER BY hours_per_week DESC"},
+    {"question": "Which clients does each project serve, and what is each contract worth?", "shows": "graph",
+     "cypher": "MATCH (pr:Project)-[f:FOR_CLIENT]->(c:Client) RETURN pr, f, c"},
+    {"question": "Who manages the most client accounts?", "shows": "chart",
+     "cypher": "MATCH (p:Person)-[:MANAGES_ACCOUNT]->(c:Client) RETURN p.name AS account_manager, count(c) AS accounts ORDER BY accounts DESC"},
+    {"question": "Show Meera Iyer and everything she is connected to", "shows": "graph",
+     "cypher": "MATCH (m:Person {name:'Meera Iyer'})-[r]-(x) RETURN m, r, x"},
+    {"question": "Which departments have the biggest budget?", "shows": "chart",
+     "cypher": "MATCH (d:Department) RETURN d.name AS department, d.budget AS budget ORDER BY budget DESC"},
+    {"question": "How many people work in each department?", "shows": "chart",
+     "cypher": "MATCH (p:Person)-[:WORKS_IN]->(d:Department) RETURN d.name AS department, count(p) AS people ORDER BY people DESC"},
+    {"question": "Who mentors whom?", "shows": "graph",
+     "cypher": "MATCH (a:Person)-[r:MENTORS]->(b:Person) RETURN a, r, b"},
+    {"question": "What is the total contract value per client?", "shows": "chart",
+     "cypher": "MATCH (:Project)-[f:FOR_CLIENT]->(c:Client) RETURN c.name AS client, sum(f.contract_value) AS contract_value ORDER BY contract_value DESC"},
+    {"question": "Who reports to Asha Rao, directly or indirectly?", "shows": "graph",
+     "cypher": "MATCH path = (p:Person)-[:REPORTS_TO*1..4]->(:Person {name:'Asha Rao'}) RETURN path"}
+  ]
+}

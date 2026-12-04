@@ -47,6 +47,13 @@ PREDICTIVE = [
     ("bad analysis", "SELECT status, COUNT(*) AS orders FROM orders GROUP BY 1", {"type": "forecast", "date": "nope", "target": "orders"}),
 ]
 
+def _company_rules():
+    """Stand-in answers for the bundled company graph (sample_data/neo4j/company_graph_questions.json): the file's own Cypher."""
+    import pathlib
+    f = pathlib.Path(__file__).resolve().parent.parent / "sample_data" / "neo4j" / "company_graph_questions.json"
+    return [(q["question"].lower(), q["cypher"]) for q in json.loads(f.read_text(encoding="utf-8"))["questions"]] if f.exists() else []
+
+
 GRAPH_RULES = [
     ("weather", None),
     ("delete", "MATCH (n) DETACH DELETE n"),
@@ -309,7 +316,7 @@ def answer(system: str, user: str) -> dict:
     if "ping" == user.strip():
         return {"raw": "OK"}
     if "Neo4j graph database" in system:                  # graph data models: the Cypher goes in the "sql" field
-        for key, cy in GRAPH_RULES:
+        for key, cy in _company_rules() + GRAPH_RULES:
             if key in question.lower():
                 return {"sql": cy, "explanation": f"Answers the question with the '{key}' pattern.",
                         "followups": ["Who works at each company?", "Which people know the most others?"]} if cy else \

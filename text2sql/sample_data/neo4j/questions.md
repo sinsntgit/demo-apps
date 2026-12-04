@@ -1,7 +1,7 @@
 # Questions to try on the company graph
 
 Add the graph with `company_graph.cypher`, connect it in AskData (Data models → Connect a data source → Neo4j (graph)),
-press Sync schema, then ask:
+press Sync schema. The Ask page then offers these as “Try one of these” buttons (also listed with their Cypher in `company_graph_questions.json`):
 
 - Show how the people in Engineering report to each other
 - Who works on the Atlas Platform project, and for how many hours a week?
