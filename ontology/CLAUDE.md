@@ -80,6 +80,7 @@ modules, hash routes. Run: `python -m uvicorn app.main:app --port 8000`.
 | `app/datasources.py`, `routers/datasources.py` | The data-source library: access (`level`/`get`), reading (`read_database`, `add_files`), linking to ontologies, `material` (what a build receives). Passwords encrypted in `config_enc`, never returned. |
 | `app/kg.py`, `app/kg_worker.py`, `routers/graph.py` | Knowledge graphs: the mapping (`clean_mapping` checks every entry against the ontology and the tables; `suggest` matches by names; `merge` keeps what people confirmed), `build` (rows → pyoxigraph store in `data/graphs/<folder>`, a new folder per build), `run_query` (worker process, time limit, read-only), `shape` (result table + picture). Model prompts for mapping and querying are in `builder.py` (`MAP_PROMPT`, `QUERY_PROMPT`, `answer_from_data`). |
 | `app/kgdocs.py` | Facts from documents: `documents` / `text_of` (data-source and ontology documents), `chunks` (40,000 characters, cut at a line end, 1,500 overlap; from part 2 on the prompt also carries `head` - the document's first 2,000 characters - and `registry(..., doc_key)` - the entities of its earlier parts), `accept_chunk` (**every extracted item checked**: class / property / value exist and fit, and its quote must occur in the document - `Doc.find`, which also gives the page from form feeds between PDF pages), name normalisation and merging (`name_key`, `merge`, `suggest_merges`), review status (`set_status`), `evidence`. Stored in `KnowledgeGraph.extracted`; only `accepted` items are built (IRIs `<data base>/doc/<id>`). Prompt `EXTRACT_PROMPT` and job `_extract` in `builder.py`. |
+| `app/kg_neo4j.py` | Copies a built graph (read-only from its pyoxigraph store) into Neo4j with the official driver: `names` (labels / keys / relationship types reduced to `[A-Za-z0-9_]`), `deploy` (nodes, attributes, relationships, evidence, sweep of what the new build lacks, schema layer `OntGraph/OntClass/OntProperty/OntRelationship`), `remove`, `check`. Everything is scoped by `kg` = `o<ontology id>`; values only as parameters. Servers are `GraphStore` rows (Admin › Graph stores, password encrypted); job kind `neo4j` (no model). |
 | `app/library.py`, `library/*.onto` | The pre-built library: plain-text ontology files (format documented at the top of `library.py`), parsed and validated at first use; a bad file is logged and skipped. The retail sample is added as the `retail` entry. |
 | `app/sample.py` | Hand-written retail ontology installed on first run; also the stand-in model's canned answer. |
 | `app/routers/ontologies.py` | Library, folders, sources, jobs, edit, diagrams, versions, exports, test bed, reasoner, usage. |
@@ -149,6 +150,10 @@ range, cardinality, inverse, derived_from), `individuals[]`, `rules[]` (kind `di
 20. `demo-video/` records the demo video against the real app (see its README); it relies on tests/fake_llm.py's retail answers (prompts containing
     "BrightMart" / "TABLE order_lines" get plausible retail ones), on the explorer's `.kg-found` class and on many selectors in `static/js` - if you
     change those screens, re-run `python3 demo-video/run.py --only chNN` for the chapters that show them.
+21. Neo4j: never put text from data or from a person into a Cypher statement - only into parameters; names that become labels /
+    relationship types / property keys come from `kg_neo4j.names` (reduced to letters, digits, underscore). Every statement is scoped by
+    `kg`. Live graphs are never copied. The Neo4j password is encrypted (`GraphStore.password_enc`) and never returned or logged.
+    Not yet run against a real Neo4j server by the agent (none available in its sandbox) - tests use a recording fake of the driver.
 
 ## Verification — non-negotiable
 

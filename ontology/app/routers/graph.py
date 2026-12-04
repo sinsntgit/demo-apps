@@ -16,10 +16,10 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import builder, exports, kg, kgdocs, security
+from .. import builder, exports, kg, kgdocs, kg_neo4j, security
 from ..db import SessionLocal, get_db, now
 from ..deps import RANK, audit, current_user, get_ontology, get_settings, level
-from ..models import Job, KnowledgeGraph, Ontology, TestRun, User
+from ..models import GraphStore, Job, KnowledgeGraph, Ontology, TestRun, User
 from .ontologies import _active_job, _get_test, _job, _launch, _model
 
 router = APIRouter(prefix="/api", tags=["knowledge graph"])
@@ -66,7 +66,7 @@ def _state(db, user, o) -> dict:
                                                    kg.data_access(db, user, [d.id for d in kg.linked(db, o.id)]))
     see = not blocked
     stats = (rec.stats if rec else None) or {}
-    kinds = ("graph", "map", "extract")
+    kinds = ("graph", "map", "extract", "neo4j")
     job = db.scalar(select(Job).where(Job.ontology_id == o.id, Job.kind.in_(kinds), Job.status.in_(("queued", "running", "paused"))).order_by(Job.id.desc()))
     last = db.scalar(select(Job).where(Job.ontology_id == o.id, Job.kind.in_(kinds)).order_by(Job.id.desc()))
     stale = []
@@ -88,7 +88,16 @@ def _state(db, user, o) -> dict:
             "storage": (rec.storage or "stored") if rec else "stored", "live_minutes": (rec.live_minutes if rec and rec.live_minutes is not None else 10),
             "overview": kg.overview(o.content, rec) if rec and rec.status == "ready" and o.content else None,
             "refresh": (rec.refresh or "") if rec else "", "next_refresh_at": rec.next_refresh_at.isoformat() if rec and rec.next_refresh_at else None,
-            "rows_per_table": int(get_settings(db)["graph_rows_per_table"])}
+            "rows_per_table": int(get_settings(db)["graph_rows_per_table"]), "neo4j": _neo4j_state(db, user, rec)}
+
+
+def _neo4j_state(db, user, rec) -> dict:
+    n = (rec.neo4j if rec else None) or {}
+    stores = [{"id": g.id, "name": g.name, "database": g.database} for g in db.scalars(select(GraphStore).where(GraphStore.enabled == True).order_by(GraphStore.name))]  # noqa: E712
+    dep = n.get("deployed")
+    behind = bool(dep and rec and rec.built_at and dep.get("built_at") != rec.built_at.isoformat())
+    return {"stores": stores if user.role != "viewer" else [], "store_id": n.get("store_id"), "auto": bool(n.get("auto")), "deployed": dep,
+            "behind": behind, "live": bool(rec and kg.is_live(rec))}
 
 
 @router.get("/ontologies/{oid}/graph")
@@ -171,6 +180,67 @@ def build(oid: int, request: Request, user: User = Depends(current_user), db: Se
     db.commit()
     builder.start(j.id)
     return _job(j)
+
+
+class Neo4jIn(BaseModel):
+    store_id: int | None = None
+    auto: bool = False
+
+
+@router.put("/ontologies/{oid}/graph/neo4j")
+def set_neo4j(oid: int, body: Neo4jIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Choose the Neo4j server this graph is copied to (and whether every build is copied automatically)."""
+    o = get_ontology(db, user, oid, "edit")
+    rec = kg.record(db, oid, create=True)
+    _need_data(db, user, o, rec)
+    cur = dict(rec.neo4j or {})
+    store = db.get(GraphStore, body.store_id) if body.store_id else None
+    if body.store_id and (not store or not store.enabled):
+        raise HTTPException(400, "That Neo4j server is not available.")
+    if cur.get("deployed") and body.store_id != cur.get("store_id"):
+        raise HTTPException(409, "A copy of this graph is in Neo4j. Remove it first, then choose another server.")
+    if body.auto and kg.is_live(rec):
+        raise HTTPException(400, "A live knowledge graph keeps no copy, so there is nothing to copy to Neo4j.")
+    rec.neo4j = {**cur, "store_id": body.store_id, "auto": bool(body.auto and body.store_id)}
+    audit(db, request, user, "graph.neo4j_target", o.name, f"{store.name if store else 'none'}; automatic: {bool(body.auto and body.store_id)}")
+    db.commit()
+    return _state(db, user, o)
+
+
+def _start_neo4j(db, request, user, o, rec, action: str):
+    _need_data(db, user, o, rec)
+    n = rec.neo4j or {}
+    store = db.get(GraphStore, n.get("store_id") or 0)
+    if not store or not store.enabled:
+        raise HTTPException(400, "Choose a Neo4j server first.")
+    if action == "deploy" and (rec.status != "ready" or not rec.store or kg.is_live(rec)):
+        raise HTTPException(400, "Build the knowledge graph first. Only a stored graph can be copied to Neo4j (a live graph keeps nothing).")
+    if _active_job(db, o.id):
+        raise HTTPException(409, "A job is already running on this ontology. Wait for it to finish.")
+    if not security.limiter.allow(f"neo4j:{user.id}", 30, 3600):
+        raise HTTPException(429, "Too many Neo4j jobs in an hour. Try again later.")
+    j = Job(kind="neo4j", ontology_id=o.id, ontology_name=o.name, user_id=user.id, user_email=user.email, model_id=None, model_label="",
+            params={"action": action, "store_id": store.id}, stage="Waiting to start")
+    db.add(j)
+    audit(db, request, user, "graph.neo4j_" + action, o.name, f"{store.name} / {store.database}")
+    db.commit()
+    builder.start(j.id)
+    return _job(j)
+
+
+@router.post("/ontologies/{oid}/graph/neo4j/deploy")
+def deploy_neo4j(oid: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    o = get_ontology(db, user, oid, "edit")
+    return _start_neo4j(db, request, user, o, kg.record(db, oid, create=True), "deploy")
+
+
+@router.post("/ontologies/{oid}/graph/neo4j/remove")
+def remove_neo4j(oid: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    o = get_ontology(db, user, oid, "edit")
+    rec = kg.record(db, oid, create=True)
+    if not (rec.neo4j or {}).get("deployed"):
+        raise HTTPException(400, "There is no copy of this graph in Neo4j.")
+    return _start_neo4j(db, request, user, o, rec, "remove")
 
 
 @router.delete("/ontologies/{oid}/graph")

@@ -970,6 +970,117 @@ JUDGMENT = ("IN THE HIGH COURT AT CALCUTTA\nSpecial Jurisdiction (Income Tax)\nC
             "surplus amount of Rs. 19,14,55,804/- was credited to the accounts of the assessee.\nHence the appeal is not admitted.\n")
 
 
+class _FakeNeo4j:
+    """Stands in for the Neo4j driver: records every statement and parameter, answers counts with 0 (nothing stale)."""
+    def __init__(self):
+        self.calls, self.closed = [], False
+
+    def verify_connectivity(self):
+        pass
+
+    def session(self, database=None):
+        outer = self
+
+        class Tx:
+            def run(self, q, **p):
+                outer.calls.append((q, p))
+
+                class R:
+                    def consume(self_): return None
+
+                    def single(self_): return [3]
+                return R()
+
+        class S:
+            def __enter__(self_): return self_
+            def __exit__(self_, *a): return False
+            def close(self_): pass
+            def execute_write(self_, fn): return fn(Tx())
+            def execute_read(self_, fn): return fn(Tx())
+        return S()
+
+    def close(self):
+        self.closed = True
+
+
+def test_knowledge_graph_to_neo4j(admin, monkeypatch):
+    """Graph stores (password encrypted, never returned), the Neo4j copy of a built graph (names, labels, typed values, one
+    direction per pair of inverses, schema layer, everything parameterised and scoped by graph id) and who may do it."""
+    from app import kg_neo4j
+    c, mid = admin
+    fake = _FakeNeo4j()
+    monkeypatch.setattr(kg_neo4j, "open_driver", lambda store: fake)
+    st = c.post("/api/admin/graph-stores", headers=H, json={"name": "Local Neo4j", "uri": "neo4j://127.0.0.1:7687", "username": "neo4j", "password": "S3cret-pw!", "database": "neo4j"})
+    assert st.status_code == 200, st.text
+    st = st.json()
+    assert st["has_password"] and "S3cret" not in json.dumps(c.get("/api/admin/graph-stores").json())
+    assert c.post("/api/admin/graph-stores", headers=H, json={"name": "Bad", "uri": "http://x/y", "username": "u", "database": "neo4j"}).status_code == 400
+    assert c.post("/api/admin/graph-stores", headers=H, json={"name": "Bad", "uri": "bolt://x:7687", "username": "u", "database": "a b;"}).status_code == 400
+    oid = c.post("/api/ontologies", headers=H, json={"name": "Shop in Neo4j", "domain": "Retail", "visibility": "shared"}).json()["id"]
+    assert wait_job(c, c.post(f"/api/ontologies/{oid}/build", headers=H, json={"model_id": mid, "use_cases": 0}).json()["id"])["status"] == "done"
+    ds = c.post("/api/datasources", headers=H, json={"name": "Shop data neo", "kind": "files"}).json()
+    c.post(f"/api/datasources/{ds['id']}/files", headers=H, files=_shop_files())
+    c.post(f"/api/ontologies/{oid}/datasources", headers=H, json={"data_source_id": ds["id"]})
+    c.post(f"/api/ontologies/{oid}/graph/match", headers=H, json={})
+    g = c.get(f"/api/ontologies/{oid}/graph").json()
+    assert g["neo4j"]["stores"] == [{"id": st["id"], "name": "Local Neo4j", "database": "neo4j"}] and g["neo4j"]["deployed"] is None
+    assert c.post(f"/api/ontologies/{oid}/graph/neo4j/deploy", headers=H).status_code == 400            # no server chosen
+    assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": 9999}).status_code == 400
+    assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": st["id"], "auto": False}).status_code == 200
+    assert c.post(f"/api/ontologies/{oid}/graph/neo4j/deploy", headers=H).status_code == 400            # not built yet
+    assert wait_job(c, c.post(f"/api/ontologies/{oid}/graph/build", headers=H).json()["id"])["status"] == "done"
+    j = wait_job(c, c.post(f"/api/ontologies/{oid}/graph/neo4j/deploy", headers=H).json()["id"])
+    assert j["status"] == "done", j
+    assert fake.closed and j["result"]["nodes"] == 3
+    text = "\n".join(q for q, _ in fake.calls)
+    assert "CREATE CONSTRAINT onto_entity_key" in text and "SET n:`Customer`" in text and "SET n:`Party`" in text      # class and ancestor labels
+    assert "`PLACED_BY`" in text or "`PLACES`" in text
+    assert not ("`PLACED_BY`" in text and "`PLACES`" in text)                                                      # one direction of an inverse pair
+    assert "(:OntGraph" in text and "SUBCLASS_OF" in text and "HAS_PROPERTY" in text and "OntRelationship" in text
+    assert all(p.get("kg") == f"o{oid}" for q, p in fake.calls if "$kg" in q)                                      # every statement is scoped to the graph
+    rows = [r for q, p in fake.calls for r in p.get("rows", []) if isinstance(r, dict)]
+    assert any(isinstance(r.get("v"), (int, float)) for r in rows) and any(isinstance(r.get("v"), str) for r in rows)  # typed values travel as parameters
+    assert not any(v in text for v in ("Priya", "customers.csv", "S3cret"))                                       # no data inside query text
+    g = c.get(f"/api/ontologies/{oid}/graph").json()
+    dep = g["neo4j"]["deployed"]
+    assert dep["kg"] == f"o{oid}" and dep["store"] == "Local Neo4j" and not g["neo4j"]["behind"]
+    assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": None}).status_code == 409   # remove the copy first
+    assert c.delete(f"/api/admin/graph-stores/{st['id']}", headers=H).status_code == 409                         # still in use
+    j = wait_job(c, c.post(f"/api/ontologies/{oid}/graph/neo4j/remove", headers=H).json()["id"])
+    assert j["status"] == "done" and c.get(f"/api/ontologies/{oid}/graph").json()["neo4j"]["deployed"] is None
+    assert any("DETACH DELETE" in q and p.get("kg") == f"o{oid}" for q, p in fake.calls)
+    # automatic copy after every build
+    c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": st["id"], "auto": True})
+    n = len(fake.calls)
+    assert wait_job(c, c.post(f"/api/ontologies/{oid}/graph/build", headers=H).json()["id"])["status"] == "done"
+    assert len(fake.calls) > n and c.get(f"/api/ontologies/{oid}/graph").json()["neo4j"]["deployed"]
+    c.post(f"/api/ontologies/{oid}/graph/neo4j/remove", headers=H)
+    wait_job(c, c.get(f"/api/ontologies/{oid}/graph").json()["last_job"]["id"])
+    c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": None})
+    assert c.delete(f"/api/admin/graph-stores/{st['id']}", headers=H).status_code == 200
+
+
+def test_neo4j_names_and_values():
+    import re
+    import pyoxigraph as px
+    from app import kg_neo4j, sample
+    names = kg_neo4j.names(sample.content())
+    assert names["cls"]["OrderLine"] == "OrderLine" and set(names["cls"].values()).isdisjoint(kg_neo4j.RESERVED_LABELS)
+    assert all(re.fullmatch(r"[A-Z0-9_]+", t) for t in names["rel"].values()) and len(set(names["rel"].values())) == len(names["rel"])
+    assert kg_neo4j.ident("1 bad-name!") == "_1badname" and kg_neo4j.rel_type("placed by", "x") == "PLACED_BY"
+    X = "http://www.w3.org/2001/XMLSchema#"
+    assert kg_neo4j.py(px.Literal("42", datatype=px.NamedNode(X + "integer"))) == 42
+    assert kg_neo4j.py(px.Literal("2.5", datatype=px.NamedNode(X + "decimal"))) == 2.5
+    assert kg_neo4j.py(px.Literal("true", datatype=px.NamedNode(X + "boolean"))) is True
+    import datetime
+    assert kg_neo4j.py(px.Literal("2025-03-01", datatype=px.NamedNode(X + "date"))) == datetime.date(2025, 3, 1)
+    assert kg_neo4j.py(px.Literal("x", datatype=px.NamedNode(X + "integer"))) == "x"            # a value that does not fit stays text
+    for bad in ("http://h/p", "neo4j://h:7687/db", "ftp://h", ""):
+        with pytest.raises(kg_neo4j.Neo4jError):
+            kg_neo4j.check_uri(bad)
+    assert kg_neo4j.check_uri("neo4j://127.0.0.1:7687") == "neo4j://127.0.0.1:7687"
+
+
 def test_knowledge_graph_from_documents(admin, fake_llm):
     """Entities and relationships extracted from documents: every item checked against the ontology and against the
     document's own words, duplicates merged, nothing in the graph until a person accepts it; answers cite their source."""

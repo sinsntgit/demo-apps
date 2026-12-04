@@ -76,10 +76,11 @@ export async function graphTab(el, ctx) {
         if (await confirmDialog('Delete the knowledge graph?', 'Its copy of the data is deleted. The mapping is kept, so you can build it again at any time.', 'Delete')) {
           await api('DELETE', `/api/ontologies/${ctx.id}/graph`).catch(fail); redraw();
         } } }, 'Delete graph') : null),
-    busyJob ? h('div', { class: 'banner info' }, h('span', { class: 'spinner' }), ` ${{ map: 'The AI is proposing a mapping', extract: 'The AI is reading documents' }[busyJob.kind] || 'Building'}: ${busyJob.stage || 'starting'} — progress is shown above.`) : null,
-    g.last_job?.status === 'error' ? h('div', { class: 'banner bad' }, h('b', {}, { map: 'The mapping proposal did not finish: ', extract: 'Reading the documents did not finish: ' }[g.last_job.kind] || 'The last build did not finish: '), g.last_job.error) : null,
+    busyJob ? h('div', { class: 'banner info' }, h('span', { class: 'spinner' }), ` ${{ map: 'The AI is proposing a mapping', extract: 'The AI is reading documents', neo4j: 'Working on Neo4j' }[busyJob.kind] || 'Building'}: ${busyJob.stage || 'starting'} — progress is shown above.`) : null,
+    g.last_job?.status === 'error' ? h('div', { class: 'banner bad' }, h('b', {}, { map: 'The mapping proposal did not finish: ', extract: 'Reading the documents did not finish: ', neo4j: 'Neo4j: ' }[g.last_job.kind] || 'The last build did not finish: '), g.last_job.error) : null,
     g.last_job?.status === 'cancelled' ? h('div', { class: 'banner info' }, `${g.last_job.error} `, g.last_job.kind === 'graph' ? (g.status === 'ready' ? 'The graph is as it was before that build.' : 'Nothing was built.') : '') : null,
     g.error && !g.last_job?.error ? h('div', { class: 'banner warn' }, g.error) : null,
+    neo4jRow(ctx, g, redraw),
     g.can_edit ? storageRow(ctx, g, redraw) : h('div', { class: 'small muted' }, live ? 'Live: the data is read from the sources whenever the graph is used; no copy is kept on this server.' : 'A copy of the data is kept on this server and refreshed when the graph is built again.'),
     g.status === 'ready' || g.can_edit ? h('div', { class: 'row wrap small' },
       g.can_edit && !live ? [h('span', { class: 'muted' }, 'Rebuild from the data automatically:'), select([['', 'never'], ['daily', 'every night (02:00)'], ['weekly', 'every week']], g.refresh, async v => {
@@ -333,6 +334,30 @@ function explorerCard(ctx, g) {
 }
 
 // ---- where the data lives (stored copy or live) -----------------------------------------------------------
+function neo4jRow(ctx, g, redraw) {
+  const n = g.neo4j;
+  if (!n) return null;
+  const dep = n.deployed, box = (...x) => h('div', { class: 'stack', style: 'gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:8px' }, h('div', { class: 'small', style: 'font-weight:600' }, 'Neo4j'), ...x);
+  const where = dep ? `${dep.store} · database “${dep.database}” · ${dep.nodes.toLocaleString()} nodes, ${dep.relationships.toLocaleString()} relationships · ${fmtTime(dep.at)}` : '';
+  if (!g.can_edit) return dep ? box(h('div', { class: 'small muted' }, 'A copy of this graph is in Neo4j: ' + where)) : null;
+  if (!n.stores.length && !dep) return box(h('div', { class: 'small muted' }, 'To query this graph with Cypher in Neo4j (for example from another application), an administrator adds a Neo4j server under Admin › Graph stores.'));
+  const put = async (store_id, auto) => { try { await api('PUT', `/api/ontologies/${ctx.id}/graph/neo4j`, { store_id: store_id ? Number(store_id) : null, auto }); redraw(); } catch (e) { fail(e); redraw(); } };
+  const sel = select([['', 'Not copied to Neo4j'], ...n.stores.map(x => [x.id, `${x.name} (database ${x.database})`])], n.store_id || '', v => put(v, v ? n.auto : false), { class: 'inline' });
+  const auto = check('Copy to Neo4j after every build', n.auto, v => put(n.store_id, v), 'Includes scheduled rebuilds.');
+  const job = !!g.job, can = n.store_id && g.status === 'ready' && !n.live && !job;
+  const deploy = h('button', { class: 'btn primary', disabled: !can, title: n.live ? 'A live graph keeps no copy to deploy.' : g.status !== 'ready' ? 'Build the knowledge graph first.' : '', onclick: async () => {
+    if (!await confirmDialog('Copy the graph to Neo4j?', 'Its records are written to the chosen Neo4j database, where everyone who can open that database can read them. Personal columns were already left out when the graph was built. A copy made before is updated in place.', 'Copy to Neo4j', false)) return;
+    try { await api('POST', `/api/ontologies/${ctx.id}/graph/neo4j/deploy`); toast('Copying the graph to Neo4j…'); await ctx.reload(); } catch (e) { fail(e); }
+  } }, dep ? '↻ Copy again to Neo4j' : '⇪ Copy to Neo4j');
+  const rm = dep ? h('button', { class: 'btn ghost', disabled: job, onclick: async () => {
+    if (!await confirmDialog('Remove the copy from Neo4j?', 'Everything of this graph is deleted from the Neo4j database. Nothing else in it is touched, and the knowledge graph here stays.', 'Remove')) return;
+    try { await api('POST', `/api/ontologies/${ctx.id}/graph/neo4j/remove`); toast('Removing the copy from Neo4j…'); await ctx.reload(); } catch (e) { fail(e); }
+  } }, 'Remove from Neo4j') : null;
+  return box(h('div', { class: 'row wrap' }, sel, n.store_id ? auto : null, h('span', { class: 'spacer' }), rm, deploy),
+    dep ? h('div', { class: 'small muted' }, 'In Neo4j: ' + where + ' · graph id ', h('code', {}, dep.kg)) : h('div', { class: 'small muted' }, 'Choose a server, then copy: the graph is written to Neo4j as nodes and relationships, with the ontology beside it as a schema layer.'),
+    n.behind ? h('div', { class: 'banner warn' }, 'The graph has been built again since it was copied. Copy it again to bring Neo4j up to date.') : null);
+}
+
 function storageRow(ctx, g, redraw) {
   const minutes = h('input', { type: 'number', min: 0, max: 120, value: g.live_minutes, style: 'max-width:80px' });
   const save = async (storage) => {

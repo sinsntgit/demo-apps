@@ -1057,7 +1057,43 @@ def _graph(ctx: Ctx, o: Ontology, cfg: dict):
     except kg.GraphError as e:
         raise Stop(str(e))
     rec.built_by = ctx.job.user_email
-    return {"records": stats["records"], "facts": stats["facts"], "notes": stats["notes"][:10]}
+    notes = stats["notes"][:10]
+    auto = rec.neo4j or {}
+    if auto.get("auto") and auto.get("store_id") and not kg.is_live(rec):          # deploy to Neo4j after every build, if asked
+        from . import kg_neo4j
+        from .models import GraphStore
+        store = ctx.db.get(GraphStore, auto["store_id"])
+        if store and store.enabled:
+            rec.status = "ready"
+            try:
+                ctx.stage("Copying the graph to Neo4j", 96)
+                res = kg_neo4j.deploy(ctx.db, o, rec, store, lambda t, p: ctx.note(t), ctx.checkpoint, ctx.job.user_email)
+                rec.neo4j = {**auto, "deployed": res}
+                notes.append(f"Copied to Neo4j ({store.name}): {res['nodes']:,} nodes, {res['relationships']:,} relationships.")
+            except kg.GraphError as e:
+                notes.append(f"The graph was built, but copying it to Neo4j failed: {e}")
+    return {"records": stats["records"], "facts": stats["facts"], "notes": notes}
+
+
+def _neo4j(ctx: Ctx, o: Ontology, cfg: dict):
+    """Copy the built knowledge graph to Neo4j, or remove it from there (no AI)."""
+    from . import kg, kg_neo4j
+    from .models import GraphStore
+    rec = kg.record(ctx.db, o.id)
+    cur = dict((rec.neo4j if rec else None) or {})
+    store = ctx.db.get(GraphStore, int(ctx.job.params.get("store_id") or cur.get("store_id") or 0))
+    if not rec or not store or not store.enabled:
+        raise Stop("The Neo4j server chosen for this graph is no longer available.")
+    try:
+        if ctx.job.params.get("action") == "remove":
+            res = kg_neo4j.remove(store, f"o{o.id}", ctx.checkpoint, ctx.stage)
+            rec.neo4j = {**cur, "deployed": None}
+            return res
+        res = kg_neo4j.deploy(ctx.db, o, rec, store, ctx.stage, ctx.checkpoint, ctx.job.user_email)
+    except kg.GraphError as e:
+        raise Stop(str(e))
+    rec.neo4j = {**cur, "store_id": store.id, "deployed": res}
+    return {k: res[k] for k in ("nodes", "relationships", "seconds", "database")}
 
 
 def _describe(ctx: Ctx, o, cfg: dict):
@@ -1119,9 +1155,9 @@ JSON shape:
 
 
 KINDS = {"build": _build, "refine": _refine, "explain": _explain, "usecases": _use_cases, "test": _test, "gaps": _gaps, "fix": _fix, "describe": _describe,
-         "map": _map, "graph": _graph, "answer": _answer, "extract": _extract}
+         "map": _map, "graph": _graph, "answer": _answer, "extract": _extract, "neo4j": _neo4j}
 NO_ONTOLOGY = {"describe"}
-NO_MODEL = {"graph"}                  # jobs that call no AI model
+NO_MODEL = {"graph", "neo4j"}                  # jobs that call no AI model
 
 
 def recover():

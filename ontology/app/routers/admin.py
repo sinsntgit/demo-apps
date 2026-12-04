@@ -7,10 +7,10 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from .. import config, llm, security
+from .. import config, kg_neo4j, llm, security
 from ..db import get_db
 from ..deps import admin_only, audit, get_settings
-from ..models import ROLES, AuditLog, Job, LLMModel, Setting, User
+from ..models import ROLES, AuditLog, GraphStore, Job, KnowledgeGraph, LLMModel, Setting, User
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -226,6 +226,95 @@ def test_model(model_id: int, _: User = Depends(admin_only), db: Session = Depen
         return {"ok": False, "message": str(e)}
     except ValueError as e:
         return {"ok": False, "message": str(e)}
+
+
+# ---- graph stores (Neo4j servers) ---------------------------------------------------
+class StoreIn(BaseModel):
+    name: str
+    uri: str
+    username: str = "neo4j"
+    password: str = ""          # blank on update = keep
+    database: str = "neo4j"
+    enabled: bool = True
+
+
+def _store(g: GraphStore, db: Session | None = None) -> dict:
+    out = {"id": g.id, "name": g.name, "kind": g.kind, "uri": g.uri, "username": g.username, "database": g.database, "enabled": g.enabled,
+           "has_password": bool(g.password_enc), "created_by": g.created_by}
+    if db is not None:
+        out["graphs"] = len([1 for r in db.scalars(select(KnowledgeGraph)) if (r.neo4j or {}).get("store_id") == g.id])
+    return out
+
+
+def _apply_store(g: GraphStore, body: StoreIn):
+    if not body.name.strip() or not body.username.strip() or not body.database.strip():
+        raise HTTPException(400, "Name, user and database are required.")
+    if not __import__("re").fullmatch(r"[A-Za-z0-9._-]{1,63}", body.database.strip()):
+        raise HTTPException(400, "The database name may contain letters, digits, dots, hyphens and underscores only.")
+    try:
+        g.uri = kg_neo4j.check_uri(body.uri)
+    except kg_neo4j.Neo4jError as e:
+        raise HTTPException(400, str(e))
+    g.name, g.username, g.database, g.enabled = body.name.strip(), body.username.strip(), body.database.strip(), body.enabled
+    if body.password:
+        g.password_enc = security.encrypt(body.password)
+
+
+@router.get("/graph-stores")
+def graph_stores(_: User = Depends(admin_only), db: Session = Depends(get_db)):
+    return [_store(g, db) for g in db.scalars(select(GraphStore).order_by(GraphStore.name))]
+
+
+@router.post("/graph-stores")
+def create_graph_store(body: StoreIn, request: Request, admin: User = Depends(admin_only), db: Session = Depends(get_db)):
+    if db.scalar(select(GraphStore.id).where(GraphStore.name == body.name.strip())):
+        raise HTTPException(400, "A graph store with this name already exists.")
+    g = GraphStore(created_by=admin.email)
+    _apply_store(g, body)
+    db.add(g)
+    audit(db, request, admin, "graphstore.created", g.name, f"{g.uri} / {g.database}")
+    db.commit()
+    return _store(g, db)
+
+
+@router.put("/graph-stores/{sid}")
+def update_graph_store(sid: int, body: StoreIn, request: Request, admin: User = Depends(admin_only), db: Session = Depends(get_db)):
+    g = db.get(GraphStore, sid)
+    if not g:
+        raise HTTPException(404, "Not found")
+    if db.scalar(select(GraphStore.id).where(GraphStore.name == body.name.strip(), GraphStore.id != sid)):
+        raise HTTPException(400, "A graph store with this name already exists.")
+    old = (g.uri, g.database)
+    _apply_store(g, body)
+    audit(db, request, admin, "graphstore.updated", g.name, f"{old[0]} / {old[1]} -> {g.uri} / {g.database}")
+    db.commit()
+    return _store(g, db)
+
+
+@router.delete("/graph-stores/{sid}")
+def delete_graph_store(sid: int, request: Request, admin: User = Depends(admin_only), db: Session = Depends(get_db)):
+    g = db.get(GraphStore, sid)
+    if not g:
+        raise HTTPException(404, "Not found")
+    if _store(g, db)["graphs"]:
+        raise HTTPException(409, "Knowledge graphs still use this server. Remove their copies and choose another store first.")
+    audit(db, request, admin, "graphstore.deleted", g.name)
+    db.delete(g)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/graph-stores/{sid}/test")
+def test_graph_store(sid: int, _: User = Depends(admin_only), db: Session = Depends(get_db)):
+    g = db.get(GraphStore, sid)
+    if not g:
+        raise HTTPException(404, "Not found")
+    try:
+        r = kg_neo4j.check(g)
+    except kg_neo4j.Neo4jError as e:
+        return {"ok": False, "message": str(e)}
+    return {**r, "message": f"Connected to {r['server']}, database “{r['database']}”." +
+            ("" if r["can_write"] else " This user cannot write, so graphs cannot be deployed with it.")}
 
 
 # ---- settings ----------------------------------------------------------------------

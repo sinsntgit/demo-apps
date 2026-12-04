@@ -2,7 +2,7 @@
 import { h, fill, api, busy, fail, toast, modal, field, check, select, tabs, confirmDialog, fmtTime, fmtNum, state, applyBranding } from './core.js';
 
 export async function adminView(root, arg) {
-  const t = tabs([['users', 'Users', usersTab], ['models', 'AI models', modelsTab], ['activity', 'AI activity', activityTab], ['appearance', 'Appearance', appearanceTab], ['settings', 'Settings', settingsTab], ['audit', 'Audit log', auditTab]], arg || 'users');
+  const t = tabs([['users', 'Users', usersTab], ['models', 'AI models', modelsTab], ['stores', 'Graph stores', storesTab], ['activity', 'AI activity', activityTab], ['appearance', 'Appearance', appearanceTab], ['settings', 'Settings', settingsTab], ['audit', 'Audit log', auditTab]], arg || 'users');
   fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Admin')), t));
 }
 
@@ -102,6 +102,37 @@ function modelsTab(el) {
   draw().catch(fail);
 }
 
+function storesTab(el) {
+  const edit = g => {
+    const name = h('input', { type: 'text', value: g?.name || '', placeholder: 'e.g. Neo4j Desktop (local)' });
+    const uri = h('input', { type: 'text', value: g?.uri || 'neo4j://127.0.0.1:7687', placeholder: 'neo4j://127.0.0.1:7687' });
+    const user = h('input', { type: 'text', value: g?.username || 'neo4j' }), db = h('input', { type: 'text', value: g?.database || 'neo4j' });
+    const pw = h('input', { type: 'password', autocomplete: 'new-password', placeholder: g?.has_password ? '•••••••• (unchanged)' : 'Password' });
+    const enabled = check('Enabled — knowledge graphs can be copied to it', g ? g.enabled : true);
+    modal(g ? `Edit ${g.name}` : 'Add a Neo4j server', h('div', { class: 'stack' }, field('Name', name), field('Address', uri, 'neo4j://host:7687 or bolt://host:7687; use neo4j+s:// for an encrypted connection. In Neo4j Desktop it is the “Connection URI” of the instance'),
+      h('div', { class: 'grid2' }, field('User', user), field('Password', pw, 'encrypted at rest; never shown again')), field('Database', db, 'the database graphs are written to (“neo4j” is the default; Community edition has just that one)'), enabled,
+      h('p', { class: 'small dim' }, 'Graphs are copied here with their records, and everyone who can open this database can read them. For an AI or application that only asks questions, create a separate read-only user in Neo4j. This application writes only data that carries a graph id of its own, so several graphs can share one database.')), {
+      actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
+        const payload = { name: name.value, uri: uri.value, username: user.value, password: pw.value, database: db.value, enabled: enabled.input.checked };
+        await (g ? api('PUT', `/api/admin/graph-stores/${g.id}`, payload) : api('POST', '/api/admin/graph-stores', payload)); close(); toast('Saved'); draw();
+      }) }, 'Save')] });
+  };
+  async function draw() {
+    const list = await api('GET', '/api/admin/graph-stores');
+    fill(el, h('div', { class: 'stack' }, h('div', { class: 'row wrap' }, h('button', { class: 'btn primary', onclick: () => edit(null) }, '＋ Add Neo4j server'),
+      h('span', { class: 'small dim' }, 'Servers that knowledge graphs can be copied to (Graph tab of an ontology).')),
+      list.length ? h('div', { class: 'card flush' }, list.map(g => {
+        const status = h('span', { class: 'small' });
+        const test = h('button', { class: 'btn sm', onclick: () => busy(test, async () => { status.textContent = 'Testing…'; const r = await api('POST', `/api/admin/graph-stores/${g.id}/test`); fill(status, h('span', { class: 'badge ' + (r.ok && r.can_write !== false ? 'good' : 'bad') }, r.ok && r.can_write !== false ? '✓ ' : '✗ ', r.message)); }) }, 'Test connection');
+        return h('div', { class: 'item' }, h('div', { class: 'row wrap' }, h('div', { style: 'flex:1;min-width:220px' }, h('div', { class: 'row wrap' }, h('b', {}, g.name), g.enabled ? null : h('span', { class: 'badge bad' }, 'disabled'),
+          g.graphs ? h('span', { class: 'badge info' }, `${g.graphs} graph(s)`) : null), h('div', { class: 'small dim' }, `${g.uri} · user ${g.username} · database ${g.database}`)),
+          status, test, h('button', { class: 'btn sm', onclick: () => edit(g) }, 'Edit'),
+          h('button', { class: 'btn sm danger', onclick: async () => { if (await confirmDialog('Delete this server?', `${g.name} is removed from the list. Nothing is deleted in Neo4j.`, 'Delete')) { await api('DELETE', `/api/admin/graph-stores/${g.id}`).catch(fail); draw(); } } }, 'Delete')));
+      })) : h('div', { class: 'empty' }, 'No Neo4j server added yet.')));
+  }
+  draw().catch(fail);
+}
+
 function settingsTab(el) {
   api('GET', '/api/admin/settings').then(s => {
     const num = k => h('input', { type: 'number', value: s[k], style: 'max-width:140px', oninput: e => { s[k] = e.target.value; } });
@@ -172,7 +203,7 @@ function auditTab(el) {
   const qs = () => new URLSearchParams({ q: f.q, action: f.action, page: f.page }).toString();
   const prev = h('button', { class: 'btn sm', onclick: () => { f.page--; draw(); } }, '‹ Newer'), next = h('button', { class: 'btn sm', onclick: () => { f.page++; draw(); } }, 'Older ›');
   fill(el, h('div', { class: 'stack' }, h('div', { class: 'row wrap' }, search,
-    select([['', 'All events'], ['login', 'Sign-ins'], ['ontology', 'Ontologies'], ['folder', 'Folders'], ['source', 'Source material'], ['test', 'Tests'], ['user', 'Users'], ['model', 'AI models'], ['settings', 'Settings'], ['2fa', '2FA'], ['password', 'Passwords']], '', v => { f.action = v; f.page = 1; draw(); }, { class: 'inline' }),
+    select([['', 'All events'], ['login', 'Sign-ins'], ['ontology', 'Ontologies'], ['folder', 'Folders'], ['source', 'Source material'], ['test', 'Tests'], ['user', 'Users'], ['model', 'AI models'], ['graphstore', 'Graph stores'], ['settings', 'Settings'], ['2fa', '2FA'], ['password', 'Passwords']], '', v => { f.action = v; f.page = 1; draw(); }, { class: 'inline' }),
     h('span', { class: 'spacer' }), prev, next, h('a', { class: 'btn sm', href: '#', onclick: e => { e.preventDefault(); location.href = '/api/admin/audit.csv?' + qs(); } }, '⬇ CSV')), body));
   async function draw() {
     const r = await api('GET', '/api/admin/audit?' + qs()).catch(fail);

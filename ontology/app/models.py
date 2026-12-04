@@ -190,6 +190,23 @@ class KnowledgeGraph(Base):
     next_refresh_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     storage: Mapped[Optional[str]] = mapped_column(String(10), default="stored", nullable=True)   # stored (a copy on this server) | live (fetched when needed, memory only)
     live_minutes: Mapped[Optional[int]] = mapped_column(Integer, default=10, nullable=True)      # live: how long a fetched graph is reused, in memory
+    neo4j: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)       # {store_id, auto, deployed{...}} - the copy in Neo4j (kg_neo4j.py)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class GraphStore(Base):
+    """A Neo4j server (and database) that knowledge graphs can be deployed to. Set up by an administrator; the
+    password is encrypted and never returned by an API."""
+    __tablename__ = "graph_stores"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    kind: Mapped[str] = mapped_column(String(20), default="neo4j")
+    uri: Mapped[str] = mapped_column(String(300), default="")
+    username: Mapped[str] = mapped_column(String(200), default="")
+    password_enc: Mapped[str] = mapped_column(Text, default="")
+    database: Mapped[str] = mapped_column(String(120), default="neo4j")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
