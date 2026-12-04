@@ -187,7 +187,8 @@ export async function graphTab(el, ctx) {
   fill(el, h('div', { class: 'stack' }, intro(), status, g.overview && g.overview.nodes.length ? overviewCard(ctx, g, explorer) : null,
     g.sources.length ? mapping : null, g.can_see_data && g.documents.length ? docsCard(ctx, g, redraw) : null, coverage,
     explorer, g.status === 'ready' && g.can_see_data ? consoleCard(ctx, g) : null,
-    g.status === 'ready' && g.can_see_data && g.neo4j?.deployed ? cypherCard(ctx, g) : null));
+    g.status === 'ready' && g.can_see_data && g.neo4j ? (g.neo4j.deployed ? cypherCard(ctx, g) : h('div', { class: 'card stack', id: 'neo4j-console' }, h('h2', { style: 'margin:0' }, 'Ask Neo4j (Cypher)'),
+      h('p', { class: 'small muted', style: 'margin:0' }, 'Cypher questions can be asked once this graph has been copied to Neo4j. Choose a server in the Neo4j box at the top of this tab and press “⇪ Copy to Neo4j”. (The box above is the SPARQL console: it asks the graph kept in OntoStudio, not Neo4j.)'))) : null));
 }
 
 function intro() {
