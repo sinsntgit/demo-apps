@@ -93,7 +93,16 @@ def _state(db, user, o) -> dict:
 
 def _neo4j_state(db, user, rec) -> dict:
     n = (rec.neo4j if rec else None) or {}
-    stores = [{"id": g.id, "name": g.name, "database": g.database} for g in db.scalars(select(GraphStore).where(GraphStore.enabled == True).order_by(GraphStore.name))]  # noqa: E712
+    all_stores = list(db.scalars(select(GraphStore).where(GraphStore.enabled == True).order_by(GraphStore.name)))  # noqa: E712
+    where = {g.id: (g.uri, g.database) for g in all_stores}
+    holders: dict = {}                                       # (address, database) -> names of the other graphs already copied there
+    for r in db.scalars(select(KnowledgeGraph).where(KnowledgeGraph.neo4j.isnot(None))):
+        d = (r.neo4j or {}).get("deployed")
+        if not d or (rec and r.id == rec.id) or d.get("store_id") not in where:
+            continue
+        o2 = db.get(Ontology, r.ontology_id)
+        holders.setdefault(where[d["store_id"]], []).append(o2.name if o2 and level(db, user, o2) else "a graph you cannot open")
+    stores = [{"id": g.id, "name": g.name, "uri": g.uri, "database": g.database, "others": sorted(holders.get((g.uri, g.database), []))} for g in all_stores]
     dep = n.get("deployed")
     behind = bool(dep and rec and rec.built_at and dep.get("built_at") != rec.built_at.isoformat())
     return {"stores": stores if user.role != "viewer" else [], "store_id": n.get("store_id"), "auto": bool(n.get("auto")), "deployed": dep,

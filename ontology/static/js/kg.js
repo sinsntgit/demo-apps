@@ -1,7 +1,7 @@
 // The knowledge graph of an ontology: how its classes and properties map onto the tables of its data sources,
 // building the graph from their rows, data coverage, and a query console. The server checks every mapping entry
 // and decides who sees records (app/routers/graph.py); this screen only shows what it is given.
-import { h, fill, api, busy, fail, toast, modal, field, check, select, confirmDialog, fmtTime } from './core.js';
+import { h, fill, api, busy, fail, toast, modal, field, check, select, confirmDialog, fmtTime, state } from './core.js';
 import { recordTree } from './kgtree.js';
 import { diagram } from './diagram.js';
 
@@ -346,9 +346,15 @@ function neo4jRow(ctx, g, redraw) {
   const dep = n.deployed, box = (...x) => h('div', { class: 'stack', style: 'gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:8px' }, h('div', { class: 'small', style: 'font-weight:600' }, 'Neo4j'), ...x);
   const where = dep ? `${dep.store} · database “${dep.database}” · ${dep.nodes.toLocaleString()} nodes, ${dep.relationships.toLocaleString()} relationships · ${fmtTime(dep.at)}` : '';
   if (!g.can_edit) return dep ? box(h('div', { class: 'small muted' }, 'A copy of this graph is in Neo4j: ' + where)) : null;
-  if (!n.stores.length && !dep) return box(h('div', { class: 'small muted' }, 'To query this graph with Cypher in Neo4j (for example from another application), an administrator adds a Neo4j server under Admin › Graph stores.'));
+  if (!n.stores.length && !dep) return box(h('div', { class: 'small muted' }, 'To query this graph with Cypher in Neo4j (for example from another application), choose a Neo4j server here.' + (state.me.role === 'admin' ? '' : ' None has been added yet: ask an administrator (Admin › Graph stores).')),
+    state.me.role === 'admin' ? h('div', {}, h('button', { class: 'btn sm primary', onclick: async () => { const { storeModal } = await import('./admin.js'); storeModal(null, redraw); } }, '＋ New Neo4j server')) : null);
   const put = async (store_id, auto) => { try { await api('PUT', `/api/ontologies/${ctx.id}/graph/neo4j`, { store_id: store_id ? Number(store_id) : null, auto }); redraw(); } catch (e) { fail(e); redraw(); } };
-  const sel = select([['', 'Not copied to Neo4j'], ...n.stores.map(x => [x.id, `${x.name} (database ${x.database})`])], n.store_id || '', v => put(v, v ? n.auto : false), { class: 'inline' });
+  const sel = select([['', 'Not copied to Neo4j'], ...n.stores.map(x => [x.id, `${x.name} — ${x.uri} · database ${x.database}${x.others.length ? ` (${x.others.length} other graph${x.others.length > 1 ? 's' : ''})` : ' (empty)'}`])], n.store_id || '', v => put(v, v ? n.auto : false), { class: 'inline' });
+  const chosen = n.stores.find(x => x.id === n.store_id);
+  const addServer = state.me.role === 'admin' ? h('button', { class: 'btn sm', title: 'Add another Neo4j server or database to choose from', onclick: async () => { const { storeModal } = await import('./admin.js'); storeModal(null, redraw); } }, '＋ New Neo4j server') : null;
+  const note = chosen ? h('div', { class: 'small muted' }, chosen.others.length
+    ? ['This database already holds ', h('b', {}, chosen.others.join(', ')), '. Each graph is kept apart by its own id: copying, updating or removing this one never touches the others. For a graph of its own, choose a server entry that points at a different database.']
+    : 'Nothing else is stored in this database yet.') : (n.stores.length ? null : null);
   const auto = check('Copy to Neo4j after every build', n.auto, v => put(n.store_id, v), 'Includes scheduled rebuilds.');
   const job = !!g.job, can = n.store_id && g.status === 'ready' && !n.live && !job;
   const deploy = h('button', { class: 'btn primary', disabled: !can, title: n.live ? 'A live graph keeps no copy to deploy.' : g.status !== 'ready' ? 'Build the knowledge graph first.' : '', onclick: async () => {
@@ -359,7 +365,7 @@ function neo4jRow(ctx, g, redraw) {
     if (!await confirmDialog('Remove the copy from Neo4j?', 'Everything of this graph is deleted from the Neo4j database. Nothing else in it is touched, and the knowledge graph here stays.', 'Remove')) return;
     try { await api('POST', `/api/ontologies/${ctx.id}/graph/neo4j/remove`); toast('Removing the copy from Neo4j…'); await ctx.reload(); } catch (e) { fail(e); }
   } }, 'Remove from Neo4j') : null;
-  return box(h('div', { class: 'row wrap' }, sel, n.store_id ? auto : null, h('span', { class: 'spacer' }), rm, deploy),
+  return box(h('div', { class: 'row wrap' }, sel, addServer, n.store_id ? auto : null, h('span', { class: 'spacer' }), rm, deploy), note,
     dep ? h('div', { class: 'small muted' }, 'In Neo4j: ' + where + ' · graph id ', h('code', {}, dep.kg)) : h('div', { class: 'small muted' }, 'Choose a server, then copy: the graph is written to Neo4j as nodes and relationships, with the ontology beside it as a schema layer.'),
     n.behind ? h('div', { class: 'banner warn' }, 'The graph has been built again since it was copied. Copy it again to bring Neo4j up to date.') : null);
 }

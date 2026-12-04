@@ -1023,7 +1023,7 @@ def test_knowledge_graph_to_neo4j(admin, monkeypatch):
     c.post(f"/api/ontologies/{oid}/datasources", headers=H, json={"data_source_id": ds["id"]})
     c.post(f"/api/ontologies/{oid}/graph/match", headers=H, json={})
     g = c.get(f"/api/ontologies/{oid}/graph").json()
-    assert g["neo4j"]["stores"] == [{"id": st["id"], "name": "Local Neo4j", "database": "neo4j"}] and g["neo4j"]["deployed"] is None
+    assert g["neo4j"]["stores"] == [{"id": st["id"], "name": "Local Neo4j", "uri": "neo4j://127.0.0.1:7687", "database": "neo4j", "others": []}] and g["neo4j"]["deployed"] is None
     assert c.post(f"/api/ontologies/{oid}/graph/neo4j/deploy", headers=H).status_code == 400            # no server chosen
     assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": 9999}).status_code == 400
     assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": st["id"], "auto": False}).status_code == 200
@@ -1044,6 +1044,9 @@ def test_knowledge_graph_to_neo4j(admin, monkeypatch):
     g = c.get(f"/api/ontologies/{oid}/graph").json()
     dep = g["neo4j"]["deployed"]
     assert dep["kg"] == f"o{oid}" and dep["store"] == "Local Neo4j" and not g["neo4j"]["behind"]
+    oid2 = c.post("/api/ontologies", headers=H, json={"name": "Second graph", "domain": "Retail", "visibility": "shared"}).json()["id"]
+    assert c.get(f"/api/ontologies/{oid2}/graph").json()["neo4j"]["stores"][0]["others"] == ["Shop in Neo4j"]     # shown before choosing a database
+    assert c.get(f"/api/ontologies/{oid}/graph").json()["neo4j"]["stores"][0]["others"] == []                     # not itself
     assert c.put(f"/api/ontologies/{oid}/graph/neo4j", headers=H, json={"store_id": None}).status_code == 409   # remove the copy first
     assert c.delete(f"/api/admin/graph-stores/{st['id']}", headers=H).status_code == 409                         # still in use
     # the Cypher console: guarded, read-only session, scoped by $kg

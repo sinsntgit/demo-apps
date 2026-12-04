@@ -102,8 +102,8 @@ function modelsTab(el) {
   draw().catch(fail);
 }
 
-function storesTab(el) {
-  const edit = g => {
+export function storeModal(g, after) {
+  {
     const name = h('input', { type: 'text', value: g?.name || '', placeholder: 'e.g. Neo4j Desktop (local)' });
     const uri = h('input', { type: 'text', value: g?.uri || 'neo4j://127.0.0.1:7687', placeholder: 'neo4j://127.0.0.1:7687' });
     const user = h('input', { type: 'text', value: g?.username || 'neo4j' }), db = h('input', { type: 'text', value: g?.database || 'neo4j' });
@@ -114,9 +114,13 @@ function storesTab(el) {
       h('p', { class: 'small dim' }, 'Graphs are copied here with their records, and everyone who can open this database can read them. For an AI or application that only asks questions, create a separate read-only user in Neo4j. This application writes only data that carries a graph id of its own, so several graphs can share one database.')), {
       actions: close => [h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: e => busy(e.target, async () => {
         const payload = { name: name.value, uri: uri.value, username: user.value, password: pw.value, database: db.value, enabled: enabled.input.checked };
-        await (g ? api('PUT', `/api/admin/graph-stores/${g.id}`, payload) : api('POST', '/api/admin/graph-stores', payload)); close(); toast('Saved'); draw();
+        await (g ? api('PUT', `/api/admin/graph-stores/${g.id}`, payload) : api('POST', '/api/admin/graph-stores', payload)); close(); toast('Saved'); after();
       }) }, 'Save')] });
-  };
+  }
+}
+
+function storesTab(el) {
+  const edit = g => storeModal(g, draw);
   async function draw() {
     const list = await api('GET', '/api/admin/graph-stores');
     fill(el, h('div', { class: 'stack' }, h('div', { class: 'row wrap' }, h('button', { class: 'btn primary', onclick: () => edit(null) }, '＋ Add Neo4j server'),
