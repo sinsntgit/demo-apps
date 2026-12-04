@@ -53,7 +53,7 @@ Rules:
 - If the question cannot be answered from this schema, or is too ambiguous, do not write Cypher; ask one short clarifying question instead.
 
 Reply with a single JSON object and nothing else (the Cypher goes in the "sql" field):
-{{"sql": "<the Cypher query, or empty string>", "explanation": "<one or two sentences on how the query answers the question>", "followups": ["<3 natural next questions>"], "clarification": "<question for the user, only when sql is empty>", "analysis": null}}"""
+{{"sql": "<the Cypher query, or empty string>", "explanation": "<one or two sentences on how the query answers the question>", "followups": ["<3 natural next questions>"], "clarification": "<question for the user, only when sql is empty>"{analysis_key}}}"""
 
 PREDICTIVE = """
 Predictive questions
@@ -262,7 +262,8 @@ def build_prompt(db: Session, conn: Connection, question: str, history: list[Que
     tail.append(f"## Question\n{question}")
 
     if conn.db_type == "neo4j":
-        system = CYPHER_SYSTEM.format(max_rows=max_rows) + "\n\n" + stable
+        system = CYPHER_SYSTEM.format(max_rows=max_rows, analysis_key=', "analysis": <object as described above, or null>' if predictive else ', "analysis": null') \
+            + (PREDICTIVE.format().replace("SQL", "Cypher") if predictive else "") + "\n\n" + stable
     else:
         system = SYSTEM.format(dialect=connectors.DIALECT_NAME[conn.db_type], max_rows=max_rows,
                                predictive=PREDICTIVE.format() if predictive else "",

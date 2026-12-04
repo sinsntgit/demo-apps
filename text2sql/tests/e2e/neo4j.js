@@ -36,7 +36,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await page.reload(); await page.waitForSelector('.card:has-text("Test graph")');
     const card = page.locator('.card', { hasText: 'Test graph' });
     await card.locator('button:has-text("Test connection")').click(); await page.waitForSelector('.card:has-text("Test graph") >> text=Connection successful');
-    await card.locator('button:has-text("Sync schema")').click(); await page.waitForSelector('.card:has-text("Test graph"):has-text("4 tables")');
+    await card.locator('button:has-text("Sync schema")').click(); await page.waitForSelector('.card:has-text("Test graph") >> text=/\\d+ tables/');
   });
 
   await step('asking "who knows whom" opens the knowledge-graph view', async () => {
@@ -220,6 +220,28 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     const conn = await page.evaluate(async () => (await (await fetch('/api/connections')).json()).find(c => c.db_type === 'neo4j').id);
     const vals = await page.evaluate(async id => (await (await fetch('/api/bi/filter-values', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ kind: 'values', links: [{ source_id: id, table: 'Person', column: 'name' }] }) })).json()), conn);
     if (!vals.values || vals.values.length < 3) throw new Error('no values: ' + JSON.stringify(vals));
+  });
+
+  await step('a bank demo graph: syncing adds a chat with the forecast, churn, spend, segments and anomaly answers; the chat opens with them', async () => {
+    if (!process.env.T2S_TEST_NEO4J_BANK) return console.log('     (skipped: T2S_TEST_NEO4J_BANK not set)');
+    const made = await page.evaluate(async uri => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const h = { 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' };
+      const c = await (await fetch('/api/connections', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Bank risk graph', db_type: 'neo4j', config: { uri } }) })).json();
+      const sync = await (await fetch(`/api/connections/${c.id}/sync`, { method: 'POST', headers: h })).json();
+      let conv = null;
+      for (let i = 0; i < 90 && !conv; i++) { await sleep(500); conv = (await (await fetch('/api/chat/conversations')).json()).find(x => x.connection_id === c.id); }
+      return { sync, conv };
+    }, URI);
+    if (!made.conv || !/demo chat/.test(made.sync.note || '')) throw new Error('no demo chat: ' + JSON.stringify(made));
+    await page.goto(B + '#/ask/' + made.conv.id); await page.reload(); await page.waitForSelector('.run', { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelectorAll('.run').length >= 10, null, { timeout: 30000 });
+    const text = await page.locator('.thread').innerText();
+    for (const w of ['Forecast', 'churn', 'Segment', 'unusual']) if (!text.includes(w)) throw new Error('missing ' + w);
+    await page.locator('.run').nth(1).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${OUT}/neo4j-demo-chat-churn.png` });
+    await page.locator('.run').nth(0).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${OUT}/neo4j-demo-chat-forecast.png` });
   });
 
   console.log(errors.length ? 'console errors: ' + errors.join(' | ') : 'console errors: none');

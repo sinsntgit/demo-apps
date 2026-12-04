@@ -208,7 +208,11 @@ def sync_schema(conn_id: int, request: Request, user: User = Depends(steward_up)
     c.schema_json, c.schema_synced_at = schema, now()
     audit(db, request, user, "connection.schema_synced", c.name, f"{len(schema['tables'])} tables")
     db.commit()
-    return {"tables": len(schema["tables"]), "columns": sum(len(t["columns"]) for t in schema["tables"])}
+    note = ""
+    if c.db_type == "neo4j":                         # a bundled demo graph (sample_data/neo4j): its verified questions and demo chat
+        from .. import graphdemo
+        note = graphdemo.start(db, c, user)
+    return {"tables": len(schema["tables"]), "columns": sum(len(t["columns"]) for t in schema["tables"]), **({"note": note} if note else {})}
 
 
 _SAMPLE_QUESTIONS: dict | None = None
@@ -235,13 +239,9 @@ def _graph_sample_questions(conn: Connection) -> list[str]:
     """A Neo4j data model that holds the bundled company graph (sample_data/neo4j) is offered that graph's questions."""
     if conn.db_type != "neo4j":
         return []
-    import json
-    try:
-        spec = json.loads((config.BASE_DIR / "sample_data" / "neo4j" / "company_graph_questions.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    have = {t["name"] for t in (conn.schema_json or {}).get("tables", [])}
-    return [q["question"] for q in spec["questions"]] if set(spec["needs_labels"]) <= have else []
+    from .. import graphdemo
+    spec = graphdemo.matching(conn)
+    return [q["question"] for q in spec["questions"]] if spec else []
 
 
 @router.get("/{conn_id}/sample-questions")

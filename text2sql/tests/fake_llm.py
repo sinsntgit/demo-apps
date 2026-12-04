@@ -54,6 +54,13 @@ def _company_rules():
     return [(q["question"].lower(), q["cypher"]) for q in json.loads(f.read_text(encoding="utf-8"))["questions"]] if f.exists() else []
 
 
+def _bank_rules():
+    """Stand-in answers for the bundled bank graph (sample_data/neo4j/bank_risk_graph_questions.json): exact question -> Cypher + analysis."""
+    import pathlib
+    f = pathlib.Path(__file__).resolve().parent.parent / "sample_data" / "neo4j" / "bank_risk_graph_questions.json"
+    return {q["question"].strip().lower().rstrip("?"): q for q in json.loads(f.read_text(encoding="utf-8"))["questions"]} if f.exists() else {}
+
+
 GRAPH_RULES = [
     ("weather", None),
     ("delete", "MATCH (n) DETACH DELETE n"),
@@ -316,6 +323,12 @@ def answer(system: str, user: str) -> dict:
     if "ping" == user.strip():
         return {"raw": "OK"}
     if "Neo4j graph database" in system:                  # graph data models: the Cypher goes in the "sql" field
+        bank = _bank_rules().get(question.strip().rstrip("?"))
+        if bank:
+            out = {"sql": bank["cypher"], "explanation": "Answers the question with the demo's Cypher.", "followups": ["What drives churn?"]}
+            if bank.get("analysis") and "\"analysis\": <object" in system:        # only when the platform asked for predictive analysis
+                out["analysis"] = bank["analysis"]
+            return out
         for key, cy in _company_rules() + GRAPH_RULES:
             if key in question.lower():
                 return {"sql": cy, "explanation": f"Answers the question with the '{key}' pattern.",

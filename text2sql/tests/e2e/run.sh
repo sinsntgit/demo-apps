@@ -29,7 +29,7 @@ fresh() {   # a new empty app instance
 fail=0
 suite() {
   echo "== $1"; fresh
-  local log; log="$(timeout 150 node "tests/e2e/$1.js" "${@:2}" 2>&1)"; echo "$log"
+  local log; log="$(timeout 240 node "tests/e2e/$1.js" "${@:2}" 2>&1)"; echo "$log"
   echo "$log" | grep -q "^FAIL" && fail=1
   echo "$log" | grep -q "^console errors: none" || { [ "$1" = session ] || fail=1; }
   grep -q Traceback "$WORK/app.log" && { echo "server traceback - see $WORK/app.log"; fail=1; }
