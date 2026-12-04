@@ -449,3 +449,22 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .kg-props th { text-align: left; font-weight: 600; color: var(--text-2); width: 36%; vertical-align: top; word-break: break-word; }
 .kg-props td { word-break: break-word; }
 @media (max-width: 860px) { .kg-main { grid-template-columns: 1fr; } .kg-panel { height: auto; max-height: 320px; } }
+
+/* side panels: resize, collapse, pin (js/panel.js) */
+.shell { grid-template-columns: var(--nav-w, 208px) 1fr; }
+.ask { grid-template-columns: var(--convs-w, 250px) 1fr; }
+.dock { position: relative; }
+.dock-bar { display: flex; align-items: center; gap: 6px; padding: 4px 4px 8px; }
+.nav .dock-bar { padding-top: 0; }
+.dock-grip { position: absolute; top: 0; right: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 6; }
+.dock-grip:hover, .dock-resizing .dock-grip { background: var(--accent-soft); }
+.dock-resizing { cursor: col-resize; user-select: none; }
+.dock-rail, .dock-open { display: none; }
+.dock.collapsed:not(.peek) > :not(.dock-rail) { display: none !important; }
+.dock.collapsed:not(.peek) .dock-rail { display: flex; justify-content: center; padding-top: 6px; }
+.dock.collapsed:not(.peek) .dock-open { display: inline-flex; }
+.dock.collapsed:not(.peek) { padding-left: 4px; padding-right: 4px; overflow: hidden; }
+.dock.collapsed.peek { position: relative; width: var(--dock-w); z-index: 30; box-shadow: 6px 0 18px rgba(0,0,0,.18); background: var(--surface); }
+.dock.collapsed.peek .dock-rail { display: none; }
+.dock.collapsed.peek .dock-grip { display: none; }
+@media (max-width: 860px) { .dock-bar, .dock-grip, .dock-rail { display: none !important; } .shell { grid-template-columns: 1fr; } .ask { grid-template-columns: 1fr; } }

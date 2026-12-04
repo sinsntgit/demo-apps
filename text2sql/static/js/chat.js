@@ -1,4 +1,5 @@
 // Ask page: pick a data model + AI model, ask questions, browse saved conversations.
+import { dockPanel } from './panel.js';
 import { h, fill, api, busy, fail, select, state, ago, confirmDialog, toast, modal, field, fmtTime } from './core.js';
 import { runCard } from './results.js';
 
@@ -233,8 +234,8 @@ export async function chatView(root, convId) {
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; });
 
-  fill(root, h('div', { class: 'ask' },
-    h('div', { class: 'convs' }, h('div', { style: 'padding:10px' }, h('button', { class: 'btn', style: 'width:100%;justify-content:center', onclick: newChat }, '＋ New chat'), h('div', { style: 'margin-top:8px' }, filter)), list),
+  const convsEl = h('div', { class: 'convs' }, h('div', { style: 'padding:10px' }, h('button', { class: 'btn', style: 'width:100%;justify-content:center', onclick: newChat }, '＋ New chat'), h('div', { style: 'margin-top:8px' }, filter)), list);
+  const askGrid = h('div', { class: 'ask' }, convsEl,
     h('div', { class: 'thread-col' },
       h('div', { class: 'ask-bar' }, h('label', {}, 'Data model', connSel), h('label', {}, 'AI model', modelSel),
         state.me?.sees_sql === false ? null : h('label', { class: 'check', style: 'flex-direction:row;font-size:13px;color:var(--text-2);margin-top:14px' }, reviewChk, 'Review SQL before running'),
@@ -243,7 +244,9 @@ export async function chatView(root, convId) {
         h('span', { class: 'spacer' }), shareBtn),
       thread,
       h('div', { class: 'composer' }, rephraseBox, h('div', { class: 'box' }, input, rephraseBtn, sendBtn),
-        h('div', { class: 'privacy-note' }, '🔒 The AI model only sees your question and the schema & training notes. Query results stay between this server and your database.')))));
+        h('div', { class: 'privacy-note' }, '🔒 The AI model only sees your question and the schema & training notes. Query results stay between this server and your database.'))));
+  fill(root, askGrid);
+  dockPanel(convsEl, askGrid, { key: 'chats', cssVar: '--convs-w', min: 180, max: 560, width: 250, rail: 46 });
   drawList();
   if (convId) await open(convId); else welcome();
   input.focus();

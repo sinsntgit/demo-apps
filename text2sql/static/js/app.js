@@ -1,3 +1,4 @@
+import { dockPanel } from './panel.js';
 import { h, fill, api, state, initTheme, toggleTheme, fail } from './core.js';
 import { loginView, setupView } from './auth.js';
 import { chatView, historyView } from './chat.js';
@@ -62,7 +63,9 @@ function shell() {
     h('div', { class: 'who' }, h('a', { href: '#/account', 'data-path': 'account', style: 'padding:4px 0' }, h('div', {}, h('b', {}, state.me.name || state.me.email), h('div', { class: 'dim' }, state.me.role))),
       h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { class: 'btn sm', onclick: toggleTheme, title: 'Switch light / dark theme' }, '◐ Theme'),
         h('button', { class: 'btn sm', onclick: async () => { await api('POST', '/api/auth/logout'); location.hash = ''; location.reload(); } }, 'Sign out'))));
-  fill(app, h('div', { class: 'shell' }, nav, main));
+  const grid = h('div', { class: 'shell' }, nav, main);
+  fill(app, grid);
+  dockPanel(nav, grid, { key: 'menu', cssVar: '--nav-w', min: 150, max: 360, width: 208, rail: 52 });
 
   let token = 0;
   async function route(fresh) {
