@@ -151,6 +151,7 @@ Verified here, with a stand-in AI model that returns a fixed retail ontology (`t
   The first real build is the real test — start with a Standard-size ontology.
 - **Live database servers.** Reading structure and profiling were run against SQLite only. For PostgreSQL, MySQL, SingleStore, SQL Server, Oracle and Snowflake the drivers were installed and checked to accept their connection settings and reach the network (no server was available to log in to). PostgreSQL, MySQL, SQL Server and Oracle
   use the same code path through their own drivers and were not run against live servers.
+- **Demo for Neo4j.** `py tools/demo_neo4j.py --admin-email you@company.com --neo4j-uri neo4j://127.0.0.1:7687` builds a knowledge graph for the sample ontology from generated shop data and copies it to Neo4j (see the script's header). Without `--neo4j-uri` it only builds the graph. Run here without a Neo4j server, so only the build part was exercised.
 - **Neo4j.** The copy to Neo4j (`kg_neo4j.py`: the copy, the graph data source and the Cypher console) was tested against a recording stand-in for the driver, not against a real Neo4j server (none could be run where this was built). The Cypher it sends was reviewed by hand; the first copy to a real instance (Neo4j Desktop 2026.10) is the real test.
 - Windows, and Python versions other than 3.13.
 - Very large inputs (hundreds of documents; ontologies near the class limit). Knowledge graphs were built from a few hundred rows;
