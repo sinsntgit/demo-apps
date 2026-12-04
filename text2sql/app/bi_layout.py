@@ -55,6 +55,8 @@ def _layout(span: int, order: int) -> dict:
 def _parts(n: int, rid: str, k: dict, list_totals: bool = False) -> tuple[list[dict], list[dict]]:
     """(key figure components, the one visual) for answer number n."""
     q = (k.get("question") or "").rstrip("?")
+    if k.get("graph"):                                  # nodes and relationships: the graph itself (its table follows in the appendix / details)
+        return [], [{"component_id": f"x_graph_{n}", "type": "graph_chart", "title": q, "layout": _layout(12, 1), "data": {"result_id": rid, "layout": "force"}}]
     main = _main_measure(k)
     time = next((c for c in k["columns"] if c["semantic_type"] == "time"), None)
     cat = next((c for c in k["columns"] if c["semantic_type"] in ("category", "identifier")), None)
@@ -214,7 +216,7 @@ def dashboard(contracts: dict, title: str = "", theme: str = "ocean", visuals: d
         for v in visual:
             if v["type"] == "line_chart":
                 v["type"] = "area_chart"
-            if v["type"] in ("line_chart", "area_chart", "bar_chart", "donut_chart", "map_chart") or v["component_id"].startswith("x_list_"):
+            if v["type"] in ("line_chart", "area_chart", "bar_chart", "donut_chart", "map_chart", "graph_chart") or v["component_id"].startswith("x_list_"):
                 charts.append(v)
             else:
                 tables.append(v)
@@ -230,8 +232,8 @@ def dashboard(contracts: dict, title: str = "", theme: str = "ocean", visuals: d
     kspan = 3 if len(chosen) <= 4 else 2                       # every KPI card in one row (¼ each, ⅙ from five on)
     for c in chosen:
         c["layout"] = {**c["layout"], "column_span": kspan}
-    halves = [c for c in charts if c["type"] not in ("table", "map_chart")]
-    wide = [c for c in charts if c["type"] in ("table", "map_chart")]
+    halves = [c for c in charts if c["type"] not in ("table", "map_chart", "graph_chart")]
+    wide = [c for c in charts if c["type"] in ("table", "map_chart", "graph_chart")]
     for i, c in enumerate(halves):                    # two charts per row; one left over takes the whole row
         c["layout"] = _layout(12 if len(halves) % 2 and i == len(halves) - 1 else 6, 0)
     for c in wide:
@@ -267,7 +269,7 @@ def _map(n, rid, k):
 
 def _as_chosen(choice, n, rid, k, kpis, visual):
     """The KPI cards and visual for an answer when the person chose how to show it (kpi, trend, bar, donut, map, table)."""
-    if not choice:
+    if not choice or k.get("graph"):
         return kpis, visual
     if choice == "map":
         m = _map(n, rid, k)

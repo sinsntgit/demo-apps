@@ -7,7 +7,7 @@ import datetime as dt
 import io
 import os
 
-from . import bi_map, reporting
+from . import bi_map, graph_draw, graphtext, reporting
 
 SYMBOL = {"INR": "₹", "EUR": "€", "USD": "$", "GBP": "£", "JPY": "¥", "CNY": "¥", "AUD": "A$", "CAD": "C$", "SGD": "S$", "HKD": "HK$",
           "NZD": "NZ$", "CHF": "CHF ", "AED": "AED ", "SAR": "SAR ", "ZAR": "R", "BRL": "R$", "MXN": "MX$", "SEK": "SEK ", "NOK": "NOK ",
@@ -117,7 +117,7 @@ def table_cells(c: dict, res: dict, value: dict) -> dict:
     numeric = [m.get("semantic_type") in ("currency", "quantity", "percentage", "number") for m in metas]
     style = lambda m: "currency" if m.get("semantic_type") == "currency" else "percent" if m.get("semantic_type") == "percentage" else "plain"   # noqa: E731
     out_rows = [[blank_text(metas[i]) if v is None else fmt_value(v, metas[i], {**c.get("format", {}), "number_style": c.get("format", {}).get("number_style") or style(metas[i])},
-                                                       metas[i].get("currency") or cur, full=True) if numeric[i] else str(v).replace(" 00:00:00", "")[:60]
+                                                       metas[i].get("currency") or cur, full=True) if numeric[i] else str(graphtext.text(v)).replace(" 00:00:00", "")[:60]
                  for i, v in enumerate(r[:len(cols)])] for r in shown]
     totals = (value or {}).get("totals")
     total = ["Total" if i == 0 else fmt_value(totals[n], metas[i], {"number_style": "currency" if metas[i].get("semantic_type") == "currency" else "plain"},
@@ -323,6 +323,20 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
 
     def chart(c, x, w, narrow):
         res = results[c["data"]["result_id"]]
+        if c["type"] == "graph_chart":
+            if c.get("title"):
+                para(x, w, c["title"], 11, "B", 25, 1)
+            gv = (values.get(c["component_id"]) or {}).get("graph")
+            if gv:
+                data = graph_draw.png(gv, c["data"].get("layout") or "force", width_in=w / 25.4)
+                gw, gh = graph_draw.size(data)
+                h = w * gh / gw
+                pdf.image(io.BytesIO(data), x=x, y=pdf.get_y(), w=w, h=h)
+                pdf.set_y(pdf.get_y() + h + 1)
+                if gv.get("truncated"):
+                    para(x, w, "The answer was larger than the picture, so only the first part is drawn.", 7, "", 110, 0.5)
+            source_line(x, w, c)
+            return
         if c["type"] == "map_chart":
             if c.get("title"):
                 para(x, w, c["title"], 11, "B", 25, 1)
@@ -385,6 +399,8 @@ def _build(payload: dict, viewer: str, logo: str | None = None, include_appendix
     def est(c, w):
         if c["type"] == "kpi":
             return kpi_height(c, w)
+        if c["type"] == "graph_chart":
+            return w * 0.62 + 18
         if c["type"].endswith("_chart"):
             return w * (0.58 if w < W - 1 else 0.45) + 18
         if c["type"] in ("text_insight", "executive_summary", "recommendations"):

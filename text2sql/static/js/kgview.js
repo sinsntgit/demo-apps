@@ -70,7 +70,7 @@ export function graphBlock(run, ctx = {}) {
   const colourOf = lab => labelColor[lab] || (labelColor[lab] = PALETTE[Object.keys(labelColor).length % PALETTE.length]);
   const orig = new Set((run.graph.nodes || []).map(n => n.id));
   const hidden = new Set();                                      // labels switched off in the legend
-  let cy = null, layoutName = run.graph.rels.length ? 'cose' : 'grid';
+  let cy = null, layoutName = ({ force: 'cose', rings: 'concentric', tree: 'breadthfirst' })[ctx.layout] || ctx.layout || (run.graph.rels.length ? 'cose' : 'grid');
   const details = new Map();                                     // node id -> degree list from the server
 
   const canvas = h('div', { class: 'kg-canvas', role: 'img', 'aria-label': 'Knowledge graph of the answer' });
@@ -287,7 +287,7 @@ export function graphBlock(run, ctx = {}) {
       } else lastTap = { id: n.id(), at: now };
     });
     afterChange(); showPanel();
-    const ro = new ResizeObserver(() => cy && cy.resize()); ro.observe(canvas); cy._ro = ro;
+    const ro = new ResizeObserver(() => { if (cy && canvas.clientWidth > 0) { cy.resize(); cy.fit(undefined, 30); } }); ro.observe(canvas); cy._ro = ro;
   }
   // the canvas needs a size before Cytoscape starts: wait until the card is in the page
   const wait = setInterval(() => { if (canvas.isConnected && canvas.clientWidth > 0) { clearInterval(wait); start(); } }, 50);

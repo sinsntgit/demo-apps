@@ -288,7 +288,16 @@ a.report-card { display: block; text-decoration: none; color: inherit; } a.repor
 .bi-head h1 { margin: 0 0 4px; }
 .bi-section h2 { margin: 6px 0 4px; font-size: 18px; }
 .bi-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.bi-cell { min-width: 0; }
+.maxed { position: fixed !important; inset: 0; z-index: 40; margin: 0 !important; max-width: none !important; border-radius: 0 !important; background: var(--bg); padding: 14px 18px !important; overflow: auto; box-sizing: border-box; }
+body.has-maxed { overflow: hidden; }
+.maxed .kg { height: auto; }
+.maxed .kg-canvas, .maxed .kg-panel { height: calc(100vh - 190px); max-height: none; }
+.maxed .chart-box { height: calc(100vh - 220px); }
+.maxbtn { white-space: nowrap; }
+.bi-cell > .maxbtn { position: absolute; top: 8px; right: 8px; z-index: 2; opacity: .75; }
+.bi-cell > .maxbtn:hover, .bi-cell > .maxbtn:focus { opacity: 1; }
+.bi-cell.maxed > .maxbtn { opacity: 1; }
+.bi-cell { min-width: 0; position: relative; }
 .bi-cell.card { padding: 14px 16px; margin: 0; }
 .span-2 { grid-column: span 2; } .span-3 { grid-column: span 3; } .span-4 { grid-column: span 4; } .span-6 { grid-column: span 6; }
 .span-8 { grid-column: span 8; } .span-12 { grid-column: span 12; }

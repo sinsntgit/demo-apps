@@ -18,7 +18,7 @@ import time
 
 from . import bi, llm, summarize
 
-PROMPT_VERSION = "bi-1"
+PROMPT_VERSION = "bi-2"
 AUDIENCES = ("Business owner", "CEO", "CFO", "Finance controller", "Sales leader", "Operations leader", "Supply-chain manager")
 TEMPLATES = {
     "": "No template - follow the selected answers.",
@@ -52,6 +52,7 @@ Components (component_id: lower_snake, unique; layout: {"column_span": 3|4|6|8|1
 - {"type": "stacked_bar_chart", "title", "data": {"result_id", "x_column", "split_column": <category>, "value_column": <additive>}}
 - {"type": "donut_chart", "title", "data": {"result_id", "category_column": <at most 8 different values>, "value_column": <additive>}}
 - {"type": "map_chart", "title", "data": {"result_id", "country_column": <country codes or names>, "value_column": <figure>}}   (countries only)
+- {"type": "graph_chart", "title", "data": {"result_id", "layout": "force"|"rings"|"tree"|"circle"|"grid"}}   (only for an answer that has a "graph" entry: nodes and relationships; it cannot be charted or totalled)
 - {"type": "table", "title", "data": {"result_id", "columns": [..], "sort_column", "sort": "asc"|"desc", "total_row": bool, "max_rows": 1-500, leave it out to show every row}}
 - {"type": "section_heading", "title", "text"}   {"type": "filter_bar"}
 - {"type": "text_insight", "text", "kind": "interpretation", "evidence": [<component_id or result_id>]}
@@ -121,6 +122,8 @@ def model_view(contract: dict, data: dict, totals: bool) -> dict:
                         for m in contract["columns"] if m["semantic_type"] != "masked"],
             "business_definitions": [{"metric": d["metric"], "title": d["title"], "definition": d["definition"]}
                                      for d in contract.get("business_definitions", [])]}
+    if contract.get("graph"):                  # names and counts only: node types, relationship types, how many - never a property
+        view["graph"] = contract["graph"]
     if totals:
         view["totals"] = _figures(contract, data)
     return view
@@ -302,7 +305,7 @@ def _facts(uses: dict, contracts: dict, data: dict, facts: list, per: int = 2):
         meta = {m["name"]: m for m in contracts[rid]["columns"]}
         cols = [{**c, "additive": meta[c["name"]]["additive"]} if c["name"] in meta and "additive" in meta[c["name"]] else dict(c) for c in d["columns"]]
         rows = d["rows"]
-        if per == 1:                       # executive: speak about the figure the question asks for
+        if per == 1 and not d.get("graph"):   # executive: speak about the figure the question asks for
             from . import bi_layout
             main = bi_layout._main_measure(contracts[rid])
             names = [c["name"] for c in cols]
@@ -314,6 +317,8 @@ def _facts(uses: dict, contracts: dict, data: dict, facts: list, per: int = 2):
                     order.insert(first, order.pop(m))
                     cols, rows = [cols[i] for i in order], [[r[i] for i in order] for r in rows]
         summ = summarize.summarize(cols, rows, contracts[rid]["truncated"])
+        if d.get("graph"):                 # nodes and relationships: said in words about the graph, never the cells' JSON
+            summ = summarize.graph_summary(d["graph"], cols, rows, contracts[rid]["truncated"], summ)
         lines = ([summ["headline"]] if summ.get("headline") else []) + (summ.get("bullets") or [])[:1]
         if per == 1:                       # executive: the finding itself ("Over 90 days holds 45%...") rather than the description
             lines = (summ.get("bullets") or [])[:1] or lines[:1]

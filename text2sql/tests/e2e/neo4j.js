@@ -139,6 +139,51 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await page.locator('.run').last().screenshot({ path: `${OUT}/neo4j-from-table.png` });
   });
 
+  await step('the result can be shown on the full screen and its graph still works there', async () => {
+    await page.goto(B + '#/ask'); await page.reload();
+    await page.fill('.composer textarea', 'who knows whom'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('.run')].some(r => r.querySelector('.kg')), null, { timeout: 30000 });
+    const run = page.locator('.run').last();
+    await page.waitForFunction(() => document.querySelectorAll('.run')[document.querySelectorAll('.run').length - 1].querySelector('.kg')?._cy?.()?.nodes().length === 3);
+    await run.locator('.maxbtn').click(); await page.waitForSelector('.maxed .kg');
+    const h = await page.locator('.maxed .kg-canvas').evaluate(e => e.getBoundingClientRect().height);
+    if (h < 560) throw new Error('graph did not grow: ' + h);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${OUT}/neo4j-fullscreen.png` });
+    const pos = await page.evaluate(() => { const c = document.querySelector('.maxed .kg')._cy(); const x = c.nodes().filter(e => e.data('name') === 'Cara')[0].renderedPosition(); const r = document.querySelector('.maxed .kg-canvas').getBoundingClientRect(); return { x: r.left + x.x, y: r.top + x.y }; });
+    await page.mouse.click(pos.x, pos.y, { clickCount: 2 }); await page.waitForTimeout(300);
+    await page.waitForFunction(() => document.querySelector('.maxed .kg')._cy().nodes().filter(n => n.data('name') === 'Globex').length === 1, null, { timeout: 8000 });
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.maxed'));
+  });
+
+  await step('a report and a dashboard can hold the graph; PDF, Excel and CSV show it readably', async () => {
+    await page.goto(B + '#/history'); await page.reload(); await page.waitForSelector('table.tbl');
+    await page.locator('tr', { has: page.locator('td.clip:text-is("who knows whom")') }).first().locator('input[type=checkbox]').check();
+    await page.locator('button:has-text("Generate report")').click(); await page.waitForSelector('.modal .bi-pick-row');
+    await page.fill('.modal input[placeholder^="e.g. Sales, Profitability"]', 'People graph review');
+    await page.click('.modal footer .primary'); await page.waitForSelector('.modal .bi-report .bi-graph .kg', { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelector('.modal .bi-graph .kg')?._cy?.()?.nodes().length === 3);
+    await page.click('.modal footer button:has-text("Save report")'); await page.waitForSelector('.page-head button:has-text("Versions")');
+    await page.waitForSelector('.bi-report .bi-graph .kg-canvas'); await page.waitForTimeout(800);
+    const cell = page.locator('.bi-cell', { has: page.locator('.bi-graph') }).first();
+    await cell.locator('.maxbtn').click(); await page.waitForSelector('.bi-cell.maxed .kg');
+    await page.waitForTimeout(500); await page.screenshot({ path: `${OUT}/neo4j-report-fullscreen.png` });
+    if (!(await page.locator('.bi-cell.maxed .kg-bar button:has-text("Expand")').count())) throw new Error('expand is not offered in the report graph');
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.maxed'));
+    await page.screenshot({ path: `${OUT}/neo4j-report.png` });
+    const get = async label => {
+      await page.click('.page-head .menu > button'); await page.waitForTimeout(150);
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('.page-head .menu .pop button', { hasText: label }).first().click()]);
+      return { name: dl.suggestedFilename(), path: await dl.path() };
+    };
+    const pdf = await get('PDF'), fs = require('fs'), cp = require('child_process');
+    fs.copyFileSync(pdf.path, `${OUT}/neo4j-report.pdf`);
+    cp.execSync(`pdftoppm -r 60 -png "${OUT}/neo4j-report.pdf" "${OUT}/neo4j-report-pdf"`);
+    if (Number(cp.execSync(`pdfimages -list "${OUT}/neo4j-report.pdf" | tail -n +3 | wc -l`).toString().trim()) < 1) throw new Error('no graph picture in the report PDF');
+    const csv = await get('CSV'); const text = fs.readFileSync(csv.path, 'utf8');
+    if (!text.includes('(Person)') || text.includes('"props"')) throw new Error('csv: ' + text.slice(0, 200));
+  });
+
   console.log(errors.length ? 'console errors: ' + errors.join(' | ') : 'console errors: none');
   await browser.close();
 })();

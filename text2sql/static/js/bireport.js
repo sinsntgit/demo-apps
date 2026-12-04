@@ -1,8 +1,9 @@
 // BI report renderer (step 1): draws a validated report specification v1.0 from the server's preview. Only the fixed
 // components below exist; every text goes through h() (text nodes, never HTML); every number shown was computed on the
 // server (KPIs, totals) or is drawn from the answer's own rows by the same chart and table code as the Ask page.
-import { h, fill, fmtNum, fmtCompact, fmtTime } from './core.js';
-import { chartBlock, dataTable, measureDetails } from './results.js';
+import { h, fill, fmtNum, fmtCompact, fmtTime, fullscreenButton } from './core.js';
+import { chartBlock, dataTable, measureDetails, graphText } from './results.js';
+import { graphBlock } from './kgview.js';
 
 const KIND = { fact: ['Fact', 'good'], interpretation: ['Interpretation', 'info'], recommendation: ['Recommendation', 'warn'] };
 
@@ -116,7 +117,16 @@ export function renderReport(payload, opts = {}) {
     return h('div', { role: 'img', 'aria-label': alt }, box, source(c));
   }
 
+  function graphChart(c) {
+    const r = results[c.data.result_id], g = values[c.component_id]?.graph;
+    if (!g?.nodes?.length) return h('p', { class: 'small dim' }, 'There is nothing to draw: the answer returned no nodes.');
+    const b = graphBlock({ id: r.contract.run_id, graph: g, connection_id: r.contract.data_source.source_id, language: 'Cypher' }, { readonly: !!opts.readonly, layout: c.data.layout });
+    blocks.push(b);
+    return h('div', { class: 'bi-graph' }, b.el, source(c));
+  }
+
   function chart(c) {
+    if (c.type === 'graph_chart') return graphChart(c);
     if (c.type === 'map_chart') return mapChart(c);
     const r = results[c.data.result_id];
     const d = c.data;
@@ -154,7 +164,7 @@ export function renderReport(payload, opts = {}) {
     const cur = r.contract.reporting_context.currency;
     const fmt = (i, v) => typeof v === 'number' && ['currency', 'percentage', 'quantity', 'number'].includes(metas[i].semantic_type)
       ? formatValue(v, metas[i], { full: true, decimals: c.format.decimals ?? (metas[i].semantic_type === 'quantity' ? 0 : 2), number_style: c.format.number_style || (metas[i].semantic_type === 'currency' ? 'currency' : metas[i].semantic_type === 'percentage' ? 'percent' : 'plain') }, metas[i].currency || cur)
-      : typeof v === 'number' ? String(v) : String(v).replace(/ 00:00:00$/, '');
+      : typeof v === 'number' ? String(v) : (graphText(v) ?? String(v).replace(/ 00:00:00$/, ''));
     const bars = (c.data.bars || []).map(n => c.data.columns.indexOf(n)).filter(i => i >= 0);
     const pickCol = metas.findIndex(m => ['category', 'identifier'].includes(m.semantic_type));     // a row click filters by its first category
     const peak = Object.fromEntries(bars.map(i => [i, Math.max(...shown.map(row => Math.abs(typeof row[i] === 'number' ? row[i] : 0)), 0) || 1]));
@@ -207,10 +217,12 @@ export function renderReport(payload, opts = {}) {
     const tags = spec.layout === 'dashboard' && k ? [
       k.verified === false ? h('span', { class: 'badge warn', title: 'This answer was written by the AI and is not one of the verified questions yet. A steward can confirm it in the chat it came from.' }, 'Not yet verified') : null,
       ...(k.picked_filters?.not_applied || []).map(fid => h('span', { class: 'badge', title: 'This filter is not linked to this answer\'s data model, so the figures here are not narrowed by it.' }, `Not filtered by ${labelOf(fid)}`))] : [];
-    return h('div', { class: `bi-cell span-${c.layout.column_span}` + (plain ? '' : ' card'), 'data-component': c.component_id },
+    const cell = h('div', { class: `bi-cell span-${c.layout.column_span}` + (plain ? '' : ' card'), 'data-component': c.component_id },
       opts.tileTools ? opts.tileTools(c) : null,
       !plain && c.title ? h('h3', { class: 'bi-title' }, c.title) : null, !plain && c.subtitle ? h('div', { class: 'small dim' }, c.subtitle) : null,
       tags.some(Boolean) ? h('div', { class: 'row wrap bi-tags' }, tags) : null, body);
+    if (!plain && !['text_insight', 'executive_summary', 'recommendations'].includes(c.type)) cell.prepend(fullscreenButton(cell, 'Show this part on the full screen'));
+    return cell;
   }
 
   const k = Object.values(results)[0]?.contract;

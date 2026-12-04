@@ -19,7 +19,7 @@ from datetime import date
 import sqlglot
 from sqlglot import exp
 
-from . import summarize
+from . import graphtext, summarize
 
 SPEC_VERSION = "1.0"
 SPANS = (3, 4, 6, 8, 12)                 # of a 12-column grid
@@ -175,8 +175,17 @@ def illustrative(results: dict) -> bool:
     return any((r.get("contract") or r).get("data_source", {}).get("illustrative") for r in results.values())
 
 
+def graph_summary(graph: dict | None) -> dict | None:
+    """What a graph answer holds, by name and count only (the AI may be told this, never the properties)."""
+    if not graph or not graph.get("nodes"):
+        return None
+    return {"nodes": len(graph["nodes"]), "relationships": len(graph.get("rels") or []), "truncated": bool(graph.get("truncated")),
+            "node_types": sorted({l for n in graph["nodes"] for l in (n.get("labels") or [])}),
+            "relationship_types": sorted({r["type"] for r in graph.get("rels") or []})}
+
+
 def contract(db, run, conn, columns: list[dict], rows: list[list], truncated: bool, with_sql: bool,
-             filters_applied: int = 0) -> dict:
+             filters_applied: int = 0, graph: dict | None = None) -> dict:
     """The standard description of one answered question (see the module docstring)."""
     from . import matching
     currency = conn.currency or ""
@@ -189,6 +198,11 @@ def contract(db, run, conn, columns: list[dict], rows: list[list], truncated: bo
         codes = {c.currency or "" for c in ms}
         currency = currency or (codes.pop() if len(codes) == 1 else "")
     meta = column_meta(columns, rows, currency)
+    if conn.db_type == "neo4j":                  # a column of nodes / relationships is neither a category nor a figure
+        for i, m in enumerate(meta):
+            if any(graphtext.is_graph_cell(r[i]) for r in rows[:20]):
+                m.update(semantic_type="graph", additive=False, data_type="string")
+                m.pop("ranges", None)
     from . import measures
     meta = measures.apply_to_columns(db, member_ids, meta)        # approved definitions decide how figures may be added up
     sql = run.final_sql or ""
@@ -202,6 +216,9 @@ def contract(db, run, conn, columns: list[dict], rows: list[list], truncated: bo
            "business_definitions": definitions(db, member_ids, meta)}
     if with_sql:
         out["sql"] = sql
+    g = graph_summary(graph)
+    if g:
+        out["graph"] = g
     return out
 
 
@@ -216,6 +233,7 @@ COMPONENTS = {
     "donut_chart": ({"result_id", "category_column", "value_column"}, True),
     "map_chart": ({"result_id", "country_column", "value_column"}, True),
     "table": ({"result_id", "columns", "sort_column", "sort", "total_row", "max_rows", "bars"}, True),
+    "graph_chart": ({"result_id", "layout"}, True),                # a Neo4j answer drawn as a graph (nodes and relationships)
     "text_insight": (set(), False),
     "executive_summary": (set(), False),
     "recommendations": (set(), False),
@@ -497,7 +515,7 @@ def _component_inner(c, where: str, results: dict, r: Report, seen: set, all_ids
         r.err(where, f"result {rid} did not run successfully - removed.")
         return None
     checker = {"kpi": _kpi, "line_chart": _line, "area_chart": _area, "bar_chart": _bar, "stacked_bar_chart": _stacked, "donut_chart": _donut,
-               "map_chart": _map, "table": _table}[typ]
+               "map_chart": _map, "table": _table, "graph_chart": _graph}[typ]
     clean = checker(data, res, where, r)
     if clean is None:
         return None
@@ -708,6 +726,18 @@ def _map(data, res, where, r):
     return {"country_column": cat["name"], "value_column": v["name"]}
 
 
+GRAPH_LAYOUTS = ("force", "rings", "tree", "circle", "grid")
+
+
+def _graph(data, res, where, r):
+    """A graph picture of a Neo4j answer that returned nodes (or paths)."""
+    if not res.get("graph"):
+        r.err(where, "needs an answer that returned nodes and relationships (a Neo4j query that returns whole nodes) - removed.")
+        return None
+    lay = data.get("layout")
+    return {"layout": lay if lay in GRAPH_LAYOUTS else "force"}
+
+
 def _table(data, res, where, r):
     names = data.get("columns") or [c["name"] for c in res["columns"]]
     cols = []
@@ -769,6 +799,8 @@ def resolve(spec: dict, data: dict[str, dict]) -> dict:
                 out[c["component_id"]] = kpi_value(d, res["meta"], res["rows"])
                 if d.get("sparkline"):
                     out[c["component_id"]]["trend"] = kpi_trend(d, res["meta"], res["rows"])
+            elif c["type"] == "graph_chart":
+                out[c["component_id"]] = {"graph": res.get("graph")}
             elif c["type"] == "map_chart":
                 from . import bi_map
                 out[c["component_id"]] = bi_map.values(d, res["meta"], res["rows"])

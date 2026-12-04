@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import bi, bi_ai, connectors, engine, llm, security, sqlguard
+from .. import bi, bi_ai, connectors, engine, graphtext, llm, security, sqlguard
 from ..db import get_db, now
 from ..deps import audit, can_use, current_user, get_settings, sees_sql
 from ..models import Connection, QueryRun, User
@@ -49,8 +49,6 @@ def _load(db: Session, user: User, rid: str):
         raise LookupError("You no longer have access to the data model of this answer.")
     if not conn.is_active:
         raise LookupError("The data model of this answer is disabled.")
-    if conn.db_type == "neo4j":
-        raise LookupError("Graph (Neo4j) answers cannot be used in reports or dashboards yet.")
     return run, conn
 
 
@@ -72,12 +70,12 @@ def gather(db: Session, user: User, ids: list[str]) -> tuple[dict, dict, list[di
         except (sqlguard.SQLBlocked, connectors.ConnectorError) as e:
             problems.append({"result_id": rid, "status": "failed", "message": f"It could not be run again: {e}"})
             continue
-        c = bi.contract(db, run, conn, res["columns"], res["rows"], res["truncated"], sees_sql(user), len(res["filters"]))
+        c = bi.contract(db, run, conn, res["columns"], res["rows"], res["truncated"], sees_sql(user), len(res["filters"]), res.get("graph"))
         if not run.plan:                          # dashboards show answers not from verified SQL as "not yet verified"
             from .. import dashbuild
             c["verified"] = dashbuild.verified_sql(db, conn, run.final_sql)
         contracts[rid] = c
-        data[rid] = {"columns": res["columns"], "rows": res["rows"], "meta": c["columns"]}
+        data[rid] = {"columns": res["columns"], "rows": res["rows"], "meta": c["columns"], "graph": res.get("graph")}
     return contracts, data, problems
 
 
@@ -230,7 +228,7 @@ def gather_sources(db: Session, user: User, sources: dict, filters: list | None 
             problems.append({"result_id": rid, "status": "no_access", "message": f"“{src['question']}” uses a data model you do not have access to."})
             continue
         extra = []
-        if filters and selection and conn.db_type != "combined":
+        if filters and selection and conn.db_type not in ("combined", "neo4j"):       # dashboard filters are SQL; a graph answer ignores them
             extra, _ = dashfilter.for_source(db, conn, filters, selection, user)
         try:
             res = engine.run_sql(db, conn, src["sql"], cfg, user, plan=src.get("plan"), extra_filters=extra)
@@ -239,7 +237,7 @@ def gather_sources(db: Session, user: User, sources: dict, filters: list | None 
             continue
         run = SimpleNamespace(id=src["run_id"], question=src["question"], status="success", created_at=now(), final_sql=src["sql"],
                               plan=src.get("plan"))
-        c = bi.contract(db, run, conn, res["columns"], res["rows"], res["truncated"], sees_sql(user), len(res["filters"]))
+        c = bi.contract(db, run, conn, res["columns"], res["rows"], res["truncated"], sees_sql(user), len(res["filters"]), res.get("graph"))
         c["result_id"] = rid
         if not src.get("plan"):                       # answers not from verified SQL are shown "not yet verified" on dashboards
             from .. import dashbuild
@@ -248,7 +246,7 @@ def gather_sources(db: Session, user: User, sources: dict, filters: list | None 
             applied = dashfilter.ids_to_filters(res.get("picked_filters") or [], filters)
             c["picked_filters"] = {"applied": applied, "not_applied": [fid for fid in selection if fid not in applied]}
         contracts[rid] = c
-        data[rid] = {"columns": res["columns"], "rows": res["rows"], "meta": c["columns"]}
+        data[rid] = {"columns": res["columns"], "rows": res["rows"], "meta": c["columns"], "graph": res.get("graph")}
     return contracts, data, problems
 
 
@@ -753,7 +751,7 @@ def export_xlsx(report_id: int, request: Request, filters: str = "", user: User 
         for cell in ws[1]:
             cell.font = Font(bold=True)
         for row in res["rows"]:
-            ws.append(row)
+            ws.append([graphtext.text(v) for v in row])
         ws.freeze_panes = "A2"
     if out["warnings"]:
         about.append([])
@@ -782,7 +780,7 @@ def export_csv(report_id: int, result: str, request: Request, filters: str = "",
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow([m["label"] for m in res["contract"]["columns"]])
-    w.writerows(res["rows"])
+    w.writerows([[graphtext.text(v) for v in row] for row in res["rows"]])
     audit(db, request, user, "bi.report_exported", r.title, f"report #{r.id} csv {result}")
     db.commit()
     return Response(buf.getvalue().encode("utf-8-sig"), media_type="text/csv",
@@ -975,7 +973,8 @@ def _draft(db: Session, user: User, body: DashboardIn, visuals: dict) -> dict:
     from .. import dashbuild
     spec = bi_layout.dashboard(contracts, body.title, body.theme if body.theme in bi.THEMES else "ocean",
                                dashbuild.visuals_for(contracts, visuals or {}))
-    spec["filters"] = bi_layout.suggest_filters(sources, contracts, tables_of)
+    sql_sources = {rid: sc for rid, sc in sources.items() if (db.get(Connection, sc["connection_id"]) or Connection()).db_type != "neo4j"}   # dashboard filters are SQL
+    spec["filters"] = bi_layout.suggest_filters(sql_sources, contracts, tables_of)
     check_links(db, user, spec, sources)
     clean, errors, warnings = bi.validate(spec, contracts)
     return {"spec": clean, "errors": errors, "warnings": warnings, "result_ids": list(sources)}

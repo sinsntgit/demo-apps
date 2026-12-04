@@ -55,6 +55,22 @@ export async function busy(btn, fn) {
   try { return await fn(); } catch (e) { fail(e); } finally { if (btn) btn.disabled = false; }
 }
 
+/** A ⤢ button that shows `target` on the whole screen (and ⤡ to return). The same live element is kept, so a graph keeps its
+ *  expanded nodes and selection, a chart its settings: everything on it still works. Esc also returns (unless a popup is open). */
+export function fullscreenButton(target, label = 'Full screen') {
+  const btn = h('button', { class: 'btn sm maxbtn', type: 'button', title: label, 'aria-label': label }, '⤢');
+  const esc = e => { if (e.key === 'Escape' && !document.querySelector('.overlay')) set(false); };
+  const set = on => {
+    target.classList.toggle('maxed', on);
+    document.body.classList.toggle('has-maxed', on);
+    btn.textContent = on ? '⤡ Exit full screen' : '⤢'; btn.title = on ? 'Back to the page (Esc)' : label;
+    document[on ? 'addEventListener' : 'removeEventListener']('keydown', esc);
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 60);          // charts and the graph fit the new size
+  };
+  btn.addEventListener('click', e => { e.stopPropagation(); set(!target.classList.contains('maxed')); });
+  return btn;
+}
+
 export function modal(title, body, { wide, actions, onClose, maximizable } = {}) {
   const close = () => { overlay.remove(); document.removeEventListener('keydown', esc); onClose?.(); };
   // Escape closes only a popup with nothing to type into; one with fields closes only through its own buttons (✕, Cancel, Save…),

@@ -191,7 +191,7 @@ T2S_TEST_PG=user:password@host:5432/dbname python -m pytest
   change data, sequences, structure, descriptions or permissions (read-only session), and Test connection told it apart from a
   read-only account. The MySQL/Oracle read-only sessions and the privilege checks for MySQL, SQL Server and Oracle are written
   from their documentation but not run against live servers; Snowflake privileges are not checked automatically.
-- Neo4j: the Cypher read-only guard is tested with 61 refused and allowed statements, and the connector, graph view, expand / collapse, masking and refusals were run against a real Neo4j 5.26 Community server. Not run: Neo4j Desktop 2026, authentication / roles, Aura (`neo4j+s://`). Graph answers are not available in reports or dashboards yet.
+- Neo4j: the Cypher read-only guard is tested with 61 refused and allowed statements, and the connector, graph view, expand / collapse, masking and refusals were run against a real Neo4j 5.26 Community server. Not run: Neo4j Desktop 2026, authentication / roles, Aura (`neo4j+s://`). Graph answers can be part of AI Powered BI Assistant reports and dashboards (a Graph part, drawn in the browser and as a picture in PDF, PowerPoint and scheduled emails; verified against the same Neo4j 5.26 server with the stand-in model); they are not available in the older designer Reports ("Add to a report"), and dashboard filters do not apply to them.
 - Passing keys between steps: the insertion is tested with hostile values in all seven SQL dialects (the values are read back
   unchanged and cannot alter the query) and run end to end on the file data models. It has not run against live MySQL, SQL
   Server, Oracle or Snowflake servers.

@@ -39,7 +39,7 @@ def test_names_only_the_ai_sees_no_values(two, fake_llm):
     out = _gen(client, model, a, b, title="Retail review", audience="CFO", template="sales")
     assert out["valid"], out["errors"]
     sent = json.dumps(fake_llm.REQUESTS[before:])
-    assert out["generation"]["calls"] == 2 and out["generation"]["mode"] == "names only" and out["generation"]["prompt_version"] == "bi-1"
+    assert out["generation"]["calls"] == 2 and out["generation"]["mode"] == "names only" and out["generation"]["prompt_version"] == "bi-2"
     assert "revenue by region" in sent and '\\"semantic_type\\"' in sent and "Sales performance" in sent
     assert '\\"totals\\":' not in sent                                   # no figures field in names-only mode
     for v in _values_in(a["rows"] + b["rows"]):
@@ -56,7 +56,7 @@ def test_names_only_the_ai_sees_no_values(two, fake_llm):
     assert any("ignored unsupported properties: recommendations_note" in w for w in out["warnings"])
     assert out["generation"]["ai_saw"][0]["question"] == "revenue by region"                  # shown to people who see SQL
     audit = client.get("/api/admin/audit", params={"action": "bi.report_generated"}).json()["items"]
-    assert audit and "names only" in audit[0]["detail"] and "prompt bi-1" in audit[0]["detail"]
+    assert audit and "names only" in audit[0]["detail"] and "prompt bi-2" in audit[0]["detail"]
 
 
 def test_made_up_figures_unsafe_text_and_bad_references_are_removed(two):

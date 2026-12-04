@@ -1,5 +1,5 @@
 // One answered question: SQL review + feedback, chart / table / summary views, exports.
-import { h, fill, prettySQL, api, busy, toast, fail, select, check, fmtNum, fmtCompact, highlightSQL, download, theme, modal, state, field } from './core.js';
+import { h, fill, prettySQL, api, busy, toast, fail, select, check, fmtNum, fmtCompact, highlightSQL, download, theme, modal, state, field, fullscreenButton } from './core.js';
 import { graphBlock, graphPicture, hasGraph } from './kgview.js';
 
 // Categorical palette (fixed order, colour-blind-safe adjacent pairs) for light / dark surfaces.
@@ -381,7 +381,7 @@ function asGraph(run, done) {
 }
 
 /** The same readable label as plain text (for the PDF). */
-function graphText(v) {
+export function graphText(v) {
   if (typeof v !== 'string' || v[0] !== '{' || !/^\{"(id|nodes)"/.test(v)) return null;
   try {
     const o = JSON.parse(v), p = o.props || {};
@@ -808,7 +808,7 @@ export function runCard(run, ctx = {}) {
     const viewBtns = h('div', { class: 'row' });
     sec.append(h('div', { class: 'sec-head' }, h('h3', {}, run.analysis ? 'Data used' : 'Result'),
       h('span', { class: 'small dim' }, `${run.row_count.toLocaleString()} row${run.row_count === 1 ? '' : 's'}${run.truncated ? ' (row limit reached)' : ''}${run.rows.length < run.row_count ? ` · first ${run.rows.length.toLocaleString()} shown here` : ''}`),
-      h('span', { class: 'spacer' }), viewBtns, exportMenu), body,
+      h('span', { class: 'spacer' }), viewBtns, exportMenu, fullscreenButton(sec, 'Show this result on the full screen')), body,
       ...((run.measures || []).length ? [h('div', { class: 'measure-defs' }, run.measures.map(m => measureDetails(m)))] : []));
 
     function paint() {

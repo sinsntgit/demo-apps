@@ -6,7 +6,7 @@ import { renderReport } from './bireport.js';
 import { shareReport, scheduleReport, savedCopies, dataModelFilter, chatFilter } from './reports.js';
 import { BI_TITLE } from './biassistant.js';
 
-const TYPE = { kpi: 'KPI card', line_chart: 'Line chart', bar_chart: 'Bar chart', stacked_bar_chart: 'Stacked bar chart', donut_chart: 'Donut chart', map_chart: 'Country map',
+const TYPE = { kpi: 'KPI card', line_chart: 'Line chart', bar_chart: 'Bar chart', stacked_bar_chart: 'Stacked bar chart', donut_chart: 'Donut chart', map_chart: 'Country map', graph_chart: 'Graph',
   table: 'Table', text_insight: 'Insight', executive_summary: 'Summary', recommendations: 'Recommendations', section_heading: 'Heading', filter_bar: 'Period bar' };
 
 /** Chart types a component can change to, given its data (the server checks again; this only offers sensible ones). */
@@ -22,6 +22,8 @@ export function alternatives(c, contract) {
   }
   if (c.type === 'donut_chart') out.push(['bar_chart', { x_column: d.category_column, series: [{ column: d.value_column, label: '' }], orientation: 'horizontal', sort: 'desc' }]);
   if (c.type === 'stacked_bar_chart') out.push(['bar_chart', { x_column: d.x_column, series: [{ column: d.value_column, label: '' }], orientation: 'vertical', sort: 'none' }]);
+  if (c.type === 'graph_chart') return [['table', { columns: (contract?.columns || []).map(m => m.name) }]];       // a graph answer: graph or table
+  if (c.type === 'table' && contract?.graph) out.push(['graph_chart', { layout: 'force' }]);
   if (c.type.endsWith('_chart')) {
     const cols = [...new Set([d.x_column, d.category_column, d.split_column, d.value_column, ...(d.series || []).map(s => s.column)].filter(Boolean))];
     out.push(['table', { columns: cols }]);
@@ -160,7 +162,7 @@ export async function biReportView(root, id, def) {
       return h('div', { class: 'bi-edit-comp' }, h('div', { class: 'row wrap' },
         h('b', { class: 'small', style: 'min-width:110px' }, TYPE[c.type]), title, typeSel, span, fmt,
         h('span', { class: 'spacer' }),
-        ['kpi', 'line_chart', 'bar_chart', 'donut_chart', 'stacked_bar_chart', 'table'].includes(c.type)
+        ['kpi', 'line_chart', 'bar_chart', 'donut_chart', 'stacked_bar_chart', 'graph_chart', 'table'].includes(c.type)
           ? h('button', { class: 'btn sm', title: 'Change what it shows', onclick: () => editPart(s, c) }, '✎ Edit…') : null, moveTo,
         h('button', { class: 'btn sm ghost', title: 'Move up', 'aria-label': 'Move up', onclick: () => { move(s.components, i, -1); reorder(s); drawList(); } }, '↑'),
         h('button', { class: 'btn sm ghost', title: 'Move down', 'aria-label': 'Move down', onclick: () => { move(s.components, i, 1); reorder(s); drawList(); } }, '↓'),
@@ -183,7 +185,7 @@ export async function biReportView(root, id, def) {
 
     // ---- add or change a part: a KPI card, chart, table, text or heading, from an answer in the report or a new one
     const PART = [['kpi', 'KPI card'], ['line_chart', 'Line chart (over time)'], ['bar_chart', 'Bar chart'], ['donut_chart', 'Donut chart (share of a total)'],
-      ['table', 'Table'], ['text_insight', 'Text (observation or recommendation)'], ['section_heading', 'Heading']];
+      ['graph_chart', 'Graph (nodes and relationships - Neo4j answers)'], ['table', 'Table'], ['text_insight', 'Text (observation or recommendation)'], ['section_heading', 'Heading']];
     async function pickAnswer() {
       return new Promise(resolve => {
         const dm = dataModelFilter(() => load());
@@ -206,7 +208,7 @@ export async function biReportView(root, id, def) {
       const isNew = !c;
       const part = c ? JSON.parse(JSON.stringify(c)) : { type: 'kpi', title: '', data: {}, layout: { column_span: 3, order: s.components.length }, format: {} };
       const body = h('div', { class: 'stack' });
-      const answers = () => Object.entries(results).map(([rid, r]) => [rid, r.contract.question]);
+      const answers = () => Object.entries(results).filter(([, r]) => part.type !== 'graph_chart' || r.contract.graph).map(([rid, r]) => [rid, r.contract.question]);
       const cols = () => results[part.data?.result_id]?.contract.columns || [];
       const nums = () => cols().filter(m => ['currency', 'percentage', 'quantity', 'number'].includes(m.semantic_type)).map(m => [m.name, m.label || m.name]);
       const dims = () => cols().filter(m => ['category', 'identifier', 'time'].includes(m.semantic_type)).map(m => [m.name, m.label || m.name]);
@@ -225,7 +227,7 @@ export async function biReportView(root, id, def) {
           } else part.data = { result_id: v };
           draw();
         });
-        if (!part.data.result_id && answers().length) part.data.result_id = answers()[0][0];
+        if (answers().length && !answers().some(([rid]) => rid === part.data.result_id)) part.data.result_id = answers()[0][0];
         const needsAnswer = !['section_heading', 'text_insight'].includes(t);
         const parts = [];
         if (t === 'kpi') {
@@ -248,6 +250,10 @@ export async function biReportView(root, id, def) {
           if (!part.data.category_column) part.data.category_column = dims()[0]?.[0];
           if (!part.data.value_column) part.data.value_column = nums()[0]?.[0];
           parts.push(pickOne('Slices for each', dims(), 'category_column', 'at most 8'), pickOne('Size of each slice', nums(), 'value_column', 'an amount that adds up'));
+        } else if (t === 'graph_chart') {
+          part.data.layout = part.data.layout || 'force';
+          parts.push(field('Arrangement', select([['force', 'Force (connected nodes pull together)'], ['rings', 'Rings around the most connected node'], ['tree', 'Tree'], ['circle', 'Circle'], ['grid', 'Grid']], part.data.layout, v => { part.data.layout = v; }),
+            answers().length ? 'Opens as drawn here; the reader can still change it, expand nodes and select them' : 'None of the answers in this report returned nodes: ask a Neo4j question that returns whole nodes first'));
         } else if (t === 'table') {
           if (!part.data.columns?.length) part.data.columns = cols().map(m => m.name);
           parts.push(pickMany('Columns', cols().map(m => [m.name, m.label || m.name]), () => part.data.columns, v => { part.data.columns = cols().map(m => m.name).filter(n => v.includes(n)); }),
