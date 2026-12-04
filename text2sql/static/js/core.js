@@ -210,3 +210,11 @@ export function toggleTheme() {
   try { localStorage.setItem('t2s-theme', next); } catch { /* storage blocked */ }
   window.dispatchEvent(new Event('themechange'));
 }
+
+/** Delete a saved report or dashboard after asking; returns to the Reports list. */
+export async function deleteReport(id, title, what = 'report') {
+  if (!await confirmDialog(`Delete this ${what}?`, `"${title}" will be removed for you and everyone it was shared with, together with its saved versions, refresh history, schedule and saved copies. The answers in your chats are not deleted. This cannot be undone.`, 'Delete')) return;
+  await api('DELETE', `/api/reports/${id}`);
+  toast(`${what[0].toUpperCase()}${what.slice(1)} deleted`);
+  location.hash = '#/reports';
+}

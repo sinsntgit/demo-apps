@@ -2,11 +2,11 @@
 // and tables on a 12-column grid. Three ways in: describe what you want (the AI proposes questions from names and training,
 // you review them, AskData answers them and lays them out), build it by hand by dragging answers onto the grid, or open a saved
 // one. Every figure is computed on the server for the person looking; filters only narrow what they may already see.
-import { h, fill, api, busy, fail, toast, modal, field, select, check, confirmDialog, fmtTime } from './core.js';
+import { h, fill, api, busy, fail, toast, modal, field, select, check, confirmDialog, deleteReport, fmtTime } from './core.js';
 import { renderReport } from './bireport.js';
 import { shareReport, scheduleReport, savedCopies, dataModelFilter, chatFilter } from './reports.js';
 
-const VISUALS = [['kpi', 'KPI card'], ['trend', 'Trend over time'], ['bar', 'Bar chart'], ['donut', 'Donut'], ['map', 'Map (by country)'], ['table', 'Table']];
+const VISUALS = [['kpi', 'KPI card'], ['trend', 'Trend over time'], ['bar', 'Bar chart'], ['donut', 'Donut'], ['map', 'Map (by country)'], ['table', 'Table'], ['graph', 'Graph (Neo4j nodes)']];
 const WIDTHS = [[2, '⅙ width'], [3, '¼ width'], [4, '⅓ width'], [6, '½ width'], [8, '⅔ width'], [12, 'Full width']];
 const THEMES = [['ocean', 'Ocean blue'], ['earth', 'Earth brown'], ['teal', 'Teal'], ['slate', 'Slate'], ['enterprise_light', 'Light'], ['enterprise_dark', 'Dark']];
 const KINDS = [['values', 'A list to tick (region, channel, product …)'], ['year', 'Year'], ['date_range', 'Date range (from – to)']];
@@ -118,6 +118,7 @@ export async function dashboardView(root, id, def, data) {
       r.is_owner ? h('button', { class: 'btn', onclick: () => scheduleReport(id, def, show) }, def.scheduled ? '🕒 Scheduled' : '🕒 Schedule') : null,
       r.is_owner ? h('button', { class: 'btn', onclick: () => savedCopies(id, def) }, '🗂 Saved copies') : null,
       r.is_owner ? h('button', { class: 'btn', onclick: () => shareReport(id, def) }, '👥 Share') : null,
+      r.is_owner ? h('button', { class: 'btn danger', onclick: () => deleteReport(id, r.title, 'dashboard').catch(fail) }, '🗑 Delete') : null,
       r.can_edit ? h('button', { class: 'btn primary', onclick: () => { current?.destroy(); editDashboard(root, { id, spec: { ...data.spec, filters: (data.spec.filters || []).filter(f => f.filter_id !== 'click') }, results: data.results }); }, title: 'Change, add, remove and rearrange the cards (drag and drop), pages and filters' }, '✎ Edit / rearrange') : null),
     h('div', { class: 'small dim', style: 'margin:-6px 0 10px' }, `📊 Dashboard · version ${r.version} · saved ${fmtTime(r.updated_at)}${r.owner ? ' · owner ' + r.owner : ''}`),
     current.el);
@@ -227,8 +228,8 @@ export function editDashboard(root, { id = null, spec: start, results = {}, resu
         secOf(first.page_id).components.push(...s.components);
         spec.pages = spec.pages.filter(p => p.page_id !== tab); spec.sections = spec.sections.filter(x => x.page !== tab); tab = first.page_id; refresh();
       } }, '🗑 Page') : null);
-    fill(head, h('div', { class: 'page-head', style: 'flex-wrap:wrap;row-gap:8px' }, title, h('span', { class: 'spacer' }),
-      field('Colours', select(THEMES, spec.theme || 'ocean', v => { spec.theme = v; refresh(); }, { class: 'inline' })),
+    fill(head, h('div', { class: 'page-head', style: 'flex-wrap:wrap;row-gap:8px;align-items:center' }, title, h('span', { class: 'spacer' }),
+      h('label', { class: 'small dim', style: 'display:flex;align-items:center;gap:6px;margin:0' }, 'Colours', select(THEMES, spec.theme || 'ocean', v => { spec.theme = v; refresh(); }, { class: 'inline' })),
       h('button', { class: 'btn', title: 'On this page: every KPI card in one row at the top (¼ width each, ⅙ from five cards on), then charts two per row, then tables full width', onclick: () => { tidy(secOf(tab)); refresh(); } }, '▦ Tidy layout'),
       h('button', { class: 'btn', onclick: () => editFilters(spec, payload, () => draw()) }, `⚙ Filters (${(spec.filters || []).length})`),
       h('button', { class: 'btn', onclick: () => id ? location.reload() : (location.hash = '#/reports') }, 'Cancel'),

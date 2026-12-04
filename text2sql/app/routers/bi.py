@@ -232,6 +232,11 @@ def gather_sources(db: Session, user: User, sources: dict, filters: list | None 
             extra, _ = dashfilter.for_source(db, conn, filters, selection, user)
         try:
             res = engine.run_sql(db, conn, src["sql"], cfg, user, plan=src.get("plan"), extra_filters=extra)
+            if filters and selection and conn.db_type == "neo4j":
+                for f in filters:               # Cypher is not rewritten: the answer is narrowed in memory (see dashfilter.neo4j_apply)
+                    ls = [ln for ln in f.get("links", []) if ln["source_id"] == conn.id]
+                    if selection.get(f["filter_id"]) and ls and dashfilter.neo4j_apply(res, ls, f, selection[f["filter_id"]]):
+                        res.setdefault("picked_filters", []).append(dashfilter._BASE_ID - filters.index(f))
         except (sqlguard.SQLBlocked, connectors.ConnectorError) as e:
             problems.append({"result_id": rid, "status": "failed", "message": f"“{src['question']}” could not be run: {e}"})
             continue
@@ -902,8 +907,6 @@ def _dash_conns(db: Session, user: User, ids: list[int]) -> dict:
             raise HTTPException(404, "Data model not found")
         if c.db_type == "combined":
             raise HTTPException(400, f"{c.name} is a combined data model; choose its data models instead.")
-        if c.db_type == "neo4j":
-            raise HTTPException(400, f"{c.name} is a graph database; dashboards and reports do not support graph data models yet.")
         out[c.id] = c
     if not out:
         raise HTTPException(400, "Choose at least one data model.")

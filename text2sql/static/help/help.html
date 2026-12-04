@@ -399,6 +399,8 @@
 <li>Masked columns stay masked.</li>
 <li>Someone with edit rights can add only their own answered questions and cannot change the query behind an existing result.</li>
 <li>Only the owner (or an administrator) can share, schedule or delete a report.</li>
+<li>On a dashboard, a filter can be linked to a graph (Neo4j) data model: choose the node type (for example Person) and a property (for example name) and the filter lists those values. Picking values removes the other nodes of that type, and the relationships that touch them, from every graph answer of that data model. Only plain value filters work on graphs (not Year or date ranges), and a person with a row-level data filter gets no graph, as elsewhere.</li>
+<li>Reports and dashboards made with the AI Powered BI Assistant have a <b>🗑 Delete</b> button at the top of the page (owner or administrator). After you confirm, the report disappears for everyone it was shared with, together with its saved versions, refresh history, schedule and saved copies. The chats and answers it was built from are not deleted. Deleting cannot be undone.</li>
 </ul>
 <h3>Scheduling and emailing</h3>
 <p><b>🕒 Schedule</b> (owner only). Choose every day, every weekday, a day of the week or a day of the month, and a time in your own time zone. Then choose who receives the PDF by email — any mix of:</p>

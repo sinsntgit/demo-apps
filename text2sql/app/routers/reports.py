@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .. import tenancy, mailer, reporting
 from ..db import get_db, now
 from ..deps import same_company, audit, current_user
-from ..models import ROLES, Connection, EmailSender, QueryRun, Report, ReportShare, ReportSnapshot, User, UserGroup, UserGroupMember
+from ..models import ROLES, Connection, EmailSender, QueryRun, Report, ReportRefresh, ReportShare, ReportVersion, ReportSnapshot, User, UserGroup, UserGroupMember
 
 GRAPH_NO_REPORTS = "Graph (Neo4j) answers cannot be added to reports or dashboards yet. Use the Graph, Table and Summary views, or export the table."
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -174,6 +174,8 @@ def remove(report_id: int, request: Request, user: User = Depends(current_user),
     for s in db.scalars(select(ReportSnapshot).where(ReportSnapshot.report_id == r.id)):
         reporting.snapshot_path(r.id, s.id).unlink(missing_ok=True)
     db.execute(delete(ReportShare).where(ReportShare.report_id == r.id))
+    db.execute(delete(ReportVersion).where(ReportVersion.report_id == r.id))
+    db.execute(delete(ReportRefresh).where(ReportRefresh.report_id == r.id))
     db.execute(delete(ReportSnapshot).where(ReportSnapshot.report_id == r.id))
     audit(db, request, user, "report.deleted", r.title)
     db.delete(r)

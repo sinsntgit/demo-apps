@@ -21,17 +21,20 @@ from .db import now
 from .models import Connection, Conversation, QueryRun, TrainingItem
 
 log = logging.getLogger(__name__)
-PROMPT_VERSION = "dashboard-plan-1"
-VISUALS = ("kpi", "trend", "bar", "donut", "map", "table")
+PROMPT_VERSION = "dashboard-plan-2"
+VISUALS = ("kpi", "trend", "bar", "donut", "map", "table", "graph")
 MIN_ITEMS, MAX_ITEMS = 4, 12
 
 SYSTEM = """You plan business dashboards. Given what a person wants to analyse and the data models they chose, propose the
 questions a dashboard should answer - concrete, answerable from the listed tables, one figure or breakdown each - and how to show
 each one. Prefer the verified questions when they fit (copy them word for word). Cover the headline figures first (as "kpi"),
 then trends over time ("trend"), breakdowns and rankings ("bar"), shares of a total with few parts ("donut"), figures by country
-("map", only when a country column exists), and detail lists ("table"). Answer only with JSON:
+("map", only when a country column exists), and detail lists ("table"). A data model that is a Neo4j graph (nodes and
+relationships, queried in Cypher) is different: ask about connections, hierarchies and who or what is linked to what, in plain words
+("Show the employees and the departments they work in"), and use "graph" for a question whose answer is the connected nodes
+themselves, "table" or "bar" for counts and lists ("How many employees are in each department?"). Answer only with JSON:
 {"title": "<dashboard title>", "questions": [{"question": "...", "data_model": "<one of the data model names>",
-"visual": "kpi"|"trend"|"bar"|"donut"|"map"|"table", "why": "<one short sentence>"}]}
+"visual": "kpi"|"trend"|"bar"|"donut"|"map"|"table"|"graph", "why": "<one short sentence>"}]}
 Propose 6 to 10 questions. Do not invent tables or columns. Never include data values."""
 
 
@@ -63,6 +66,8 @@ def _model_text(db, conn: Connection, goal: str) -> tuple[str, list[str]]:
 
 def _visual_of(question: str) -> str:
     q = question.lower()
+    if re.search(r"\b(graph|network|connected to|connections?|relationships?|reports? to|hierarchy|who knows)\b", q):
+        return "graph"
     if re.search(r"\b(month|monthly|week|weekly|trend|over time|by year|per year|daily|quarter)", q):
         return "trend"
     if re.search(r"\b(top \d+|which|list|overdue|over their|above)\b", q):
@@ -197,6 +202,8 @@ def visuals_for(contracts: dict, wanted: dict) -> dict:
             continue
         if v == "map" and not bi_layout.country_column(k):
             continue
+        if v == "graph" and not k.get("graph"):
+            continue                                       # only an answer that returned nodes and relationships can be drawn as one
         out[rid] = v
     return out
 

@@ -1,7 +1,7 @@
 // A saved report of the AI Powered BI Assistant: view (re-run for whoever opens it), print preview,
 // versions, duplicate, share, and the editor. The editor changes a working copy of the specification; the server checks it
 // again on Preview and on Save (every save is a new version), so the browser can never save something the checks would refuse.
-import { h, fill, api, busy, fail, toast, modal, field, select, check, fmtTime, confirmDialog } from './core.js';
+import { h, fill, api, busy, fail, toast, modal, field, select, check, fmtTime, confirmDialog, deleteReport } from './core.js';
 import { renderReport } from './bireport.js';
 import { shareReport, scheduleReport, savedCopies, dataModelFilter, chatFilter } from './reports.js';
 import { BI_TITLE } from './biassistant.js';
@@ -73,6 +73,7 @@ export async function biReportView(root, id, def) {
       r.is_owner ? h('button', { class: 'btn', onclick: () => scheduleReport(id, def, view) }, def.scheduled ? '🕒 Scheduled' : '🕒 Schedule') : null,
       r.is_owner ? h('button', { class: 'btn', onclick: () => savedCopies(id, def) }, '🗂 Saved copies') : null,
       r.is_owner ? h('button', { class: 'btn', onclick: () => shareReport(id, def) }, '👥 Share') : null,
+      r.is_owner ? h('button', { class: 'btn danger', onclick: () => deleteReport(id, r.title, 'report').catch(fail) }, '🗑 Delete') : null,
       r.can_edit ? h('button', { class: 'btn primary', onclick: edit }, '✎ Edit') : null),
     h('div', { class: 'small dim', style: 'margin:-6px 0 10px' }, `✨ ${BI_TITLE} · version ${r.version} · saved ${fmtTime(r.updated_at)}${r.owner ? ' · owner ' + r.owner : ''}`),
     status, sheet);

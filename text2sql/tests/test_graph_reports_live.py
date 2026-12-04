@@ -135,3 +135,46 @@ def test_a_scheduled_email_carries_the_graph(greport):
     assert len(listing) >= 3
     assert email.message_from_bytes(mine[0].content, policy=policy.default)["subject"] == "Graph review"
     assert c.get(f"/api/bi/reports/{rid}/refreshes").json()[0]["status"] == "ok"
+
+
+def test_describe_a_dashboard_for_a_graph_data_model(greport):
+    """The New dashboard window ("Propose with AI") used to refuse graph data models."""
+    c, conn = greport["c"], greport["conn"]
+    plan = c.post("/api/bi/dashboard-plan", headers=H, json={"goal": "Analyse who knows whom and where people work", "connection_ids": [conn]})
+    assert plan.status_code == 200, plan.text
+    assert all(it["connection_id"] == conn for it in plan.json()["items"])       # the stand-in model proposes nothing here; a real one does
+    built = c.post("/api/bi/dashboard-build", headers=H, json={"title": "People board", "items": [
+        {"question": "who knows whom", "connection_id": conn, "visual": "graph"},
+        {"question": "people at companies", "connection_id": conn, "visual": "table"}]})
+    assert built.status_code == 200, built.text
+    body = built.json()
+    types = [x["type"] for s in body["spec"]["sections"] for x in s["components"]]
+    assert "graph_chart" in types and types.count("table") >= 2 and not body["errors"] and body["spec"]["filters"] == []
+    saved = c.post("/api/bi/reports", headers=H, json={"spec": body["spec"], "result_ids": body["result_ids"]})
+    assert saved.status_code == 200, saved.text
+    c.delete(f"/api/reports/{saved.json()['id']}", headers=H)
+
+
+def test_dashboard_filter_lists_the_values_of_a_graph_property(greport):
+    """Choosing Person -> name for a filter on a graph data model lists the names (read with the viewer's own access)."""
+    c = greport["c"]
+    out = c.post("/api/bi/filter-values", headers=H, json={"kind": "values", "links": [{"source_id": greport["conn"], "table": "Person", "column": "name"}]}).json()
+    assert not out["problems"], out
+    assert len(out["values"]) >= 3 and all(isinstance(v, str) for v in out["values"])
+    cols = c.get(f"/api/bi/columns?source_ids={greport['conn']}").json()[0]["tables"]
+    assert any(t["table"] == "Person" and any(x["name"] == "name" for x in t["columns"]) for t in cols)
+
+
+def test_a_filter_narrows_a_graph_answer_in_memory():
+    from app import dashfilter
+    n = lambda i, name: {"id": i, "labels": ["Person"], "props": {"name": name}}
+    res = {"graph": {"nodes": [n("1", "Ann"), n("2", "Bob"), {"id": "3", "labels": ["Company"], "props": {"name": "Ann"}}],
+                     "rels": [{"id": "r1", "type": "KNOWS", "start": "1", "end": "2", "props": {}},
+                              {"id": "r2", "type": "WORKS_AT", "start": "1", "end": "3", "props": {}}]},
+           "rows": [['{"id": "1", "labels": ["Person"], "props": {"name": "Ann"}}'], ['{"id": "2", "labels": ["Person"], "props": {"name": "Bob"}}']]}
+    link = [{"source_id": 1, "table": "Person", "column": "name"}]
+    assert dashfilter.neo4j_apply(res, link, {"kind": "values"}, {"values": ["Ann"]})
+    assert [x["id"] for x in res["graph"]["nodes"]] == ["1", "3"]          # Bob gone, the company is not a Person
+    assert [r["id"] for r in res["graph"]["rels"]] == ["r2"]
+    assert len(res["rows"]) == 1
+    assert not dashfilter.neo4j_apply(res, link, {"kind": "year"}, {"years": [2024]})     # only value filters apply

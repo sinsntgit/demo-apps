@@ -184,6 +184,44 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     if (!text.includes('(Person)') || text.includes('"props"')) throw new Error('csv: ' + text.slice(0, 200));
   });
 
+  await step('New dashboard > Propose with AI accepts a Neo4j data model', async () => {
+    await page.goto(B + '#/reports'); await page.reload(); await page.click('button:has-text("New dashboard")');
+    await page.waitForSelector('.modal textarea');
+    await page.fill('.modal textarea', 'Analyse who knows whom and where people work');
+    await page.locator('.modal .dash-models label.check', { hasText: 'graph' }).first().locator('input').check();
+    await page.click('.modal button:has-text("Propose")');
+    await page.waitForSelector('.modal .dash-proposal, .modal button:has-text("Build")', { timeout: 30000 });
+    if (await page.locator('.toast.bad').count()) throw new Error('refused: ' + await page.locator('.toast.bad').first().innerText());
+    await page.screenshot({ path: `${OUT}/neo4j-new-dashboard.png` });
+  });
+
+  await step('a dashboard and a report made with the assistant can be deleted', async () => {
+    await page.goto(B + '#/reports'); await page.reload();
+    const before = await page.locator('.report-card, .card.report').count().catch(() => 0);
+    const list = await page.evaluate(async () => (await (await fetch('/api/reports')).json()).filter(r => r.kind === 'bi' && r.mine).map(r => r.id));
+    if (!list.length) throw new Error('no assistant report to delete');
+    await page.goto(B + '#/reports/' + list[0]); await page.waitForSelector('button:has-text("Delete")');
+    await page.screenshot({ path: `${OUT}/neo4j-delete-button.png` });
+    await page.click('button:has-text("Delete")');
+    await page.waitForSelector('.modal button:has-text("Delete")');
+    await page.screenshot({ path: `${OUT}/neo4j-delete-confirm.png` });
+    await page.click('.modal button:has-text("Delete")');
+    await page.waitForFunction(() => location.hash === '#/reports');
+    const left = await page.evaluate(async () => (await (await fetch('/api/reports')).json()).map(r => r.id));
+    if (left.includes(list[0])) throw new Error('still listed');
+  });
+
+  await step('dashboard editor header is tidy and a filter on a graph property lists its values', async () => {
+    await page.goto(B + '#/reports'); await page.reload(); await page.click('button:has-text("New dashboard")');
+    await page.waitForSelector('.modal textarea');
+    await page.click('.modal button:has-text("Build it by hand")');
+    await page.waitForSelector('button:has-text("Tidy layout")');
+    await page.screenshot({ path: `${OUT}/neo4j-editor-header.png` });
+    const conn = await page.evaluate(async () => (await (await fetch('/api/connections')).json()).find(c => c.db_type === 'neo4j').id);
+    const vals = await page.evaluate(async id => (await (await fetch('/api/bi/filter-values', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ kind: 'values', links: [{ source_id: id, table: 'Person', column: 'name' }] }) })).json()), conn);
+    if (!vals.values || vals.values.length < 3) throw new Error('no values: ' + JSON.stringify(vals));
+  });
+
   console.log(errors.length ? 'console errors: ' + errors.join(' | ') : 'console errors: none');
   await browser.close();
 })();

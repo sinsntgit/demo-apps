@@ -169,3 +169,24 @@ def test_key_figures_are_recomputed_for_each_viewer_and_cannot_be_faked(saved):
         assert any(it["source"] == "computed" for it in texts)
     finally:
         c.delete(f"/api/admin/filters/{f}", headers=H)
+
+
+def test_delete_a_saved_report_removes_everything(saved):
+    """Owner deletes an AI report: gone for everyone, versions and refresh history removed; others cannot delete it."""
+    c, a = saved["client"], saved["a"]
+    gen = saved["gen"]
+    rid = c.post("/api/bi/reports", headers=H, json={"spec": gen["spec"], "result_ids": list(gen["results"])}).json()["id"]
+    assert c.put(f"/api/bi/reports/{rid}", headers=H, json={"spec": gen["spec"]}).status_code == 200      # a second version
+    c.post(f"/api/bi/reports/{rid}/refresh", headers=H)
+    viewer, vid = _login(c, "bi-deleter@test.local")
+    c.put(f"/api/reports/{rid}/shares", headers=H, json={"shares": [{"scope": "user", "user_id": vid, "can_edit": False}]})
+    assert viewer.delete(f"/api/reports/{rid}", headers=H).status_code == 403          # a viewer cannot delete it
+    assert c.delete(f"/api/reports/{rid}", headers=H).status_code == 200
+    assert c.get(f"/api/bi/reports/{rid}").status_code == 404
+    assert viewer.get(f"/api/bi/reports/{rid}").status_code == 404
+    from app.db import SessionLocal
+    from app.models import ReportRefresh, ReportVersion
+    with SessionLocal() as db:
+        assert db.query(ReportVersion).filter_by(report_id=rid).count() == 0
+        assert db.query(ReportRefresh).filter_by(report_id=rid).count() == 0
+    assert c.delete(f"/api/reports/{rid}", headers=H).status_code == 404

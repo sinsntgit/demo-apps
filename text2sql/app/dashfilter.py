@@ -71,8 +71,48 @@ def ids_to_filters(applied: list[int], filters: list[dict]) -> list[str]:
 def values_sql(link: dict, kind: str, db_type: str) -> str:
     """The distinct values (or years) of a linked column, for the filter's list. Run through the guard and the viewer's
     own data filters like any query."""
+    if db_type == "neo4j":                         # a label and one of its properties, both spelled from the schema; guarded like any Cypher
+        q_ = lambda n: "`" + str(n).replace("`", "``") + "`"
+        prop = f"n.{q_(link['column'])}"
+        value = f"toInteger(left(toString({prop}), 4))" if kind == "year" else prop
+        return f"MATCH (n:{q_(link['table'])}) WHERE {prop} IS NOT NULL RETURN DISTINCT {value} AS value ORDER BY value LIMIT 501"
     col = exp.column(link["column"], quoted=not link["column"].isidentifier() or link["column"] != link["column"].lower())
     value = exp.Extract(this=exp.var("YEAR"), expression=col.copy()) if kind == "year" else col.copy()
     q = (exp.select(exp.alias_(value, "value")).distinct().from_(exp.to_table(link["table"], dialect=sqlguard.SQLGLOT_DIALECT.get(db_type)))
          .where(exp.not_(exp.Is(this=col.copy(), expression=exp.null()))).order_by(exp.column("value")).limit(501))
     return q.sql(dialect=sqlguard.SQLGLOT_DIALECT.get(db_type))
+
+
+def neo4j_apply(res: dict, links: list[dict], flt: dict, chosen: dict) -> bool:
+    """Narrow a graph answer in memory (Cypher cannot be rewritten like SQL): nodes of the linked label whose property is
+    not among the chosen values are dropped with the relationships that touch them, and so are table rows that carry such
+    a node. Only "values" filters; returns whether it was applied. Narrowing only - it never adds anything."""
+    import json
+    if flt.get("kind") != "values" or not chosen.get("values") or not links:
+        return False
+    want = {str(v) for v in chosen["values"]}
+    wanted = {(ln["table"], ln["column"]) for ln in links}
+    def ok(n):
+        for lab, col in wanted:
+            if lab in (n.get("labels") or []) and str((n.get("props") or {}).get(col)) not in want:
+                return False
+        return True
+    g = res.get("graph")
+    if not g:
+        return False
+    drop = {n["id"] for n in g["nodes"] if not ok(n)}
+    g["nodes"] = [n for n in g["nodes"] if n["id"] not in drop]
+    g["rels"] = [r for r in g["rels"] if r["start"] not in drop and r["end"] not in drop]
+    def cell_ok(v):
+        if isinstance(v, str) and v[:1] in "{[":
+            try:
+                d = json.loads(v)
+            except ValueError:
+                return True
+            for n in (d.get("nodes") if isinstance(d, dict) and "nodes" in d else [d]) if isinstance(d, (dict, list)) else []:
+                n = n if isinstance(n, dict) else {}
+                if n.get("id") in drop:
+                    return False
+        return True
+    res["rows"] = [r for r in res["rows"] if all(cell_ok(c) for c in r)]
+    return True
