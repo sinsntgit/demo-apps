@@ -110,6 +110,21 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await page.locator('.run').last().screenshot({ path: `${OUT}/neo4j-typed.png` });
   });
 
+  await step('PDF report of a graph answer holds the graph picture and the table, not a chart', async () => {
+    const run = page.locator('.run').last();
+    for (const view of ['graph', 'table']) {
+      if (view === 'table') { await run.locator('button:text-is("Table")').click(); await page.waitForSelector('.run table.tbl'); }
+      await run.locator('button:has-text("Export")').click();
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), run.locator('.pop button:text-is("PDF report")').click()]);
+      const file = `${OUT}/neo4j-${view}.pdf`; await dl.saveAs(file);
+      require('child_process').execSync(`pdftoppm -r 70 -png "${file}" "${OUT}/neo4j-pdf-${view}"`);
+      const txt = require('child_process').execSync(`pdftotext -layout "${file}" -`).toString();
+      const imgs = require('child_process').execSync(`pdfimages -list "${file}" | tail -n +3 | wc -l`).toString().trim();
+      if (!txt.includes('Graph') || !txt.includes('Table') || !txt.includes('Cypher') || txt.includes('"props"') || !txt.includes('(Person)')) throw new Error(view + ' pdf text: ' + txt.slice(0, 600));
+      if (Number(imgs) < 1) throw new Error('no graph picture in the PDF (' + view + ')');
+    }
+  });
+
   console.log(errors.length ? 'console errors: ' + errors.join(' | ') : 'console errors: none');
   await browser.close();
 })();

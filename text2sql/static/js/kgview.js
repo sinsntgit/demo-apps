@@ -25,6 +25,43 @@ function propsTable(props) {
     h('tr', {}, h('th', { scope: 'row' }, k), h('td', { class: v => v }, valueText(props[k]) === MASK ? h('span', { class: 'dim', title: 'Masked by policy' }, MASK + ' 🔒') : valueText(props[k]))))));
 }
 
+/** The graph as a picture for the PDF: dark text on white, as drawn on screen (same colours per node type).
+ *  `src` = { nodes:[data], edges:[data], pos:{id:{x,y}} | null }; without positions it is laid out here. Off-screen, nothing is shown.
+ *  Resolves { url, w, h, legend:[[type, colour]] }. */
+async function picture(src, colourOf) {
+  if (typeof cytoscape !== 'function') throw new Error('The graph library did not load.');
+  const box = h('div', { style: 'position:fixed;left:-99999px;top:0;width:1200px;height:700px' });
+  document.body.append(box);
+  const ink = '#16160f', line = '#8a8982';
+  const cy = cytoscape({ container: box, elements: [], style: [
+    { selector: 'node', style: { 'background-color': n => colourOf(n.data('kind')), label: 'data(label)', color: ink, 'font-size': 10, 'text-valign': 'bottom', 'text-margin-y': 4, width: 26, height: 26, 'border-width': 2, 'border-color': n => colourOf(n.data('kind')), 'text-wrap': 'ellipsis', 'text-max-width': 90 } },
+    { selector: 'node.expanded', style: { 'border-style': 'double', 'border-width': 5 } },
+    { selector: 'edge', style: { width: 1.6, 'line-color': line, 'target-arrow-color': line, 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', label: 'data(label)', 'font-size': 8, color: ink, 'text-rotation': 'autorotate', 'text-background-color': '#ffffff', 'text-background-opacity': 0.85, 'text-background-padding': 1 } },
+  ] });
+  try {
+    cy.add([...src.nodes.map(d => ({ group: 'nodes', data: d, classes: d.expanded ? 'expanded' : '', position: src.pos?.[d.id] })),
+      ...src.edges.map(d => ({ group: 'edges', data: d }))]);
+    if (src.pos) { cy.resize(); cy.fit(undefined, 40); }
+    else cy.layout({ name: src.edges.length ? 'cose' : 'grid', animate: false, fit: true, padding: 40, randomize: false, nodeDimensionsIncludeLabels: true, idealEdgeLength: 90, nodeRepulsion: 9000 }).run();
+    const url = cy.png({ output: 'base64uri', full: false, scale: 2, bg: '#ffffff' });
+    const dim = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => no(new Error('The graph picture could not be made.')); im.src = url; });
+    const kinds = [...new Set(cy.nodes().map(n => n.data('kind')))].sort();
+    return { url, ...dim, legend: kinds.map(k => [k, colourOf(k)]) };
+  } finally { cy.destroy(); box.remove(); }
+}
+
+const plainData = {
+  node: n => ({ id: n.id, label: short(nodeName(n)), name: nodeName(n), labels: n.labels || [], props: n.props || {}, kind: (n.labels || [])[0] || 'Node', via: [] }),
+  edge: r => ({ id: r.id, source: r.start, target: r.end, label: r.type, type: r.type, props: r.props || {} }),
+};
+
+/** The answer's graph as it first opens (used when the Graph view is not on screen). */
+export function graphPicture(run) {
+  const col = {}, colourOf = l => col[l] || (col[l] = PALETTE[Object.keys(col).length % PALETTE.length]);
+  const ids = new Set(run.graph.nodes.map(n => n.id));
+  return picture({ nodes: run.graph.nodes.map(plainData.node), edges: run.graph.rels.filter(r => ids.has(r.start) && ids.has(r.end)).map(plainData.edge), pos: null }, colourOf);
+}
+
 /** The graph for one answer. `run` needs {graph, connection_id}. Returns { el, destroy() }. */
 export function graphBlock(run, ctx = {}) {
   const connId = run.connection_id;
@@ -256,6 +293,13 @@ export function graphBlock(run, ctx = {}) {
   const wait = setInterval(() => { if (canvas.isConnected && canvas.clientWidth > 0) { clearInterval(wait); start(); } }, 50);
   const onTheme = () => { if (!el.isConnected) return window.removeEventListener('themechange', onTheme); if (cy) { cy.destroy(); cy = null; start(); } };
   window.addEventListener('themechange', onTheme);
+  // the graph as drawn now (expanded nodes, positions, hidden types left out) for the PDF / image export
+  const png = () => {
+    if (!cy) return graphPicture(run);
+    const vis = cy.nodes().filter(n => n.style('display') !== 'none'), pos = {};
+    vis.forEach(n => { pos[n.id()] = { ...n.position() }; });
+    return picture({ nodes: vis.map(n => ({ ...n.data(), expanded: n.hasClass('expanded') })), edges: cy.edges().filter(e => pos[e.data('source')] && pos[e.data('target')]).map(e => ({ ...e.data() })), pos }, colourOf);
+  };
   el._cy = () => cy;                                               // lets the browser tests drive the graph
-  return { el, destroy() { clearInterval(wait); window.removeEventListener('themechange', onTheme); cy?._ro?.disconnect(); cy?.destroy(); cy = null; } };
+  return { el, png, destroy() { clearInterval(wait); window.removeEventListener('themechange', onTheme); cy?._ro?.disconnect(); cy?.destroy(); cy = null; } };
 }

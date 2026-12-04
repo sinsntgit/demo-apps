@@ -463,7 +463,7 @@ No filler, no internal identifiers, no claiming more than the checks showed.
 - Neo4j rules that bite: (1) a read transaction is **not** enough - keep the guard; (2) Cytoscape has no double-click event - `kgview.js` pairs two taps on a node within 400 ms;
   (3) node ids are `elementId()` strings, never the old integer ids; (4) graph answers are deliberately **not** supported in reports, dashboards, drill-through, measures or
   accuracy tests (they are SQL-specific) - add the refusal where a new feature picks a data model; (5) row filters cannot be applied to Cypher, so `engine._filter` refuses
-  users who have one (never run unfiltered); (6) masked columns on a graph data model are property names (`engine._guard` refuses a query that names one, `_mask_graph`
+  users who have one (never run unfiltered); (7) the PDF of a graph answer prints the graph picture (`kgview.js` `graphPicture` / the open view's `png()`, drawn off-screen in light colours) plus the table, never a chart; (6) masked columns on a graph data model are property names (`engine._guard` refuses a query that names one, `_mask_graph`
   hides it in nodes, relationships and cells).
 
 ## 8. Definition of done

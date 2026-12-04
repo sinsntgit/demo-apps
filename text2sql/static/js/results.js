@@ -1,6 +1,6 @@
 // One answered question: SQL review + feedback, chart / table / summary views, exports.
 import { h, fill, prettySQL, api, busy, toast, fail, select, check, fmtNum, fmtCompact, highlightSQL, download, theme, modal, state, field } from './core.js';
-import { graphBlock, hasGraph } from './kgview.js';
+import { graphBlock, graphPicture, hasGraph } from './kgview.js';
 
 // Categorical palette (fixed order, colour-blind-safe adjacent pairs) for light / dark surfaces.
 const PALETTE = {
@@ -242,7 +242,7 @@ function chartImage(run, cfg, fmt = 'image/png') {
   return url;
 }
 
-function exportPDF(run, cfg) {
+async function exportPDF(run, cfg, graphPng) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const W = doc.internal.pageSize.getWidth(), M = 40;
@@ -289,7 +289,28 @@ function exportPDF(run, cfg) {
     if (y > 680) { doc.addPage(); y = 48; }
     para('Data used', 12, 'bold');
   }
-  if (cfg.type !== 'kpi' && !pa) {
+  const isGraph = hasGraph(run);
+  if (isGraph) {                                   // a graph answer prints the graph as drawn on screen, then the table, not a chart
+    let pic = null;
+    try { pic = await (graphPng ? graphPng() : graphPicture(run)); } catch (e) { toast('The graph picture could not be made: ' + (e.message || e), true); }
+    if (pic) {
+      para('Graph', 11, 'bold', 20, 'helvetica', 2);
+      const maxW = W - 2 * M, maxH = 430, k = Math.min(maxW / pic.w, maxH / pic.h), gw = pic.w * k, gh = pic.h * k;
+      if (y + gh + 24 > 790) { doc.addPage(); y = 48; }
+      doc.addImage(pic.url, 'PNG', M + (maxW - gw) / 2, y, gw, gh); y += gh + 8;
+      let x = M;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+      for (const [name, col] of pic.legend) {
+        const lab = String(name).replace(/[^\x00-\xff]/g, '?'), wd = doc.getTextWidth(lab) + 22;
+        if (x + wd > W - M) { x = M; y += 12; }
+        doc.setFillColor(col); doc.circle(x + 4, y - 2.5, 3.5, 'F'); doc.setTextColor(40); doc.text(lab, x + 12, y); x += wd;
+      }
+      y += 8;
+      if (run.graph.truncated) { para('The answer was larger than the picture, so only the first part is drawn.', 8, 'italic', 120, 'helvetica', 4); }
+      y += 10;
+    }
+  }
+  if (cfg.type !== 'kpi' && !pa && !isGraph) {
     const panels = chartPanels(run, cfg);
     for (const panel of panels) {
       const img = chartImage(run, panel, 'image/jpeg');
@@ -300,14 +321,15 @@ function exportPDF(run, cfg) {
       doc.addImage(img, 'JPEG', M, y, W - 2 * M, hgt); y += hgt + 16;
     }
   }
-  if (run.final_sql) { para('SQL', 11, 'bold'); para(run.final_sql, 8.5, 'normal', 40, 'courier', 10); }
+  if (run.final_sql) { para(run.language || 'SQL', 11, 'bold'); para(run.final_sql, 8.5, 'normal', 40, 'courier', 10); }
   const cap = 1000;
+  if (isGraph) para('Table', 11, 'bold', 20, 'helvetica', 2);
   doc.autoTable({
     startY: Math.min(y, 760), margin: { left: M, right: M }, styles: { fontSize: 8, cellPadding: 3, overflow: 'linebreak' },
     headStyles: { fillColor: [42, 120, 214] },
     didParseCell: d => { if (d.section === 'head' && run.columns[d.column.index]?.type === 'number') d.cell.styles.halign = 'right'; },
     head: [run.columns.map(c => c.name)],
-    body: run.rows.slice(0, cap).map(r => r.map(v => v == null ? '' : typeof v === 'number' ? fmtNum(v) : String(v).slice(0, 200))),
+    body: run.rows.slice(0, cap).map(r => r.map(v => v == null ? '' : typeof v === 'number' ? fmtNum(v) : (graphText(v) ?? String(v)).slice(0, 200))),
     columnStyles: Object.fromEntries(run.columns.map((c, i) => [i, { halign: c.type === 'number' ? 'right' : 'left' }])),
   });
   if (run.rows.length > cap) { doc.setFontSize(8); doc.text(`Showing first ${cap} of ${run.rows.length} rows.`, M, doc.lastAutoTable.finalY + 14); }
@@ -331,6 +353,19 @@ const EMPTY = { blank: ['—', 'Blank: no value was recorded'], na: ['n/a', 'Not
 export function emptyLegend(kinds) {
   const k = ['blank', 'na', 'hidden'].filter(x => kinds.has(x));
   return k.length ? h('div', { class: 'small dim empty-legend' }, 'In this table: 0 is a real zero', k.map(x => ` · ${EMPTY[x][0]} ${x === 'blank' ? 'blank, nothing recorded' : x === 'na' ? 'not applicable, nothing to work it out from' : 'hidden by policy'}`)) : null;
+}
+
+/** The same readable label as plain text (for the PDF). */
+function graphText(v) {
+  if (typeof v !== 'string' || v[0] !== '{' || !/^\{"(id|nodes)"/.test(v)) return null;
+  try {
+    const o = JSON.parse(v), p = o.props || {};
+    const name = ['name', 'title', 'label', 'id'].map(k => p[k]).find(x => x != null) ?? '';
+    if (o.labels) return `(${o.labels.join(':') || 'node'}) ${name}`;
+    if (o.type) return `[${o.type}] ` + Object.entries(p).slice(0, 3).map(([k, x]) => `${k}: ${x}`).join(', ');
+    if (o.nodes) return `path: ${o.nodes.length} nodes, ${o.rels.length} relationships`;
+  } catch { /* plain text */ }
+  return null;
 }
 
 /** A Neo4j node / relationship / path in a table cell (JSON text from the server) as a short readable label. */
@@ -735,12 +770,13 @@ export function runCard(run, ctx = {}) {
 
     const exportMenu = h('div', { class: 'menu' });
     const pop = h('div', { class: 'pop hidden' },
-      h('button', { onclick: () => { exportPDF(run, cfg.type === 'table' ? { ...cfg, type: 'kpi' } : cfg); } }, 'PDF report'),
+      h('button', { onclick: () => { exportPDF(run, cfg.type === 'table' ? { ...cfg, type: 'kpi' } : cfg, view === 'graph' && block?.png ? block.png : null).catch(fail); } }, 'PDF report'),
       h('button', { onclick: () => download(`query-${run.id}.csv`, csvOf(run), 'text/csv') }, run.analysis ? 'Data used (CSV)' : 'CSV'),
       ...(run.analysis?.result?.tables || []).map(t => h('button', { onclick: () => download(`query-${run.id}-${t.key}.csv`, csvOf(t), 'text/csv') }, `${t.title} (CSV)`)),
       run.shared_view ? null : h('button', { onclick: () => { location.href = `/api/chat/runs/${run.id}/export.xlsx`; } }, 'Excel (.xlsx)'),
       ctx.readonly || run.language === 'Cypher' ? null : h('button', { onclick: () => addToReport(run) }, '＋ Add to a report…'),
-      canChart ? h('button', { onclick: () => { const imgs = cfg.type === 'table' || cfg.type === 'kpi' ? [] : chartPanels(run, cfg).map(p => chartImage(run, p)).filter(Boolean); if (!imgs.length) return toast('Open the Chart view and choose a chart first', true); imgs.forEach((img, i) => fetch(img).then(r => r.blob()).then(b => download(`query-${run.id}${imgs.length > 1 ? '-' + (i + 1) : ''}.png`, b))); } }, 'Chart image (PNG)') : null);
+      canGraph ? h('button', { onclick: () => (view === 'graph' && block?.png ? block.png() : graphPicture(run)).then(p => fetch(p.url)).then(r => r.blob()).then(b => download(`graph-${run.id}.png`, b)).catch(fail) }, 'Graph image (PNG)') : null,
+      canChart && !canGraph ? h('button', { onclick: () => { const imgs = cfg.type === 'table' || cfg.type === 'kpi' ? [] : chartPanels(run, cfg).map(p => chartImage(run, p)).filter(Boolean); if (!imgs.length) return toast('Open the Chart view and choose a chart first', true); imgs.forEach((img, i) => fetch(img).then(r => r.blob()).then(b => download(`query-${run.id}${imgs.length > 1 ? '-' + (i + 1) : ''}.png`, b))); } }, 'Chart image (PNG)') : null);
     pop.addEventListener('click', () => pop.classList.add('hidden'));
     exportMenu.append(h('button', { class: 'btn sm', onclick: e => { e.stopPropagation(); pop.classList.toggle('hidden'); } }, '⬇ Export'), pop);
 
