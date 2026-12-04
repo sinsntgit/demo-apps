@@ -204,6 +204,15 @@ def parse(text: str, source: str = "") -> dict:
     return {"id": re.sub(r"[^a-z0-9-]", "", head["id"].lower()), "name": head["name"], "industry": head["industry"], "content": cleaned}
 
 
+def data_file(tid: str):
+    """The data file shipped with a library ontology (samples/<group>/<id>.sqlite), if there is one."""
+    if not re.fullmatch(r"[a-z0-9-]+", tid or ""):
+        return None
+    for path in (config.BASE_DIR / "samples").glob(f"*/{tid}.sqlite"):
+        return path
+    return None
+
+
 @lru_cache(maxsize=1)
 def load() -> dict:
     """All library ontologies, by id. A file that does not parse is reported and skipped, never a start-up blocker."""

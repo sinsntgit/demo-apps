@@ -318,7 +318,17 @@ def templates(_: User = Depends(current_user)):
 def template(tid: str, _: User = Depends(current_user)):
     item = _template(tid)
     c = item["content"]
-    return {**prebuilt.summary(item), "content": c, "stats": onto.stats(c), "quality": onto.quality(c)["score"]}
+    return {**prebuilt.summary(item), "content": c, "stats": onto.stats(c), "quality": onto.quality(c)["score"], "data_file": prebuilt.data_file(tid) is not None}
+
+
+@router.get("/templates/{tid}/data")
+def template_data(tid: str, _: User = Depends(current_user)):
+    """The ready-made data file that goes with a library ontology (the APQC frameworks), to load as a data source."""
+    _template(tid)
+    path = prebuilt.data_file(tid)
+    if not path:
+        raise HTTPException(404, "This ontology has no data file.")
+    return Response(path.read_bytes(), media_type="application/octet-stream", headers={"Content-Disposition": f'attachment; filename="{path.name}"'})
 
 
 @router.get("/templates/{tid}/diagram")

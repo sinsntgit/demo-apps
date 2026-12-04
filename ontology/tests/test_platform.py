@@ -1532,3 +1532,24 @@ def test_link_counts_and_record_tree(admin):
     orders = c.get(f"/api/ontologies/{oid}/graph/neighbours", params={"iri": grp["places"]["items"][0]["iri"]}).json()["groups"]
     assert {x["property"] for x in orders} >= {"hasLine"} and any(x["items"] and x["items"][0]["class"] == "OrderLine" for x in orders)
     assert c.get(f"/api/ontologies/{oid}/graph/neighbours", params={"iri": "http://evil.example/x"}).status_code == 400
+
+
+def test_apqc_framework_loads_into_a_linked_graph(admin):
+    """The APQC entry links each level to the one above; its SQLite file loads as a data source and the graph shows every link."""
+    c, _ = admin
+    from pathlib import Path
+    sq = Path(__file__).resolve().parent.parent / "samples" / "apqc" / "apqc-pcf-consumer-products.sqlite"
+    dl = c.get("/api/templates/apqc-pcf-consumer-products/data")
+    assert dl.status_code == 200 and dl.content == sq.read_bytes() and c.get("/api/templates/lending/data").status_code == 404
+    assert c.get("/api/templates/apqc-pcf-consumer-products").json()["data_file"] is True
+    oid = c.post("/api/templates/apqc-pcf-consumer-products/use", headers=H, json={"name": "APQC consumer products"}).json()["id"]
+    ds = c.post("/api/datasources", headers=H, json={"name": "APQC PCF data", "kind": "files"}).json()
+    assert c.post(f"/api/datasources/{ds['id']}/files", headers=H, files=[("files", (sq.name, sq.read_bytes(), "application/octet-stream"))]).status_code == 200
+    c.post(f"/api/ontologies/{oid}/datasources", headers=H, json={"data_source_id": ds["id"]})
+    c.post(f"/api/ontologies/{oid}/graph/match", headers=H, json={})
+    assert wait_job(c, c.post(f"/api/ontologies/{oid}/graph/build", headers=H).json()["id"])["status"] == "done"
+    g = c.get(f"/api/ontologies/{oid}/graph").json()
+    cl, pr = g["stats"]["classes"], g["stats"]["properties"]
+    assert (cl["ProcessCategory"], cl["ProcessGroup"], cl["Process"], cl["Activity"], cl["Task"]) == (13, 74, 365, 1371, 216)
+    assert pr["inCategory"] == 74 and pr["inGroup"] == 365 and pr["partOfProcess"] == 1371 and pr["partOfActivity"] == 216
+    c.delete(f"/api/ontologies/{oid}", headers=H)

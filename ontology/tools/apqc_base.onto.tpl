@@ -25,17 +25,18 @@ ProcessElement | Any numbered element of the framework: a category, process grou
   - level : integer ! | 1 category, 2 process group, 3 process, 4 activity, 5 task.
   - description : string
   - is industry specific : boolean | True when the element exists only in the industry version.
-  > part of > ProcessElement ? | | has part
+  - hierarchy id : string | The dotted position in this release of the framework, for example 4.1.2; it can change between releases.
 ProcessCategory : ProcessElement | A level 1 element: one of the major areas of the enterprise, such as Develop and manage products and services.
-{cats}
 ProcessGroup : ProcessElement | A level 2 element: a family of related processes inside a category.
-{groups}
+  > in category > ProcessCategory 1 | The category this process group belongs to. | has process group
 Process : ProcessElement | A level 3 element: a repeatable set of activities that turns inputs into a result.
-{procs}
+  > in group > ProcessGroup 1 | The process group this process belongs to. | has process
   > produces > Deliverable * | | produced by
   > uses input > Deliverable * | | used by
 Activity : ProcessElement | A level 4 element: a step within a process.
+  > part of process > Process 1 | The process this activity belongs to. | has activity
 Task : ProcessElement | A level 5 element: the smallest unit of work described.
+  > part of activity > Activity 1 | The activity this task belongs to. | has task
 Deliverable | An input or output of a process, such as a demand plan or a purchase order.
   - name : string !
   - description : string
@@ -78,7 +79,8 @@ ValueChainStage | A stage of the industry's value chain that groups related proc
   - sequence : integer
   > contains > Process * | | in stage
 rule: constraint | Level matches the class | A category has level 1, a process group level 2, a process level 3, an activity level 4 and a task level 5. | ProcessCategory, ProcessGroup, Process, Activity, Task
-rule: constraint | Hierarchy | A process element is part of exactly one element one level above it, except categories, which are top level. | ProcessElement
+rule: constraint | Hierarchy | A process group is in exactly one category, a process in exactly one process group, an activity in exactly one process and a task in exactly one activity. | ProcessGroup, Process, Activity, Task
 uc: Who owns a process | Process excellence lead | Which organisation unit owns each process in a category Deliver physical products? | Process, OrganisationUnit | OrganisationUnit.owns
 uc: Systems behind a process | Enterprise architect | Which systems support the processes of demand and supply planning? | Process, System, ValueChainStage | System.supports, ValueChainStage.contains
 uc: Benchmark a process | Benchmarking analyst | Which measures judge this process and how do we compare with the peer group? | Process, Measure, Benchmark | Measure.measures, Benchmark.value
+uc: Processes of a group | Process excellence lead | Which processes and activities sit under each process group of a category? | ProcessCategory, ProcessGroup, Process, Activity | ProcessGroup.in category, Process.in group, Activity.part of process

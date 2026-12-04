@@ -86,6 +86,7 @@ export async function templatesView(root, arg) {
         h('div', { class: 'small dim' }, 'uses ' + u.classes.map(label).join(', ')))))),
       c.explanation.how_to_read ? h('div', {}, h('b', {}, 'How to read it'), h('p', { style: 'margin:4px 0 0' }, c.explanation.how_to_read)) : null), {
       wide: true, actions: close => [h('button', { class: 'btn', onclick: close }, 'Close'),
+        t.data_file ? h('a', { class: 'btn', href: `/api/templates/${t.id}/data`, download: '', title: 'The framework as a SQLite file with every level linked to its parent. Add it as a data source to see the links in a knowledge graph.' }, '⬇ Download data file') : null,
         canUse ? h('button', { class: 'btn primary', onclick: () => { close(); useForm(t); } }, '＋ Use this ontology') : h('span', { class: 'small dim' }, 'Your role is read-only; ask an ontologist to copy it into the library.')] });
     show('');
   }
