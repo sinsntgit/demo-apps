@@ -3,9 +3,12 @@
 import { h, fill, api, fail } from './core.js';
 import { diagram } from './diagram.js';
 
-const W = 176, HGT = 34, COL = 270, ROW = 48;
+const W = 176, HGT = 34, COL = 310, ROW = 48;
 
-export function recordTree(ctx, root) {
+/** hooks (all optional) let the same widget expand something other than records:
+ *  fetch(id) -> { groups: [{ property, dir, label, total, items: [{ iri, name, class }] }] }, group(node) -> colour index, legend(nodes) -> [{ group, name }],
+ *  showClass (false: no class badge / suffix), hint (text above the picture). */
+export function recordTree(ctx, root, hooks = {}) {
   const nodes = new Map();                       // iri -> { iri, name, cls, parent, depth }
   const edges = new Map();                       // key -> { a, b, label }
   const cache = new Map();                       // iri -> neighbours
@@ -33,13 +36,14 @@ export function recordTree(ctx, root) {
     };
     walk(root.iri);
     const order = []; for (const n of nodes.values()) if (n.cls && !order.includes(n.cls)) order.push(n.cls);
+    const grp = n => hooks.group ? hooks.group(n) : Math.max(order.indexOf(n.cls), 0);
     const depth = Math.max(...[...nodes.values()].map(n => n.depth));
     return {
       kind: 'records', width: (depth + 1) * COL + W, height: Math.max(leaf, 1) * ROW + 30,
-      nodes: [...nodes.values()].map(n => ({ id: n.iri, label: n.name.length > 24 ? n.name.slice(0, 23) + '…' : n.name, sub: '', attrs: [], style: 'class',
-        group: Math.max(order.indexOf(n.cls), 0), x: n.depth * COL + W / 2 + 10, y: pos.get(n.iri) + 24, w: W, h: HGT })),
+      nodes: [...nodes.values()].map(n => ({ id: n.iri, label: n.name.length > 26 ? n.name.slice(0, 25) + '…' : n.name, sub: '', attrs: [], style: 'class',
+        group: grp(n), x: n.depth * COL + W / 2 + 10, y: pos.get(n.iri) + 24, w: W, h: HGT })),
       edges: [...edges.values()].map(e => ({ a: e.a, b: e.b, style: 'rel', label: e.label })),
-      legend: order.map((k, i) => ({ group: i, name: clsName(k) })),
+      legend: hooks.legend ? hooks.legend([...nodes.values()]) : order.map((k, i) => ({ group: i, name: clsName(k) })),
     };
   };
 
@@ -57,7 +61,7 @@ export function recordTree(ctx, root) {
     const me = nodes.get(iri);
     fill(panel, h('div', { class: 'row' }, h('span', { class: 'spinner' }), ' Looking for related records…'));
     let r = cache.get(iri);
-    try { if (!r) { r = await api('GET', `/api/ontologies/${ctx.id}/graph/neighbours?iri=${encodeURIComponent(iri)}`); cache.set(iri, r); } } catch (e) { return fill(panel, h('div', { class: 'banner bad' }, e.message)); }
+    try { if (!r) { r = hooks.fetch ? hooks.fetch(iri) : await api('GET', `/api/ontologies/${ctx.id}/graph/neighbours?iri=${encodeURIComponent(iri)}`); cache.set(iri, r); } } catch (e) { return fill(panel, h('div', { class: 'banner bad' }, e.message)); }
     if (selected !== iri) return;
     const ticks = [];                            // { cb, g, it }
     const count = h('span', { class: 'small dim' });
@@ -75,7 +79,7 @@ export function recordTree(ctx, root) {
         const shown = nodes.has(it.iri) && linked(g.dir === 'out' ? iri : it.iri, g.property, g.dir === 'out' ? it.iri : iri);
         const cb = h('input', { type: 'checkbox', checked: shown, disabled: shown, onchange: upd });
         ticks.push({ cb, g, it });
-        return h('label', { class: 'small', style: 'display:flex;gap:6px;align-items:center;cursor:pointer' }, cb, it.name, it.class ? h('span', { class: 'dim' }, ` · ${clsName(it.class)}`) : null, shown ? h('span', { class: 'dim' }, ' (shown)') : null);
+        return h('label', { class: 'small', style: 'display:flex;gap:6px;align-items:center;cursor:pointer' }, cb, it.name, it.class && hooks.showClass !== false ? h('span', { class: 'dim' }, ` · ${clsName(it.class)}`) : null, shown ? h('span', { class: 'dim' }, ' (shown)') : null);
       });
       const mine = ticks.slice(-items.length);
       const all = h('input', { type: 'checkbox', onchange: e => { mine.forEach(t => { if (!t.cb.disabled) t.cb.checked = e.target.checked; }); upd(); } });
@@ -85,14 +89,14 @@ export function recordTree(ctx, root) {
         g.total > g.items.length ? h('div', { class: 'small dim', style: 'margin-left:22px' }, `The first ${g.items.length} of ${g.total} are listed.`) : null);
     });
     fill(panel, h('div', { class: 'card stack', style: 'background:var(--surface-2)' },
-      h('div', { class: 'row wrap' }, h('b', { style: 'flex:1' }, `${me.name}`, me.cls ? h('span', { class: 'badge info', style: 'margin-left:8px' }, clsName(me.cls)) : null),
+      h('div', { class: 'row wrap' }, h('b', { style: 'flex:1' }, `${me.name}`, me.cls && hooks.showClass !== false ? h('span', { class: 'badge info', style: 'margin-left:8px' }, clsName(me.cls)) : null),
         iri !== root.iri ? h('button', { class: 'btn sm', title: 'Remove this record and what was opened from it', onclick: () => hide(iri) }, 'Hide this branch') : null),
-      groups.length ? [h('div', { class: 'small muted' }, 'Related records — tick the ones to add to the picture:'), groups,
-        h('div', { class: 'row' }, add, count)] : h('p', { class: 'small dim', style: 'margin:0' }, 'This record is not linked to other records.')));
+      groups.length ? [h('div', { class: 'small muted' }, hooks.related || 'Related records — tick the ones to add to the picture:'), groups,
+        h('div', { class: 'row' }, add, count)] : h('p', { class: 'small dim', style: 'margin:0' }, hooks.none || 'This record is not linked to other records.')));
     upd();
   }
 
-  const el = h('div', { class: 'stack' }, h('p', { class: 'small muted', style: 'margin:0' }, 'Click a box to see the records it is linked to; tick the ones to add. Click another box to continue from there.'), pic, panel);
+  const el = h('div', { class: 'stack' }, h('p', { class: 'small muted', style: 'margin:0' }, hooks.hint || 'Click a box to see the records it is linked to; tick the ones to add. Click another box to continue from there.'), pic, panel);
   draw(); expand(root.iri);
   el.reset = () => { for (const i of [...nodes.keys()]) if (i !== root.iri) nodes.delete(i); edges.clear(); selected = root.iri; draw(); expand(root.iri); };
   return el;

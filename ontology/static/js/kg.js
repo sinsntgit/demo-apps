@@ -387,9 +387,37 @@ function storageRow(ctx, g, redraw) {
 
 // ---- overview -----------------------------------------------------------------------------------------
 function overviewCard(ctx, g, explorer) {
-  return h('div', { class: 'card stack' }, h('h2', { style: 'margin:0' }, 'The graph at a glance'),
-    h('p', { class: 'small muted', style: 'margin:0' }, 'Each box is a class with how many records it holds; each line a relationship with how many links.' + (explorer ? ' Click a box to list its records below.' : '')),
-    diagram(g.overview, { maxHeight: 460, onNode: explorer ? nd => explorer.showClass(nd.id) : null }));
+  const ov = g.overview, body = h('div', {});
+  const rel = ov.edges.filter(e => e.style === 'rel');
+  const node = id => ov.nodes.find(x => x.id === id);
+  const whole = () => {
+    fill(body, h('div', { class: 'stack' }, h('p', { class: 'small muted', style: 'margin:0' }, 'Each box is a class with how many records it holds; each line a relationship with how many links.' + (explorer ? ' Click a box to list its records below.' : '')),
+      diagram(ov, { maxHeight: 460, onNode: explorer ? nd => explorer.showClass(nd.id) : null })));
+  };
+  // step by step: start from one class and open the classes around it; every level stays on the picture
+  const stepwise = (startId) => {
+    const start = node(startId);
+    const fetch = id => {
+      const groups = rel.filter(e => e.a === id || e.b === id).map((e, i) => {
+        const out = e.a === id, other = node(out ? e.b : e.a);
+        return { property: 'e' + ov.edges.indexOf(e), dir: out ? 'out' : 'in', label: e.label, total: 1, items: [{ iri: other.id, name: other.label, class: other.group }] };
+      });
+      return { groups };
+    };
+    const tree = recordTree(ctx, { iri: start.id, name: start.label, cls: start.group }, {
+      fetch, showClass: false, group: n => Math.max(n.cls ?? 0, 0), legend: ns => ov.legend.filter(l => ns.some(n => n.cls === l.group)),
+      hint: 'Click a class to see the classes it is related to; tick the ones to add. Every level you open stays on the picture. The numbers are the records in each class and the links in each relationship.',
+      related: 'Related classes — tick the ones to add to the picture:', none: 'This class is not related to other classes with data.' });
+    fill(body, h('div', { class: 'stack' }, tree));
+  };
+  const first = ov.nodes.filter(n => n.style !== 'root').sort((a, b) => rel.filter(e => e.a === b.id || e.b === b.id).length - rel.filter(e => e.a === a.id || e.b === a.id).length)[0];
+  const start = select(ov.nodes.map(n => [n.id, n.label]), first?.id, null, { class: 'inline' });
+  const mode = h('div', { class: 'row wrap', style: 'gap:6px' },
+    h('button', { class: 'btn sm', onclick: whole }, 'Whole graph'),
+    h('span', { class: 'small muted' }, 'or build it step by step from'), start,
+    h('button', { class: 'btn sm primary', onclick: () => stepwise(start.value) }, '🌳 Expand from this class'));
+  whole();
+  return h('div', { class: 'card stack' }, h('h2', { style: 'margin:0' }, 'The graph at a glance'), mode, body);
 }
 
 // ---- the query console ---------------------------------------------------------------------------------
