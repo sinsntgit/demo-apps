@@ -905,6 +905,9 @@ def build(db, o, rec: KnowledgeGraph, cap: int, stage, live: bool = False):
         if path:
             shutil.rmtree(path, ignore_errors=True)
         raise
+    for pid, pr in ix["props"].items():           # links are counted as they exist, not as they were written: a pair of inverse properties holds each link twice
+        if pr["kind"] == "object" and pid in prop_node:
+            counts_p[pid] = sum(1 for _ in store.quads_for_pattern(None, prop_node[pid], None, None))
     reader.close()
     store = None
     gc.collect()
@@ -1077,6 +1080,46 @@ def record_view(rec, c: dict, iri: str, seconds: int) -> dict:
         ev = kgdocs.evidence(rec.extracted, [iri.rsplit("/", 1)[1]], names)
     return {"iri": iri, "name": name, "classes": most, "all_classes": classes, "values": values, "links": links[:300],
             "picture": res["picture"], "evidence": ev, "from_documents": iri.startswith(data_base(c) + "doc/")}
+
+
+def neighbours(rec, c: dict, iri: str, seconds: int, per_group: int = 200) -> dict:
+    """The records one record is linked to, grouped by relationship (and direction), each with its name and most specific class -
+    for expanding a record step by step. A link already shown by its inverse is left out."""
+    ix = onto.index(c)
+    ns, base = c["meta"]["namespace"], data_base(c)
+    if not SAFE_IRI.match(iri or "") or not iri.startswith(base):
+        raise GraphError("Not a record of this knowledge graph.")
+    q = (f"SELECT ?dir ?p ?o ?name ?t WHERE {{ {{ <{iri}> ?p ?o . BIND(\"out\" AS ?dir) }} UNION {{ ?o ?p <{iri}> . BIND(\"in\" AS ?dir) }} "
+         f"FILTER(isIRI(?o)) OPTIONAL {{ ?o rdfs:label ?name }} OPTIONAL {{ ?o a ?t }} }} LIMIT 6000")
+    res = run_query(rec, c, q, seconds, 6000, picture=False)
+    me_name, me_types = "", []
+    found: dict = {}
+    for d, p, o, n, t in res["rows"]:
+        if not o or not o.get("iri", "").startswith(base) or not p or not p.get("iri", "").startswith(ns):
+            continue
+        pid = p["iri"][len(ns):]
+        if pid not in ix["props"]:
+            continue
+        e = found.setdefault((d["v"], pid, o["iri"]), {"name": "", "types": []})
+        if n and not e["name"]:
+            e["name"] = n["v"]
+        if t and t.get("iri", "").startswith(ns) and t["iri"][len(ns):] in ix["classes"]:
+            e["types"].append(t["iri"][len(ns):])
+    out_keys = {(ix["props"][pid].get("inverse"), o) for (d, pid, o) in found if d == "out"}
+    groups: dict = {}
+    for (d, pid, o), e in found.items():
+        if d == "in" and (pid, o) in out_keys:
+            continue
+        ts = list(dict.fromkeys(e["types"]))
+        cls = next((x for x in ts if not any(x in onto.ancestors(ix, u) for u in ts if u != x)), None)
+        g = groups.setdefault((d, pid), {"property": pid, "dir": d, "label": ix["props"][pid]["label"] if d == "out" else f"{ix['props'][pid]['label']} (from)", "items": [], "total": 0})
+        g["total"] += 1
+        g["items"].append({"iri": o, "name": e["name"] or o.rsplit("/", 1)[-1], "class": cls})
+    out = sorted(groups.values(), key=lambda g: (g["dir"] != "out", g["label"]))
+    for g in out:
+        g["items"].sort(key=lambda x: x["name"].lower())
+        g["items"] = g["items"][:per_group]
+    return {"iri": iri, "groups": out}
 
 
 # ---- downloads ----------------------------------------------------------------------------------------

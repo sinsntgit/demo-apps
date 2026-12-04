@@ -490,6 +490,16 @@ def records(oid: int, q: str = "", cls: str = "", user: User = Depends(current_u
         raise HTTPException(400, str(e))
 
 
+@router.get("/ontologies/{oid}/graph/neighbours")
+def neighbours(oid: int, iri: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The records one record is linked to, grouped by relationship - to expand a record step by step."""
+    o, rec = _readable(db, user, oid)
+    try:
+        return kg.neighbours(rec, o.content, iri, int(get_settings(db)["graph_query_seconds"]))
+    except kg.GraphError as e:
+        raise HTTPException(400, str(e))
+
+
 @router.get("/ontologies/{oid}/graph/record")
 def record(oid: int, iri: str, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     o, rec = _readable(db, user, oid)

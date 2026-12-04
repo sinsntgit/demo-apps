@@ -2,6 +2,7 @@
 // building the graph from their rows, data coverage, and a query console. The server checks every mapping entry
 // and decides who sees records (app/routers/graph.py); this screen only shows what it is given.
 import { h, fill, api, busy, fail, toast, modal, field, check, select, confirmDialog, fmtTime } from './core.js';
+import { recordTree } from './kgtree.js';
 import { diagram } from './diagram.js';
 
 const anc = (ctx, id) => { const out = []; let cur = ctx.c.classes.find(k => k.id === id)?.parent; while (cur && !out.includes(cur)) { out.push(cur); cur = ctx.c.classes.find(k => k.id === cur)?.parent; } return out; };
@@ -299,7 +300,7 @@ async function reviewPanel(ctx, g, box, card, redraw) {
 function explorerCard(ctx, g) {
   const input = h('input', { type: 'text', placeholder: 'Find a record by name…', style: 'max-width:320px' });
   const cls = select([['', 'Any class'], ...ctx.c.classes.filter(k => (g.stats?.classes || {})[k.id]).sort((a, b) => a.label.localeCompare(b.label)).map(k => [k.id, `${k.label} (${n(g.stats.classes[k.id])})`])], '', null, { class: 'inline' });
-  const results = h('div', {}), panel = h('div', {});
+  const results = h('div', {}), panel = h('div', {}), treeBox = h('div', {});
   const trail = [];
   const find = async () => {
     fill(results, h('span', { class: 'spinner' }));
@@ -320,7 +321,10 @@ function explorerCard(ctx, g) {
     fill(panel, h('div', { class: 'card stack', style: 'background:var(--surface-2)' },
       h('div', { class: 'row wrap' }, trail.length > 1 ? h('button', { class: 'btn sm', onclick: () => { trail.pop(); open(trail[trail.length - 1], true); } }, '← Back') : null,
         h('h3', { style: 'margin:0;flex:1' }, r.name || iri), r.classes.map(k => h('span', { class: 'badge info' }, clsLabel(ctx, k))),
-        r.from_documents ? h('span', { class: 'badge' }, 'from documents') : h('span', { class: 'badge' }, 'from tables')),
+        r.from_documents ? h('span', { class: 'badge' }, 'from documents') : h('span', { class: 'badge' }, 'from tables'),
+        h('button', { class: 'btn sm primary', title: 'Start from this record and open the records around it, step by step', onclick: () => treeBox.replaceChildren(h('div', { class: 'stack' },
+          h('div', { class: 'row' }, h('h3', { style: 'margin:0;flex:1' }, `Record tree — ${r.name || iri}`), h('button', { class: 'btn sm', onclick: () => treeBox.replaceChildren() }, 'Close the tree')),
+          recordTree(ctx, { iri, name: r.name || iri, cls: r.classes[0] }))) }, '🌳 Explore as a tree')),
       h('div', { class: 'grid2', style: 'align-items:start' },
         h('div', {}, h('h3', {}, 'Values'), r.values.length ? h('table', { class: 'tbl' }, h('tbody', {}, r.values.map(v => h('tr', {}, h('td', { class: 'small' }, v.label), h('td', {}, v.value))))) : h('p', { class: 'small dim' }, 'None.')),
         h('div', {}, h('h3', {}, 'Linked records'), Object.keys(groups).length ? Object.entries(groups).map(([lab, ls]) => h('div', { style: 'margin-bottom:6px' }, h('div', { class: 'small muted' }, lab),
@@ -330,7 +334,7 @@ function explorerCard(ctx, g) {
   }
   const card = h('div', { class: 'card stack' }, h('h2', { style: 'margin:0' }, 'Explore records'),
     h('p', { class: 'small muted', style: 'margin:0' }, 'Find a record, see its values and the records it is linked to, and follow the links.'),
-    h('div', { class: 'row wrap' }, input, cls, h('button', { class: 'btn', onclick: find }, 'Find')), results, panel);
+    h('div', { class: 'row wrap' }, input, cls, h('button', { class: 'btn', onclick: find }, 'Find')), results, panel, treeBox);
   card.showClass = k => { cls.value = k; input.value = ''; find(); card.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
   return card;
 }

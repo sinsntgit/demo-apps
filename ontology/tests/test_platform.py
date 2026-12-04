@@ -1461,3 +1461,26 @@ def test_graph_database_data_source(admin, monkeypatch):
     assert c.post(f"/api/datasources/{d['id']}/refresh", headers=H).status_code == 200
     keep = c.put(f"/api/datasources/{d['id']}", headers=H, json={**body, "password": ""})                 # blank password = keep
     assert keep.status_code == 200 and keep.json()["connection"]["has_password"]
+
+
+def test_link_counts_and_record_tree(admin):
+    """A link is counted once even though a pair of inverse properties stores it twice; a record's neighbours come grouped by relationship."""
+    c, mid = admin
+    oid = c.post("/api/ontologies", headers=H, json={"name": "Shop tree", "domain": "Retail", "visibility": "shared"}).json()["id"]
+    assert wait_job(c, c.post(f"/api/ontologies/{oid}/build", headers=H, json={"model_id": mid, "use_cases": 0}).json()["id"])["status"] == "done"
+    ds = c.post("/api/datasources", headers=H, json={"name": "Shop data tree", "kind": "files"}).json()
+    c.post(f"/api/datasources/{ds['id']}/files", headers=H, files=_shop_files())
+    c.post(f"/api/ontologies/{oid}/datasources", headers=H, json={"data_source_id": ds["id"]})
+    c.post(f"/api/ontologies/{oid}/graph/match", headers=H, json={})
+    assert wait_job(c, c.post(f"/api/ontologies/{oid}/graph/build", headers=H).json()["id"])["status"] == "done"
+    g = c.get(f"/api/ontologies/{oid}/graph").json()
+    props = g["stats"]["properties"]
+    assert props["hasLine"] == 300 and props["lineOf"] == 300 and props["placedBy"] == 119 and props["places"] == 119      # not 600 / 238 (one order points at a customer that does not exist)
+    cust = c.get(f"/api/ontologies/{oid}/graph/records?cls=Customer", headers=H).json()["items"]
+    r = c.get(f"/api/ontologies/{oid}/graph/neighbours", params={"iri": cust[0]["iri"]}).json()
+    grp = {x["property"]: x for x in r["groups"]}
+    assert grp["places"]["total"] >= 1 and grp["places"]["items"][0]["class"] == "Order" and grp["places"]["label"] == "places"
+    assert "placedBy" not in grp                                                  # the same link read backwards is not repeated
+    orders = c.get(f"/api/ontologies/{oid}/graph/neighbours", params={"iri": grp["places"]["items"][0]["iri"]}).json()["groups"]
+    assert {x["property"] for x in orders} >= {"hasLine"} and any(x["items"] and x["items"][0]["class"] == "OrderLine" for x in orders)
+    assert c.get(f"/api/ontologies/{oid}/graph/neighbours", params={"iri": "http://evil.example/x"}).status_code == 400
