@@ -122,8 +122,9 @@ def main():
     pid = [ex("INSERT INTO client_problem (name, description, value_chain_stage_id) VALUES (?,?,?)", (n, d, rnd.choice(stages))) for n, d in probs]
     causes = ["Promotion plan not shared with supply", "Manual order entry", "No single view of stock", "Late sign off of artwork", "Long approval chain", "Forecast built from last year only",
               "Packaging defects", "Unclear return rules", "Single source supplier", "Weak supplier scorecards", "Batch planning", "Poor master data", "Missed handover between teams", "Limited warehouse capacity"]
+    out_procs = [r[0] for r in db.execute("SELECT DISTINCT process_id FROM outcome")]            # causes sit in processes that have outcomes, so the chain can be followed
     cid = [ex("INSERT INTO problem_cause (name, description, client_problem_id, value_chain_stage_id, process_id, measure_id) VALUES (?,?,?,?,?,?)",
-              (n, f"{n} may contribute to the problem.", pid[i % len(pid)], rnd.choice(stages), pick(), rnd.choice(measures))) for i, n in enumerate(causes)]
+              (n, f"{n} may contribute to the problem.", pid[i % len(pid)], rnd.choice(stages), rnd.choice(out_procs), rnd.choice(measures))) for i, n in enumerate(causes)]
     for i in range(24):
         ex("INSERT INTO evidence (name, value, evidence_type_id, problem_cause_id) VALUES (?,?,?,?)",
            (f"Evidence {i + 1}", rnd.choice(["Confirmed in 3 of 5 interviews", "Seen in the last quarter's data", "Below the peer median", "Reported by two regions", "Not seen in the sample"]), rnd.choice(etype), cid[i % len(cid)]))
