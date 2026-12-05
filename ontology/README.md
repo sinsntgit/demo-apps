@@ -172,3 +172,8 @@ scheduled re-tests; email notifications. Knowledge graphs: not yet built are que
 loading into an external graph database (the Turtle download can be loaded into one), rewriting each SPARQL query into SQL
   (live mode re-reads the mapped tables instead, up to the row limit per table, so it suits small and medium tables), linking a record from documents to the same record from tables (they stay separate), and
 mapping a class with more than one identifying column. Scanned PDFs (images only) cannot be read.
+
+
+### Extended APQC example data
+
+`samples/apqc/apqc-pcf-consumer-products-custom.sqlite` adds invented example tables (business domains, stakeholders, journeys, business flows, value drivers, outcomes, shifts, client problems, causes, evidence and the controlled lists) for the custom 32-class APQC ontology. Load it as a data source, press **Suggest** on the Knowledge graph tab, then build. Tested through the API only; not run against a real Neo4j.

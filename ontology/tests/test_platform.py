@@ -1565,3 +1565,32 @@ def test_icon_choice_follows_the_ontology():
         return icons.pick({"id": name, "label": name, "definition": ""}, [{"id": a, "label": a, "definition": ""} for a in anc], domain)
     assert pick("ProcessGroup") == "layers" and pick("Role") == "person" and pick("Benchmark") == "chart"
     assert pick("Activity") == "process" and pick("Anything") in icons.ICONS
+
+
+def test_custom_apqc_ontology_loads_every_class_from_the_extended_data_file(admin):
+    """The owner's own 32-class APQC ontology: with samples/apqc/apqc-pcf-consumer-products-custom.sqlite, 'Suggest' maps
+    every class and every relationship, and the graph holds records for all of them."""
+    c, _ = admin
+    from pathlib import Path
+    root = Path(__file__).resolve().parent
+    raw = (root / "data" / "custom-apqc-pcf-consumer-products.json").read_bytes()
+    sq = root.parent / "samples" / "apqc" / "apqc-pcf-consumer-products-custom.sqlite"
+    oid = c.post("/api/ontologies/import", headers=H, files={"file": ("custom.json", raw, "application/json")}).json()["id"]
+    ds = c.post("/api/datasources", headers=H, json={"name": "custom APQC data", "kind": "files"}).json()
+    assert c.post(f"/api/datasources/{ds['id']}/files", headers=H, files=[("files", (sq.name, sq.read_bytes(), "application/octet-stream"))]).status_code == 200
+    c.post(f"/api/ontologies/{oid}/datasources", headers=H, json={"data_source_id": ds["id"]})
+    c.post(f"/api/ontologies/{oid}/graph/match", headers=H, json={})
+    assert wait_job(c, c.post(f"/api/ontologies/{oid}/graph/build", headers=H).json()["id"])["status"] == "done"
+    g = c.get(f"/api/ontologies/{oid}/graph").json()
+    cl, pr = g["stats"]["classes"], g["stats"]["properties"]
+    assert g["coverage"]["unmapped_classes"] == [], g["coverage"]["unmapped_classes"]
+    for k in ("ProcessFramework", "BusinessDomain", "ValueChainStage", "Stakeholder", "StakeholderType", "Journey", "JourneyStage", "BusinessFlow", "Deliverable", "ValueDriver", "Outcome",
+              "OutcomeType", "Shift", "ShiftCategory", "ClientProblem", "ProblemCause", "Evidence", "EvidenceType", "SystemLifecycleStatus", "MeasureUnit"):
+        assert cl.get(k, 0) > 0, k
+    for p in ("hasElement", "elementOf", "hasValueChainStage", "stageOfDomain", "contains", "inStage", "participatesInProcess", "hasParticipatingStakeholder", "hasStakeholderType", "typeOfStakeholder",
+              "forBusinessDomain", "hasJourney", "hasJourneyStage", "partOfJourney", "sourceProcess", "destinationProcess", "carriesDeliverable", "hasOutgoingFlow", "hasIncomingFlow", "carriedByFlow",
+              "associatedProcess", "hasAssociatedValueDriver", "drivesOutcome", "drivenByValueDriver", "affectsOutcome", "affectedByProcess", "produces", "usesInput", "upstreamProcess", "downstreamProcess",
+              "affectedSystem", "hasEvidenceType", "testsCause", "hasMeasureUnit", "hasSystemLifecycleStatus", "hasOutcomeType", "hasShiftCategory", "hasPotentialCause", "causeLocatedInProcess"):
+        assert pr.get(p, 0) > 0, p
+    assert pr["sourceProcess"] == pr["destinationProcess"] == cl["BusinessFlow"]                      # two links to the same table use two different columns
+    c.delete(f"/api/ontologies/{oid}", headers=H)

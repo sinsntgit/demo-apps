@@ -398,17 +398,32 @@ def suggest(c: dict, tables: list) -> dict:
         for p in c["properties"]:
             if p["kind"] != "object" or not _fits(ix, m["class"], p):
                 continue
+            named = {_norm(p["id"]) + "id", _norm(p["label"]) + "id", re.sub(r"^has", "", _norm(p["id"])) + "id"}      # a column named like the property wins:
+            inv = next((q for q in c["properties"] if q["id"] == p.get("inverse")), None)                            # two links to one table need two columns
+            named_inv = {_norm(inv["id"]) + "id", _norm(inv["label"]) + "id", re.sub(r"^has", "", _norm(inv["id"])) + "id"} if inv else set()
             for to in maps:
-                if to is m or not _is_a(ix, to["class"], p["range"]) or not to["key"]:
+                if not _is_a(ix, to["class"], p["range"]) or not to["key"]:
                     continue
                 tt = to["_t"]
-                here = next((x["name"] for x in t["columns"] if _ref_table(x) == tt["table"].lower()), None) or \
+                if to is m:                                                                                            # a link to its own table: only by a column named for it
+                    own = next((x["name"] for x in t["columns"] if _norm(x["name"]) in named and x["name"] != m["key"]), None)
+                    if own:
+                        m["links"].append({"property": p["id"], "to": to["id"], "side": "from", "column": own})
+                        break
+                    continue
+                here = next((x["name"] for x in t["columns"] if _norm(x["name"]) in named and x["name"] != m["key"]
+                             and (not _ref_table(x) or _ref_table(x) == tt["table"].lower())), None) or \
+                       next((x["name"] for x in t["columns"] if _ref_table(x) == tt["table"].lower() and not any(
+                            _norm(x["name"]) in o for o in [{_norm(q["id"]) + "id" for q in c["properties"] if q is not p and q["kind"] == "object" and q["domain"] == p["domain"] and q["range"] == p["range"]}])), None) or \
+                       next((x["name"] for x in t["columns"] if _ref_table(x) == tt["table"].lower()), None) or \
                        next((x["name"] for x in t["columns"] if x["name"] != m["key"] and _norm(x["name"]) in
                              {_norm(p["range"]) + "id", _words(tt["table"]) + "id", re.sub(r"(by|of|to|for)$", "", _norm(p["id"])) + "id"}), None)
                 if here:
                     m["links"].append({"property": p["id"], "to": to["id"], "side": "from", "column": here})
                     break
-                there = next((x["name"] for x in tt["columns"] if _ref_table(x) == t["table"].lower()), None) or \
+                there = next((x["name"] for x in tt["columns"] if _norm(x["name"]) in named_inv and x["name"] != to["key"]
+                              and (not _ref_table(x) or _ref_table(x) == t["table"].lower())), None) or \
+                        next((x["name"] for x in tt["columns"] if _ref_table(x) == t["table"].lower()), None) or \
                         next((x["name"] for x in tt["columns"] if x["name"] != to["key"] and _norm(x["name"]) in
                               {_norm(m["class"]) + "id", _words(t["table"]) + "id"}), None)
                 if there and m["key"]:
