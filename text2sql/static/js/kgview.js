@@ -169,7 +169,7 @@ export function graphBlock(run, ctx = {}) {
   const collapseSel = () => {
     const sel = cy.nodes(':selected').map(n => n.id());
     const open = sel.filter(i => cy.getElementById(i).hasClass('expanded'));
-    if (!open.length) return toast(cy.nodes('.expanded').length ? 'That node is not expanded (it shows a +). Select a node that shows a −, then collapse.' : 'Nothing is expanded yet. Double-click a node (it shows a +) to expand it; it then shows a −.');
+    if (!open.length) return toast(cy.nodes('.expanded').length ? 'That node is not expanded (it shows a +). Select a node that shows a −, then press Collapse.' : 'Nothing is expanded yet. Select a node (it shows a +) and press Expand; it then shows a −.');
     open.forEach(collapse);
     relayout(true); afterChange(); showPanel();
   };
@@ -196,7 +196,7 @@ export function graphBlock(run, ctx = {}) {
       h('h4', { style: 'margin:0' }, 'The graph'),
       h('p', { class: 'small muted', style: 'margin:0' }, `${nodes.length} node${nodes.length === 1 ? '' : 's'}, ${edges.length} relationship${edges.length === 1 ? '' : 's'}${run.graph.truncated ? ' · the answer was larger than the view, so only the first part is drawn' : ''}.`),
       h('ul', { class: 'small', style: 'margin:0;padding-left:18px' }, Object.entries(byType).sort((a, b) => b[1] - a[1]).map(([t, c]) => h('li', {}, h('b', {}, t), ` × ${c}`))),
-      h('p', { class: 'small muted', style: 'margin:0' }, 'Click a node or a line to see all its properties. Shift-click or drag a box to select several. Double-click a node to expand it (show what it is connected to); double-click again to collapse. A + before a name means it can be expanded; a − means it is expanded.'));
+      h('p', { class: 'small muted', style: 'margin:0' }, 'Click a node or a line to see all its properties. Shift-click or drag a box to select several. Select a node and press Expand to show what it is connected to, and Collapse to hide it again. A + before a name means it can be expanded; a − means it is expanded.'));
   }
 
   function nodeCard(n, open) {
@@ -208,9 +208,9 @@ export function graphBlock(run, ctx = {}) {
       propsTable(n.data('props')),
       d ? h('div', { class: 'small', style: 'margin-top:6px' }, h('b', {}, 'Relationships: '),
         d.length ? d.map(x => h('span', { class: 'badge', title: 'outgoing / incoming' }, `${x.type} ${x.out ? '→' + x.out : ''}${x.out && x.in ? ' ' : ''}${x.in ? '←' + x.in : ''}`)) : 'none') : null,
-      live ? h('div', { class: 'row', style: 'margin-top:6px' },
-        h('button', { class: 'btn sm', onclick: () => expand([n.id()]) }, '＋ Expand'),
-        n.hasClass('expanded') ? h('button', { class: 'btn sm', onclick: () => { collapse(n.id()); relayout(); afterChange(); showPanel(); } }, '− Collapse') : null) : null);
+      h('div', { class: 'row', style: 'margin-top:6px' },
+        n.hasClass('expanded') ? null : h('button', { class: 'btn sm', onclick: () => expand([n.id()]) }, '＋ Expand'),
+        n.hasClass('expanded') ? h('button', { class: 'btn sm', onclick: () => { collapse(n.id()); relayout(true); afterChange(); showPanel(); } }, '− Collapse') : null));
   }
 
   function edgeCard(e) {
@@ -290,8 +290,8 @@ export function graphBlock(run, ctx = {}) {
   const layouts = [['cose', 'Force'], ['concentric', 'Rings'], ['breadthfirst', 'Tree'], ['circle', 'Circle'], ['grid', 'Grid']];
   const layoutSel = h('select', { 'aria-label': 'Layout', onchange: e => { layoutName = e.target.value; relayout(true); } }, layouts.map(([v, l]) => h('option', { value: v, selected: v === layoutName }, l)));
   fill(bar,
-    live ? h('button', { class: 'btn sm', title: 'Show what the selected nodes are connected to', onclick: () => { const ids = cy.nodes(':selected').map(n => n.id()); ids.length ? expand(ids) : toast('Select one or more nodes first.'); } }, '＋ Expand') : null,
-    live ? h('button', { class: 'btn sm', title: 'Remove what an expanded node brought in', onclick: collapseSel }, '− Collapse') : null,
+    h('button', { class: 'btn sm', title: 'Show what the selected nodes are connected to', onclick: () => { const ids = cy.nodes(':selected').map(n => n.id()); ids.length ? expand(ids) : toast('Select one or more nodes first.'); } }, '＋ Expand'),
+    h('button', { class: 'btn sm', title: 'Hide what an expanded node brought in', onclick: collapseSel }, '− Collapse'),
     live ? h('button', { class: 'btn sm', title: 'Show the relationships between the selected nodes', onclick: between_ }, '⇄ Relationships') : null,
     showAll,
     h('button', { class: 'btn sm', onclick: () => cy.fit(undefined, 30) }, 'Fit'),
@@ -314,7 +314,7 @@ export function graphBlock(run, ctx = {}) {
     cy = cytoscape({
       container: canvas, boxSelectionEnabled: true, wheelSensitivity: 0.25, minZoom: 0.1, maxZoom: 3,
       elements: [], style: [
-        { selector: 'node', style: { shape: 'ellipse', width: 118, height: 118, 'background-color': n => colourOf(n.data('kind')), 'background-opacity': 0.13, 'background-image': n => nodeFace(n, live ? (n.hasClass('expanded') ? '− ' : '+ ') : '', dark),
+        { selector: 'node', style: { shape: 'ellipse', width: 118, height: 118, 'background-color': n => colourOf(n.data('kind')), 'background-opacity': 0.13, 'background-image': n => nodeFace(n, n.hasClass('expanded') ? '− ' : '+ ', dark),
           'background-fit': 'contain', 'background-clip': 'none', 'background-image-containment': 'over', 'border-width': 4, 'border-color': n => colourOf(n.data('kind')), label: '' } },
         { selector: 'node.expanded', style: { 'border-style': 'double', 'border-width': 7 } },
         { selector: 'node:selected', style: { 'border-color': '#ffb000', 'border-width': 4, 'overlay-opacity': 0 } },
@@ -326,20 +326,7 @@ export function graphBlock(run, ctx = {}) {
     cy.add([...run.graph.nodes.map(n => ({ group: 'nodes', data: nodeData(n) })), ...run.graph.rels.map(r => ({ group: 'edges', data: edgeData(r) }))]);
     firstView(); relayout(true);
     cy.on('select unselect', () => { clearTimeout(cy._t); cy._t = setTimeout(() => showPanel(), 60); });
-    // A click on a node shows what it is connected to (the answer's own nodes first; a live graph also asks the server). Two quick clicks on
-    // a node that was already open close it again. Cytoscape has no double-click event, so two taps within 400 ms are paired here.
-    let lastTap = { id: '', at: 0, opened: false };
-    cy.on('tap', 'node', e => {
-      const n = e.target, now = Date.now(), second = lastTap.id === n.id() && now - lastTap.at < 400;
-      if (second) {
-        const was = lastTap; lastTap = { id: '', at: 0, opened: false };
-        if (!was.opened && n.hasClass('expanded')) { collapse(n.id()); relayout(true); afterChange(); showPanel(); }
-        return;
-      }
-      const opens = !n.hasClass('expanded');
-      lastTap = { id: n.id(), at: now, opened: opens };
-      if (opens) expand([n.id()]);
-    });
+    // A click only selects. Expand / Collapse (toolbar, or the buttons of the selected node) open and close a node's connections.
     afterChange(); showPanel();
     const ro = new ResizeObserver(() => { if (cy && canvas.clientWidth > 0) { cy.resize(); cy.fit(undefined, 30); } }); ro.observe(canvas); cy._ro = ro;
   }

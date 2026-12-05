@@ -84,25 +84,27 @@ def values_sql(link: dict, kind: str, db_type: str) -> str:
 
 
 def neo4j_apply(res: dict, links: list[dict], flt: dict, chosen: dict) -> bool:
-    """Narrow a graph answer in memory (Cypher cannot be rewritten like SQL): nodes of the linked label whose property is
-    not among the chosen values are dropped with the relationships that touch them, and so are table rows that carry such
-    a node. Only "values" filters; returns whether it was applied. Narrowing only - it never adds anything."""
+    """Narrow a graph answer in memory (Cypher cannot be rewritten like SQL) to the chosen nodes and their direct connections: the
+    nodes of the linked label whose property is among the chosen values are kept, with the nodes they are directly connected to
+    and the relationships that touch them; everything else is dropped, and so are table rows that carry a dropped node. An answer
+    with no node of the linked label is left as it is. Only "values" filters; returns whether it was applied. Narrowing only."""
     import json
     if flt.get("kind") != "values" or not chosen.get("values") or not links:
         return False
     want = {str(v) for v in chosen["values"]}
     wanted = {(ln["table"], ln["column"]) for ln in links}
-    def ok(n):
-        for lab, col in wanted:
-            if lab in (n.get("labels") or []) and str((n.get("props") or {}).get(col)) not in want:
-                return False
-        return True
     g = res.get("graph")
     if not g:
         return False
-    drop = {n["id"] for n in g["nodes"] if not ok(n)}
-    g["nodes"] = [n for n in g["nodes"] if n["id"] not in drop]
-    g["rels"] = [r for r in g["rels"] if r["start"] not in drop and r["end"] not in drop]
+    labelled = [n for n in g["nodes"] if any(lab in (n.get("labels") or []) for lab, _ in wanted)]
+    if not labelled:
+        return True
+    picked = {n["id"] for n in labelled if any(lab in (n.get("labels") or []) and str((n.get("props") or {}).get(col)) in want for lab, col in wanted)}
+    near = {r["end"] if r["start"] in picked else r["start"] for r in g["rels"] if r["start"] in picked or r["end"] in picked}
+    keep = picked | near
+    drop = {n["id"] for n in g["nodes"] if n["id"] not in keep}
+    g["nodes"] = [n for n in g["nodes"] if n["id"] in keep]
+    g["rels"] = [r for r in g["rels"] if r["start"] in picked or r["end"] in picked]
     def cell_ok(v):
         if isinstance(v, str) and v[:1] in "{[":
             try:

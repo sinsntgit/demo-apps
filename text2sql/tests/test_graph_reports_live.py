@@ -168,13 +168,18 @@ def test_dashboard_filter_lists_the_values_of_a_graph_property(greport):
 def test_a_filter_narrows_a_graph_answer_in_memory():
     from app import dashfilter
     n = lambda i, name: {"id": i, "labels": ["Person"], "props": {"name": name}}
-    res = {"graph": {"nodes": [n("1", "Ann"), n("2", "Bob"), {"id": "3", "labels": ["Company"], "props": {"name": "Ann"}}],
+    res = {"graph": {"nodes": [n("1", "Ann"), n("2", "Bob"), {"id": "3", "labels": ["Company"], "props": {"name": "Ann"}}, n("4", "Cara"), n("5", "Dev")],
                      "rels": [{"id": "r1", "type": "KNOWS", "start": "1", "end": "2", "props": {}},
-                              {"id": "r2", "type": "WORKS_AT", "start": "1", "end": "3", "props": {}}]},
-           "rows": [['{"id": "1", "labels": ["Person"], "props": {"name": "Ann"}}'], ['{"id": "2", "labels": ["Person"], "props": {"name": "Bob"}}']]}
+                              {"id": "r2", "type": "WORKS_AT", "start": "1", "end": "3", "props": {}},
+                              {"id": "r3", "type": "KNOWS", "start": "2", "end": "4", "props": {}},
+                              {"id": "r4", "type": "KNOWS", "start": "2", "end": "3", "props": {}}]},
+           "rows": [['{"id": "1", "labels": ["Person"], "props": {"name": "Ann"}}'], ['{"id": "2", "labels": ["Person"], "props": {"name": "Bob"}}'],
+                    ['{"id": "4", "labels": ["Person"], "props": {"name": "Cara"}}']]}
     link = [{"source_id": 1, "table": "Person", "column": "name"}]
     assert dashfilter.neo4j_apply(res, link, {"kind": "values"}, {"values": ["Ann"]})
-    assert [x["id"] for x in res["graph"]["nodes"]] == ["1", "3"]          # Bob gone, the company is not a Person
-    assert [r["id"] for r in res["graph"]["rels"]] == ["r2"]
-    assert len(res["rows"]) == 1
+    assert [x["id"] for x in res["graph"]["nodes"]] == ["1", "2", "3"]     # Ann and her direct connections; Cara (Bob's friend) and Dev (alone) go
+    assert [r["id"] for r in res["graph"]["rels"]] == ["r1", "r2"]         # only the relationships that touch Ann
+    assert len(res["rows"]) == 2
+    none = {"graph": {"nodes": [{"id": "9", "labels": ["Company"], "props": {"name": "Acme"}}], "rels": []}, "rows": []}
+    assert dashfilter.neo4j_apply(none, link, {"kind": "values"}, {"values": ["Ann"]}) and len(none["graph"]["nodes"]) == 1   # no Person in it: untouched
     assert not dashfilter.neo4j_apply(res, link, {"kind": "year"}, {"years": [2024]})     # only value filters apply

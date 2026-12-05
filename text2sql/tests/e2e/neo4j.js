@@ -15,6 +15,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
   const cy = fn => page.evaluate(fn);
   const status = () => page.locator('.kg .kg-bar > span.small').last().innerText();
   const clickNode = async (name, opts = {}) => {            // a real mouse click on the drawn node
+    await page.locator('.kg-canvas').last().scrollIntoViewIfNeeded(); await page.waitForTimeout(250);
     const pos = await page.evaluate(n => { const c = document.querySelector('.kg')._cy(); const x = c.nodes().filter(e => e.data('name') === n)[0].renderedPosition(); const r = document.querySelector('.kg-canvas').getBoundingClientRect(); return { x: r.left + x.x, y: r.top + x.y }; }, name);
     if (opts.shift) await page.keyboard.down('Shift');
     await page.mouse.click(pos.x, pos.y, { clickCount: opts.double ? 2 : 1 });
@@ -60,6 +61,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
   });
 
   await step('clicking a relationship shows its type and all its properties', async () => {
+    await page.locator('.kg-canvas').last().scrollIntoViewIfNeeded(); await page.waitForTimeout(250);
     const pos = await page.evaluate(() => { const c = document.querySelector('.kg')._cy(); const e = c.edges().filter(x => x.data('props').how)[0]; const m = e.renderedMidpoint(); const r = document.querySelector('.kg-canvas').getBoundingClientRect(); return { x: r.left + m.x, y: r.top + m.y }; });
     await page.mouse.click(pos.x, pos.y); await page.waitForSelector('.kg-panel summary:has-text("KNOWS")');
     const t = await page.locator('.kg-panel').innerText();
@@ -74,9 +76,11 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await page.locator('.kg').screenshot({ path: `${OUT}/neo4j-multi.png` });
   });
 
-  await step('double-click expands a node with its neighbours; double-click again collapses it', async () => {
+  await step('a click only selects; Expand adds the neighbours of a node and Collapse removes them again', async () => {
     await page.click('.kg button:text-is("Reset")'); await page.waitForTimeout(400);
-    await clickNode('Cara', { double: true });
+    await clickNode('Cara'); await page.waitForTimeout(500);
+    if (await page.evaluate(() => document.querySelector('.kg')._cy().nodes().filter(n => n.data('name') === 'Globex').length) !== 0) throw new Error('a click alone must not expand');
+    await page.click('.kg .kg-bar button:has-text("Expand")');
     await page.waitForFunction(() => document.querySelector('.kg')._cy().nodes().filter(n => n.data('name') === 'Globex').length === 1, null, { timeout: 8000 });
     if (!(await status()).includes('4 nodes')) throw new Error('after expand: ' + await status());
     const lab = n => page.evaluate(x => document.querySelector('.kg')._cy().nodes().filter(e => e.data('name') === x)[0].renderedStyle('background-image'), n).then(u => decodeURIComponent(u.replace(/^.*?utf8,/, '').replace(/"\)?$/, '')).match(/font-weight="700"[^>]*>([^<]*)</)?.[1] ?? '');
@@ -84,7 +88,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await page.locator('.kg-canvas').click({ position: { x: 5, y: 5 } }); await page.click('.kg button:has-text("Collapse")');
     await page.waitForSelector('.toast:has-text("shows a")', { timeout: 5000 });
     await page.locator('.kg').screenshot({ path: `${OUT}/neo4j-expanded.png` });
-    await clickNode('Cara', { double: true });
+    await clickNode('Cara'); await page.click('.kg .kg-bar button:has-text("Collapse")');
     await page.waitForFunction(() => document.querySelector('.kg')._cy().nodes().filter(n => n.data('name') === 'Globex').length === 0, null, { timeout: 8000 });
     if (!(await status()).includes('3 nodes')) throw new Error('after collapse: ' + await status());
   });
@@ -114,7 +118,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await page.locator('.run').last().screenshot({ path: `${OUT}/neo4j-typed.png` });
   });
 
-  await step('the graph opens on the first node and what it touches; a click on a node shows what that node touches; the legend names the colours', async () => {
+  await step('the graph opens on the first node and what it touches; Expand on a selected node shows what it touches; the legend names the colours', async () => {
     const st = () => page.locator('.run').last().locator('.kg-bar > span.small').last().innerText();
     const names = () => page.evaluate(() => document.querySelector('.run:last-child .kg, .kg')._cy && [...document.querySelectorAll('.kg')].pop()._cy().nodes().filter(n => n.style('display') !== 'none').map(n => n.data('name')).sort().join(','));
     await page.waitForFunction(() => { const k = [...document.querySelectorAll('.kg')].pop(); return k && k._cy() && k._cy().nodes().length === 5; });
@@ -122,7 +126,9 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     if (await names() !== 'Acme,Ann') throw new Error('first view shows ' + await names());
     const pos = n => page.evaluate(x => { const k = [...document.querySelectorAll('.kg')].pop(); const p = k._cy().nodes().filter(e => e.data('name') === x)[0].renderedPosition(); const r = k.querySelector('.kg-canvas').getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }, n);
     await page.locator('.run').last().locator('.kg-canvas').scrollIntoViewIfNeeded(); await page.waitForTimeout(700);
-    const p = await pos('Acme'); await page.mouse.move(p.x, p.y); await page.mouse.click(p.x, p.y);
+    const p = await pos('Acme'); await page.mouse.move(p.x, p.y); await page.mouse.click(p.x, p.y); await page.waitForTimeout(600);
+    if ((await st()).startsWith('3 of 5')) throw new Error('a click alone must not expand');
+    await page.locator('.run').last().locator('.kg-bar button:has-text("Expand")').click();
     await page.waitForFunction(() => [...document.querySelectorAll('.kg')].pop()._cy().nodes().filter(n => n.style('display') !== 'none').length === 3, null, { timeout: 8000 });
     if (await names() !== 'Acme,Ann,Bob') throw new Error('after the click: ' + await names());
     const legend = await page.locator('.run').last().locator('.kg-legend').innerText();
@@ -173,7 +179,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${OUT}/neo4j-fullscreen.png` });
     const pos = await page.evaluate(() => { const c = document.querySelector('.maxed .kg')._cy(); const x = c.nodes().filter(e => e.data('name') === 'Cara')[0].renderedPosition(); const r = document.querySelector('.maxed .kg-canvas').getBoundingClientRect(); return { x: r.left + x.x, y: r.top + x.y }; });
-    await page.mouse.click(pos.x, pos.y, { clickCount: 2 }); await page.waitForTimeout(300);
+    await page.mouse.click(pos.x, pos.y); await page.waitForTimeout(300); await page.click('.maxed .kg-bar button:has-text("Expand")');
     await page.waitForFunction(() => document.querySelector('.maxed .kg')._cy().nodes().filter(n => n.data('name') === 'Globex').length === 1, null, { timeout: 8000 });
     await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.maxed'));
   });
