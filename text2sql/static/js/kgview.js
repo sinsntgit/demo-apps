@@ -25,6 +25,19 @@ function propsTable(props) {
     h('tr', {}, h('th', { scope: 'row' }, k), h('td', { class: v => v }, valueText(props[k]) === MASK ? h('span', { class: 'dim', title: 'Masked by policy' }, MASK + ' 🔒') : valueText(props[k]))))));
 }
 
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+/** The node's face (name in bold, "N props", a key and its first property), drawn as a picture so one node can carry three styles of text. */
+function nodeFace(n, mark, dark) {
+  const props = n.data('props') || {}, keys = Object.keys(props), key = keys.includes('id') ? 'id' : (keys[0] || '');
+  const ink = dark ? '#9cc9ef' : '#0b4a6f', dim = dark ? '#a9a8a0' : '#6b7280';
+  const name = esc(short(mark + n.data('name'), 13)), kind = esc(short(n.data('kind'), 13));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200" font-family="Segoe UI,Arial,sans-serif" text-anchor="middle">` +
+    `<text x="100" y="${key ? 92 : 102}" font-size="22" font-weight="700" fill="${ink}">${name}</text>` +
+    `<text x="100" y="${key ? 120 : 128}" font-size="17" fill="${dim}">${keys.length} prop${keys.length === 1 ? '' : 's'}</text>` +
+    (key ? `<g fill="none" stroke="#e0a100" stroke-width="2"><circle cx="${100 - key.length * 4.5 - 12}" cy="147" r="4"/><path d="M${100 - key.length * 4.5 - 8} 150 l8 6 m-3 -2.5 l-2 3 m5 0 l-2 3"/></g><text x="${100 + 6}" y="153" font-size="16" fill="#e0a100">${esc(short(key, 10))}</text>` : '') + `<title>${kind}</title></svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
+
 /** The graph as a picture for the PDF: dark text on white, as drawn on screen (same colours per node type).
  *  `src` = { nodes:[data], edges:[data], pos:{id:{x,y}} | null }; without positions it is laid out here. Off-screen, nothing is shown.
  *  Resolves { url, w, h, legend:[[type, colour]] }. */
@@ -101,8 +114,8 @@ export function graphBlock(run, ctx = {}) {
     return added;
   }
 
-  const relayout = (fit = false) => cy.layout({ name: layoutName, animate: false, fit, padding: 24, randomize: false, nodeDimensionsIncludeLabels: true,
-    ...(layoutName === 'breadthfirst' ? { directed: true, spacingFactor: 1.2 } : {}), ...(layoutName === 'cose' ? { idealEdgeLength: 90, nodeRepulsion: 9000 } : {}) }).run();
+  const relayout = (fit = false) => cy.layout({ name: layoutName, animate: false, fit, padding: 40, randomize: false, nodeDimensionsIncludeLabels: true,
+    ...(layoutName === 'breadthfirst' ? { directed: true, spacingFactor: 1.5 } : {}), ...(layoutName === 'cose' ? { idealEdgeLength: 190, nodeRepulsion: 60000, nodeOverlap: 40, gravity: 0.4 } : {}) }).run();
 
   async function expand(ids) {
     if (!live) return toast('Expanding needs a live connection to the graph.', true);
@@ -265,14 +278,17 @@ export function graphBlock(run, ctx = {}) {
     if (cy || !canvas.isConnected) return;
     if (typeof cytoscape !== 'function') { fill(canvas, h('p', { class: 'banner bad' }, 'The graph library did not load.')); return; }
     const text = getComputedStyle(el).color;
-    const line = theme() === 'dark' ? '#8d8c83' : '#8a8982';
+    const dark = theme() === 'dark', line = dark ? '#8d8c83' : '#8a8982';
     cy = cytoscape({
       container: canvas, boxSelectionEnabled: true, wheelSensitivity: 0.25, minZoom: 0.1, maxZoom: 3,
       elements: [], style: [
-        { selector: 'node', style: { 'background-color': n => colourOf(n.data('kind')), label: n => (live ? (n.hasClass('expanded') ? '− ' : '+ ') : '') + n.data('label'), color: text, 'font-size': 10, 'text-valign': 'bottom', 'text-margin-y': 4, width: 26, height: 26, 'border-width': 2, 'border-color': n => colourOf(n.data('kind')), 'text-wrap': 'ellipsis', 'text-max-width': 90 } },
-        { selector: 'node.expanded', style: { 'border-style': 'double', 'border-width': 5 } },
+        { selector: 'node', style: { shape: 'ellipse', width: 118, height: 118, 'background-color': dark ? '#1c1c1a' : '#ffffff', 'background-image': n => nodeFace(n, live ? (n.hasClass('expanded') ? '− ' : '+ ') : '', dark),
+          'background-fit': 'contain', 'background-clip': 'none', 'background-image-containment': 'over', 'border-width': 2.5, 'border-color': dark ? '#4a4a44' : '#d3d7de', label: '' } },
+        { selector: 'node.expanded', style: { 'border-style': 'double', 'border-width': 6 } },
         { selector: 'node:selected', style: { 'border-color': '#ffb000', 'border-width': 4, 'overlay-opacity': 0 } },
-        { selector: 'edge', style: { width: 1.6, 'line-color': line, 'target-arrow-color': line, 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', label: 'data(label)', 'font-size': 8, color: text, 'text-rotation': 'autorotate', 'text-background-color': theme() === 'dark' ? '#1c1c1a' : '#ffffff', 'text-background-opacity': 0.85, 'text-background-padding': 1 } },
+        { selector: 'edge', style: { width: 1.5, 'line-color': line, 'target-arrow-color': line, 'target-arrow-shape': 'triangle', 'arrow-scale': 1.1, 'curve-style': 'bezier', 'loop-direction': '-90deg', 'loop-sweep': '40deg', label: e => String(e.data('label')).toUpperCase(),
+          'font-size': 10, 'font-weight': 600, 'letter-spacing': 0.6, color: dark ? '#c3c2b7' : '#4b5563', 'text-rotation': 'none', 'text-background-color': dark ? '#222220' : '#ffffff', 'text-background-opacity': 1, 'text-background-shape': 'roundrectangle',
+          'text-background-padding': 4, 'text-border-width': 1, 'text-border-opacity': 1, 'text-border-style': 'solid', 'text-border-color': dark ? '#46463f' : '#cfd4dc' } },
         { selector: 'edge:selected', style: { 'line-color': '#ffb000', 'target-arrow-color': '#ffb000', width: 3 } },
       ] });
     cy.add([...run.graph.nodes.map(n => ({ group: 'nodes', data: nodeData(n) })), ...run.graph.rels.map(r => ({ group: 'edges', data: edgeData(r) }))]);

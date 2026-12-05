@@ -79,7 +79,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await clickNode('Cara', { double: true });
     await page.waitForFunction(() => document.querySelector('.kg')._cy().nodes().filter(n => n.data('name') === 'Globex').length === 1, null, { timeout: 8000 });
     if (!(await status()).includes('4 nodes')) throw new Error('after expand: ' + await status());
-    const lab = n => page.evaluate(x => document.querySelector('.kg')._cy().nodes().filter(e => e.data('name') === x)[0].renderedStyle('label'), n);
+    const lab = n => page.evaluate(x => document.querySelector('.kg')._cy().nodes().filter(e => e.data('name') === x)[0].renderedStyle('background-image'), n).then(u => decodeURIComponent(u.replace(/^.*?utf8,/, '').replace(/"\)?$/, '')).match(/font-weight="700"[^>]*>([^<]*)</)?.[1] ?? '');
     if (!(await lab('Cara')).startsWith('− ') || !(await lab('Ann')).startsWith('+ ')) throw new Error('markers: ' + await lab('Cara') + ' / ' + await lab('Ann'));
     await page.locator('.kg-canvas').click({ position: { x: 5, y: 5 } }); await page.click('.kg button:has-text("Collapse")');
     await page.waitForSelector('.toast:has-text("shows a")', { timeout: 5000 });
