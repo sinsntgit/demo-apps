@@ -399,7 +399,7 @@ function overviewCard(ctx, g, explorer) {
   const node = id => ov.nodes.find(x => x.id === id);
   const whole = () => {
     fill(body, h('div', { class: 'stack' }, h('p', { class: 'small muted', style: 'margin:0' }, 'Each box is a class with how many records it holds; each line a relationship with how many links.' + (explorer ? ' Click a box to list its records below.' : '')),
-      diagram(ov, { maxHeight: 460, onNode: explorer ? nd => explorer.showClass(nd.id) : null })));
+      diagram(ov, { maxHeight: 640, onNode: explorer ? nd => explorer.showClass(nd.id) : null })));
   };
   // step by step: start from one class and open the classes around it; every level stays on the picture
   const stepwise = (startId) => {

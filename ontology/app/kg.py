@@ -1358,5 +1358,9 @@ def overview(c: dict, rec) -> dict | None:
                     c2["properties"].append({**p, "id": f"{p['id']}__to_{k}", "range": k})
                     props.append(f"{p['id']}__to_{k}")
     spec = layout.relations(c2, ids, prop_ids=props, attrs=False)
+    maps = {m["class"]: m for m in (rec.mapping or {}).get("maps", [])}
+    extra = {k: {"records": st["classes"][k], "key": (maps.get(k) or {}).get("key", ""),
+                 "props": sum(1 for p in c["properties"] if p["kind"] == "data" and (p["domain"] == k or p["domain"] in onto.ancestors(ix, k)))} for k in ids}
+    layout.circles(spec, extra)
     spec["kind"] = "overview"
     return spec

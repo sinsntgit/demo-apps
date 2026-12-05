@@ -90,7 +90,7 @@ modules, hash routes. Run: `python -m uvicorn app.main:app --port 8000`.
 | `static/js/library.js`, `sources.js` | Library, folder access, import, New ontology wizard; file/folder picker, upload, database form. |
 | `static/js/workspace.js` | One ontology: header, AI menu, job progress, Overview, Standards, Sources, Versions. |
 | `static/js/editor.js` | Diagram editor, class / property forms, tables, Use cases, Test bed, Quality & reasoning. |
-| `static/js/diagram.js` | SVG renderer for a layout spec (zoom, pan, click). |
+| `static/js/diagram.js` (the knowledge graph overview uses the round-node style, `layout.circles`) | SVG renderer for a layout spec (zoom, pan, click). |
 | `static/js/kgtree.js` | The record tree (`recordTree`): starts from one record, `GET /graph/neighbours` (`kg.neighbours`: linked records grouped by relationship, a link already shown by its inverse left out) fills a tick-list; its own tidy layout feeds `diagram()`. |
 | `static/js/kg.js` | Knowledge graph tab (status, mapping list and form, coverage, query console); `resultView` is reused by the test bed. |
 | `static/js/templates.js` | Pre-built library screen: filter, preview, copy (optionally with an AI instruction), tick several and combine them (`library.combine`, `POST /api/templates/combine`; clashing names are prefixed, nothing dropped). |

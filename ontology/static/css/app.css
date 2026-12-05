@@ -343,3 +343,16 @@ table.changes td { vertical-align: top; } table.changes tr.dim td { opacity: .6;
 .pickbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; font-size: 13px; }
 .pickbar .chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 4px 2px 9px; border: 1px solid var(--accent); border-radius: 99px; background: var(--surface-2); }
 .pickbar .chip button { border: 0; background: none; cursor: pointer; font-size: 15px; line-height: 1; color: var(--text-3); padding: 0 4px; }
+
+/* the graph look of the knowledge graph overview: round nodes, label pills */
+:root { --neo-ink: #0b4a6f; --neo-line: #b4bcc7; --neo-pill: #6b7685; --neo-key: #e0a21a; }
+:root[data-theme="dark"] { --neo-ink: #9fd0f2; --neo-line: #5b6572; --neo-pill: #a9b3c0; --neo-key: #f0b84a; }
+.dg-neosvg { background: var(--surface); }
+.dg-neosvg .dg-edge { stroke: var(--neo-line); stroke-width: 2; } .dg-neosvg .dg-m-rel { fill: var(--neo-line); }
+.dg-neo circle { fill: var(--surface); stroke: var(--neo-line); stroke-width: 3; transition: stroke .12s; }
+.dg-neo.click { cursor: pointer; } .dg-neo.click:hover circle { stroke: var(--accent); }
+.dg-neo.sel circle, .dg-neo.pick circle { stroke: var(--accent); stroke-width: 4; }
+.dg-neo-name { font-size: 14px; font-weight: 700; fill: var(--neo-ink); }
+.dg-neo-sub { font-size: 12px; fill: var(--text-3); } .dg-neo-key { font-size: 11px; fill: var(--neo-key); }
+.dg-pill rect { fill: var(--surface); stroke: var(--neo-line); stroke-width: 1.4; }
+.dg-pill text { font-size: 11px; font-weight: 600; letter-spacing: .03em; fill: var(--neo-pill); }

@@ -30,11 +30,39 @@ export function diagram(spec, opts = {}) {
   const nodes = Object.fromEntries(spec.nodes.map(n => [n.id, n]));
   const marker = (name, cls) => s('marker', { id: `${id}-${name}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
     s('path', { d: 'M0,0 L10,5 L0,10 z', class: cls }));
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'dg-svg', role: 'img', 'aria-label': 'Ontology diagram' },
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'dg-svg' + (spec.nodes[0]?.r != null ? ' dg-neosvg' : ''), role: 'img', 'aria-label': 'Ontology diagram' },
     s('defs', {}, marker('rel', 'dg-m-rel'), marker('gap', 'dg-m-gap'), marker('sub', 'dg-m-sub')));
   const gEdges = s('g', {}), gLabels = s('g', {}), gNodes = s('g', {});
   svg.append(gEdges, gLabels, gNodes);
 
+  // the "graph" look (round nodes, label pills): used for the knowledge graph overview
+  const neo = spec.nodes.length > 0 && spec.nodes[0].r != null;
+  const has = new Set(spec.edges.map(e => e.a + '>' + e.b));
+  function drawNeoEdge(e, a, b) {
+    const sub = e.style.endsWith('sub');
+    if (sub) [a, b] = [b, a];
+    let d, lx, ly;
+    if (a === b) {                                                          // a relationship from a class to itself: a loop above the circle
+      const r = a.r, x = a.x, y = a.y - r;
+      d = `M${x - r * 0.45},${y + r * 0.1} C${x - r * 1.0},${y - r * 1.5} ${x + r * 1.0},${y - r * 1.5} ${x + r * 0.45},${y + r * 0.1}`;
+      lx = x; ly = y - r * 1.05;
+    } else {
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+      const bend = has.has(e.b + '>' + e.a) ? 26 : 0;                       // two links in opposite directions do not lie on one line
+      const nx = -uy * bend, ny = ux * bend;
+      const ax = a.x + ux * a.r + nx * 0.4, ay = a.y + uy * a.r + ny * 0.4, bx = b.x - ux * (b.r + 3) + nx * 0.4, by = b.y - uy * (b.r + 3) + ny * 0.4;
+      const cx = (a.x + b.x) / 2 + nx * 2, cy = (a.y + b.y) / 2 + ny * 2;
+      d = bend ? `M${ax},${ay} Q${cx},${cy} ${bx},${by}` : `M${ax},${ay} L${bx},${by}`;
+      lx = bend ? (ax + 2 * cx + bx) / 4 : (ax + bx) / 2; ly = bend ? (ay + 2 * cy + by) / 4 : (ay + by) / 2;
+    }
+    gEdges.append(s('path', { d, class: `dg-edge dg-rel${sub ? ' dashed' : ''}`, 'marker-end': `url(#${id}-rel)` }));
+    if (e.label) {
+      const w = e.label.length * 6.9 + 18;
+      const pill = s('g', { class: 'dg-pill' }, s('rect', { x: lx - w / 2, y: ly - 11, width: w, height: 22, rx: 4 }),
+        s('text', { x: lx, y: ly + 4, 'text-anchor': 'middle' }, e.label));
+      gLabels.append(pill);
+    }
+  }
   for (const e of spec.edges) {
     let a = nodes[e.a], b = nodes[e.b];
     if (spec.kind === 'hierarchy') {
@@ -42,6 +70,7 @@ export function diagram(spec, opts = {}) {
       gEdges.append(s('path', { d: `M${x1},${a.y} H${mid} V${b.y} H${x2}`, class: 'dg-tree' }));
       continue;
     }
+    if (neo) { drawNeoEdge(e, a, b); continue; }
     const gap = e.style.startsWith('gap'), sub = e.style.endsWith('sub');
     if (sub) [a, b] = [b, a];                                  // "is a kind of": the arrow points at the parent
     const kind = gap ? 'gap' : sub ? 'sub' : 'rel';
@@ -70,6 +99,19 @@ export function diagram(spec, opts = {}) {
     }
   }
   for (const n of spec.nodes) {
+    if (neo) {
+      const g = s('g', { class: `dg-node dg-neo${opts.selected === n.id ? ' sel' : ''}${opts.picked?.has(n.id) ? ' pick' : ''}${opts.onNode ? ' click' : ''}`, 'data-id': n.id },
+        s('title', {}, `${n.lines.join(' ')}${n.records != null ? ' — ' + n.records.toLocaleString() + ' records' : ''}`),
+        s('circle', { cx: n.x, cy: n.y, r: n.r }));
+      const rows = [...n.lines.map(t => ({ t, c: 'dg-neo-name' })), n.records != null ? { t: n.records.toLocaleString() + (n.records === 1 ? ' record' : ' records'), c: 'dg-neo-sub' } : null,
+        n.props ? { t: n.props + ' props', c: 'dg-neo-sub' } : null].filter(Boolean);
+      const lh = 16, y0 = n.y - ((rows.length - 1) * lh) / 2 - (n.key ? 7 : 0);
+      rows.forEach((r, i) => g.append(s('text', { x: n.x, y: y0 + i * lh + 4, class: r.c, 'text-anchor': 'middle' }, r.t)));
+      if (n.key) g.append(s('text', { x: n.x, y: y0 + rows.length * lh + 6, class: 'dg-neo-key', 'text-anchor': 'middle' }, '⚷ ' + (n.key.length > 14 ? n.key.slice(0, 13) + '…' : n.key)));
+      if (opts.onNode) g.addEventListener('click', ev => { ev.stopPropagation(); opts.onNode(n, ev); });
+      gNodes.append(g);
+      continue;
+    }
     const cls = `dg-node s-${n.style}${n.group >= 0 && n.style !== 'gap' && n.style !== 'dim' ? ' g' + (n.group % 9) : ''}${opts.selected === n.id ? ' sel' : ''}${opts.picked?.has(n.id) ? ' pick' : ''}${opts.onNode && n.style !== 'root' ? ' click' : ''}`;
     const top = n.attrs.length ? n.y - n.h / 2 + 15 : n.y;
     const g = s('g', { class: cls, 'data-id': n.id },
@@ -96,8 +138,12 @@ export function diagram(spec, opts = {}) {
     onscroll: () => { keep.left = scroller.scrollLeft; keep.top = scroller.scrollTop; } }, svg);
   let zoom = 1;
   const apply = () => { svg.style.width = W * zoom + 'px'; svg.style.height = H * zoom + 'px'; pct.textContent = Math.round(zoom * 100) + '%'; };
-  const set = z => { zoom = Math.max(0.25, Math.min(2.5, z)); keep.zoom = zoom; apply(); };
-  const fit = () => { const w = scroller.clientWidth - 4; set(w > 0 ? Math.min(1, Math.max(0.3, w / W)) : 1); };
+  const set = z => { zoom = Math.max(neo ? 0.12 : 0.25, Math.min(2.5, z)); keep.zoom = zoom; apply(); };
+  const fit = () => {
+    const w = scroller.clientWidth - 4;
+    if (neo) { const hh = (isMax() ? window.innerHeight - 160 : opts.maxHeight || 640) - 4; set(w > 0 ? Math.min(1, Math.max(0.15, Math.min(w / W, hh / H))) : 1); return; }
+    set(w > 0 ? Math.min(1, Math.max(0.3, w / W)) : 1);
+  };
   const pct = h('span', { class: 'small dim', style: 'min-width:38px;text-align:center' });
   // maximise: the target fills the window; Esc or the button restores it
   const target = () => opts.maxTarget || el;

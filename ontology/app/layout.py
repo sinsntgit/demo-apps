@@ -191,6 +191,105 @@ def relations(c: dict, class_ids: list, prop_ids: list | None = None, attrs: boo
             "height": tall + PAD * 2, "legend": _legend(c, used)}
 
 
+def circles(spec: dict, extra: dict | None = None, r: int = 66) -> dict:
+    """Re-lays a `relations` picture as a graph in the style of Neo4j's data modeler: round nodes placed by a force layout,
+    relationships as lines with a label pill. `extra[class id]` = {"records": n, "props": n, "key": "col"}. Deterministic."""
+    import math
+    extra = extra or {}
+    nodes = spec["nodes"]
+    n = len(nodes)
+    if not n:
+        return spec
+    idx = {x["id"]: i for i, x in enumerate(nodes)}
+    pairs = {(idx[e["a"]], idx[e["b"]]) for e in spec["edges"] if e["a"] in idx and e["b"] in idx and e["a"] != e["b"]}
+    deg = [0] * n
+    for a, b in pairs:
+        deg[a] += 1
+        deg[b] += 1
+    K = 2 * r + 64
+    live = [i for i in range(n) if deg[i]]                                              # classes with a link; the rest are set in a row below
+    order = sorted(live, key=lambda i: -deg[i])
+    m = max(len(live), 1)
+    ring = max(K, m * (2 * r + 30) / (2 * math.pi))
+    pos = [[0.0, 0.0] for _ in range(n)]
+    for k, i in enumerate(order):
+        ang = 2 * math.pi * k / m
+        pos[i] = [ring * math.cos(ang), ring * math.sin(ang)]
+    for step in range(600):
+        t = 40 * (1 - step / 600) + 0.5
+        force = [[0.0, 0.0] for _ in range(n)]
+        for a_ in range(len(live)):
+            for b_ in range(a_ + 1, len(live)):
+                i, j = live[a_], live[b_]
+                dx, dy = pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]
+                d = max(math.hypot(dx, dy), 1.0)
+                f = 0.7 * K * K / d
+                force[i][0] += dx / d * f; force[i][1] += dy / d * f
+                force[j][0] -= dx / d * f; force[j][1] -= dy / d * f
+        for a, b in pairs:
+            dx, dy = pos[a][0] - pos[b][0], pos[a][1] - pos[b][1]
+            d = max(math.hypot(dx, dy), 1.0)
+            f = d * d / K
+            force[a][0] -= dx / d * f; force[a][1] -= dy / d * f
+            force[b][0] += dx / d * f; force[b][1] += dy / d * f
+        for i in live:
+            force[i][0] -= pos[i][0] * 0.08; force[i][1] -= pos[i][1] * 0.08          # a little pull to the middle keeps separate parts together
+            m = math.hypot(*force[i]) or 1.0
+            pos[i][0] += force[i][0] / m * min(m, t); pos[i][1] += force[i][1] / m * min(m, t)
+    for _ in range(80):                                                                  # never let two circles touch
+        moved = False
+        for a_ in range(len(live)):
+            for b_ in range(a_ + 1, len(live)):
+                i, j = live[a_], live[b_]
+                dx, dy = pos[j][0] - pos[i][0], pos[j][1] - pos[i][1]
+                d = math.hypot(dx, dy) or 0.01
+                if d < 2 * r + 36:
+                    push = (2 * r + 36 - d) / 2
+                    pos[i][0] -= dx / d * push; pos[i][1] -= dy / d * push
+                    pos[j][0] += dx / d * push; pos[j][1] += dy / d * push
+                    moved = True
+        if not moved:
+            break
+    alone = [i for i in range(n) if not deg[i]]
+    if live:
+        base_y = max(pos[i][1] for i in live) + 2 * r + 80
+        left = min(pos[i][0] for i in live)
+    else:
+        base_y, left = 0.0, 0.0
+    for k, i in enumerate(alone):
+        pos[i] = [left + k * (2 * r + 36), base_y]
+    pad = r + 60
+    minx, miny = min(p[0] for p in pos), min(p[1] for p in pos)
+    maxx, maxy = max(p[0] for p in pos), max(p[1] for p in pos)
+
+    def wrap(text: str) -> list:
+        words, lines = text.split(), []
+        for w in words:
+            if lines and len(lines[-1]) + 1 + len(w) <= 14:
+                lines[-1] += " " + w
+            else:
+                lines.append(w)
+        return lines[:3]
+    for i, nd in enumerate(nodes):
+        x = extra.get(nd["id"], {})
+        name = nd["label"].rsplit(" · ", 1)[0]
+        nd.update({"x": pos[i][0] - minx + pad, "y": pos[i][1] - miny + pad, "w": 2 * r, "h": 2 * r, "r": r, "lines": wrap(name),
+                   "records": x.get("records"), "props": x.get("props"), "key": x.get("key", ""), "attrs": []})
+    import re
+    for e in spec["edges"]:
+        parts = []
+        for q in (e["label"] or "").split(", ")[:2]:
+            m = re.fullmatch(r"(.*?)\s*\(([\d,]+)\)", q)
+            base, cnt = (m.group(1), m.group(2)) if m else (q, "")
+            name = re.sub(r"[^A-Za-z0-9]+", "_", base).strip("_").upper()
+            if name:
+                parts.append(name + (f" ({cnt})" if cnt else ""))
+        e["label"] = ", ".join(parts)
+        e.pop("cx", None); e.pop("cy", None)
+    spec.update({"kind": "graph", "width": maxx - minx + 2 * pad, "height": maxy - miny + 2 * pad, "legend": []})
+    return spec
+
+
 def module_map(c: dict, module: str) -> dict:
     """A module's classes, their relationships, and the classes of other modules they link to (dimmed)."""
     own = [k["id"] for k in c["classes"] if k["module"] == module]
