@@ -267,12 +267,17 @@ def circles(spec: dict, extra: dict | None = None, r: int = 66) -> dict:
             pos[i][0] *= f; pos[i][1] *= f
     alone = [i for i in range(n) if not deg[i]]
     if live:
-        base_y = max(pos[i][1] for i in live) + 2 * r + 80
-        left = min(pos[i][0] for i in live)
+        left, right = min(pos[i][0] for i in live), max(pos[i][0] for i in live)
+        top, bottom = min(pos[i][1] for i in live), max(pos[i][1] for i in live)
     else:
-        base_y, left = 0.0, 0.0
+        left = right = top = bottom = 0.0
+    step = 2 * r + 36                                                                    # classes without links: a column beside the graph, level with it
+    per = max(1, int((bottom - top) // step) + 1)
+    cols = -(-len(alone) // per) if alone else 0
     for k, i in enumerate(alone):
-        pos[i] = [left + k * (2 * r + 36), base_y]
+        col, row = divmod(k, per)
+        in_col = min(per, len(alone) - col * per)
+        pos[i] = [right + 2 * r + 80 + col * step, (top + bottom) / 2 + (row - (in_col - 1) / 2) * step]
     pad = r + 60
     minx, miny = min(p[0] for p in pos), min(p[1] for p in pos)
     maxx, maxy = max(p[0] for p in pos), max(p[1] for p in pos)
