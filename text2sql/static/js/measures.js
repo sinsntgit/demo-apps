@@ -48,8 +48,8 @@ export async function measuresTab(el, connId) {
     const area = (val, ph, rows = 2) => h('textarea', { rows, placeholder: ph || '' }, val || '');
     const f = {
       key: inp(v.key, 'net_sales'), name: inp(v.name, 'Net sales'), description: area(v.description), formula: area(v.formula, 'Gross sales minus trade discounts, excluding GST.'),
-      sql_expression: area(v.sql_expression, 'SUM(invoice_lines.net_amount)', 3), columns: inp(v.columns.join(', '), 'net_sales, sales_net'),
-      source_fields: inp(v.source_fields.join(', '), 'invoice_lines.net_amount'), grain: inp(v.grain, 'invoice line'), date_basis: inp(v.date_basis, 'invoice date'),
+      sql_expression: area(v.sql_expression, data.language === 'Cypher' ? 'sum(Transaction.amount)' : 'SUM(invoice_lines.net_amount)', 3), columns: inp(v.columns.join(', '), 'net_sales, sales_net'),
+      source_fields: inp(v.source_fields.join(', '), data.language === 'Cypher' ? 'Transaction.amount' : 'invoice_lines.net_amount'), grain: inp(v.grain, 'invoice line'), date_basis: inp(v.date_basis, 'invoice date'),
       exclusions: area(v.exclusions), owner: inp(v.owner, 'Finance'),
       open: area(v.assumptions.filter(a => a.status !== 'decided').map(a => a.text).join('\n'), 'One per line, e.g. Does net sales deduct returns?', 3),
       decided: area(v.assumptions.filter(a => a.status === 'decided').map(a => a.text).join('\n'), 'One per line, with the decision', 2),
@@ -63,7 +63,7 @@ export async function measuresTab(el, connId) {
       h('div', { class: 'grid2' }, field('Name', f.name), field('Key', f.key, 'used to name result columns')),
       field('Formula', f.formula, 'in business words, exactly as agreed'), field('Description', f.description),
       h('div', { class: 'grid2' }, field('Unit', unit), field('Adding up', agg)),
-      field('How to compute it in SQL', f.sql_expression, 'given to the AI'),
+      field(`How to compute it in ${data.language || 'SQL'}`, f.sql_expression, data.language === 'Cypher' ? 'one Cypher expression written as Label.property, given to the AI' : 'given to the AI'),
       expressionBuilder(connId, f.sql_expression, f.source_fields),
       h('div', { class: 'grid2' }, field('Result columns that carry it', f.columns, 'comma-separated'), field('Source fields', f.source_fields, 'comma-separated')),
       h('div', { class: 'grid2' }, field('Grain', f.grain), field('Date basis', f.date_basis)),
@@ -142,7 +142,7 @@ export async function measuresTab(el, connId) {
   await draw();
 }
 
-// The expression builder under “How to compute it in SQL”: the data model's fields, the functions of its database and the operators,
+// The expression builder under “How to compute it in SQL / Cypher”: the data model's fields, the functions of its database and the operators,
 // each inserted at the cursor (a … placeholder is selected, so the next click or typing fills it); ✓ Check reads the expression and
 // ▶ Try on the data computes it over the rows you may see. Nothing here is sent to the AI.
 function expressionBuilder(connId, ta, sourceFields) {
@@ -179,7 +179,7 @@ function expressionBuilder(connId, ta, sourceFields) {
           cols.map(c => h('button', { class: 'xb-item', type: 'button', title: `Insert ${t.name}.${c.name}`, onclick: () => insert(`${t.name}.${c.name}`) }, c.name, h('span', { class: 'dim' }, ' ' + (c.type || '').toLowerCase())))) : null; })); };
     search.oninput = paint; paint();
     const groups = [...new Set(b.functions.map(x => x.group))];
-    fill(box, h('div', { class: 'small dim', style: 'margin-bottom:6px' }, `Click to insert at the cursor. Functions are those of ${b.database}; the next … is selected so the field you click goes there. Write each field with its table.`),
+    fill(box, h('div', { class: 'small dim', style: 'margin-bottom:6px' }, `Click to insert at the cursor. Functions are those of ${b.database}; the next … is selected so the field you click goes there. ${b.language === 'Cypher' ? 'Write each property with its label (or relationship type), for example Transaction.amount.' : 'Write each field with its table.'}`),
       h('div', { class: 'xb-grid' },
         h('div', {}, h('div', { class: 'xb-h' }, 'Fields'), search, fields),
         h('div', {}, h('div', { class: 'xb-h' }, 'Functions'), h('div', { class: 'xb-list' }, groups.map(g => h('div', {}, h('div', { class: 'small dim', style: 'margin-top:4px' }, g),

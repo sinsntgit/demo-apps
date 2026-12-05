@@ -10,7 +10,7 @@ import re
 from sqlalchemy import select
 
 from .db import now
-from .models import BusinessMeasure, BusinessMeasureVersion
+from .models import BusinessMeasure, BusinessMeasureVersion, Connection
 
 AGGREGATIONS = {"additive": "can be added up across rows and periods",
                 "semi_additive": "a balance: can be added up across customers or categories, never across dates",
@@ -75,11 +75,16 @@ def prompt_section(db, conn_id: int) -> str:
     ms = approved(db, conn_id)
     if not ms:
         return ""
+    conn = db.get(Connection, conn_id)
+    cypher = conn is not None and conn.db_type == "neo4j"
     lines = ["## Business measures (approved definitions - use exactly these when the question asks for one; name result columns with the key)"]
+    if cypher:
+        lines.append("(The Cypher expressions write Label.property for that property of the nodes - or relationships - with that label: match the "
+                     "pattern yourself and use your own variable in place of the label.)")
     for m in ms:
         bits = [f"- {m['key']} ({m['name']}): {m['formula']}"]
         if m.get("sql_expression"):
-            bits.append(f"  SQL: {m['sql_expression']}")
+            bits.append(f"  {'Cypher' if cypher else 'SQL'}: {m['sql_expression']}")
         if m.get("date_basis"):
             bits.append(f"  Date basis: {m['date_basis']}")
         if m.get("exclusions"):
@@ -171,10 +176,38 @@ _DATES = {
 }
 
 
+_CYPHER_FUNCS = [
+    ("Totals", "sum", "sum(…)", "Adds up a property"), ("Totals", "count", "count(…)", "Counts nodes or relationships (or values that are not blank)"),
+    ("Totals", "count DISTINCT", "count(DISTINCT …)", "Counts different values"), ("Totals", "avg", "avg(…)", "Average - only for rates and prices"),
+    ("Totals", "min", "min(…)", "Smallest value"), ("Totals", "max", "max(…)", "Largest value"),
+    ("Totals", "median", "percentileDisc(…, 0.5)", "The middle value"), ("Totals", "stDev", "stDev(…)", "Standard deviation"),
+    ("Conditions", "CASE", "CASE WHEN … THEN … ELSE 0 END", "A value that depends on a condition"),
+    ("Conditions", "sum if", "sum(CASE WHEN … THEN 1 ELSE 0 END)", "Counts only the rows that meet a condition"),
+    ("Conditions", "coalesce", "coalesce(…, 0)", "Treats a blank as the second value"),
+    ("Conditions", "Safe ratio", "100.0 * sum(…) / CASE WHEN sum(…) = 0 THEN null ELSE sum(…) END", "A percentage that never divides by zero (Cypher has no NULLIF)"),
+    ("Numbers", "round", "round(…, 2)", "Rounds to 2 decimals"), ("Numbers", "abs", "abs(…)", "Drops the minus sign"),
+    ("Numbers", "toFloat", "toFloat(…)", "Makes the value a decimal number"), ("Numbers", "toInteger", "toInteger(…)", "Makes the value a whole number"),
+    ("Text", "toUpper", "toUpper(…)", "Capital letters"), ("Text", "trim", "trim(…)", "Removes spaces at either end"),
+    ("Dates", "date.truncate", "date.truncate('month', …)", "Start of the month (or 'year', 'quarter', 'week')"), ("Dates", "year", "(…).year", "Year of a date (also .month, .day)"),
+    ("Dates", "date()", "date()", "Today"), ("Dates", "duration.inDays", "duration.inDays(…, …).days", "Days between two dates"),
+    ("Dates", "30 days ago", "date() - duration({days: 30})", "30 days ago"),
+]
+
+
+def is_graph(conn) -> bool:
+    return getattr(conn, "db_type", "") == "neo4j"
+
+
 def builder(conn) -> dict:
     """What the expression builder offers for this data model: its tables and fields (names and types only) and the functions of
     its database, each with the text inserted at the cursor."""
     from . import connectors
+    if is_graph(conn):                                     # a graph: node labels and relationship types with their properties, Cypher functions
+        return {"database": "Cypher (Neo4j)", "language": "Cypher",
+                "tables": [{"name": t["name"], "columns": [{"name": c["name"], "type": c.get("type") or ""} for c in t["columns"]],
+                            "kind": t.get("type") or "node"} for t in (conn.schema_json or {}).get("tables", [])],
+                "functions": [{"group": g, "name": n, "insert": i, "help": d} for g, n, i, d in _CYPHER_FUNCS],
+                "operators": ["+", "-", "*", "/", "%", "(", ")", "=", "<>", ">", "<", "AND", "OR", "NOT", "IN […]", "IS NULL", "'text'"]}
     dialect = connectors.SQLGLOT_DIALECT.get(conn.db_type, "duckdb")
     funcs = [{"group": g, "name": n, "insert": i, "help": d} for g, n, i, d in _COMMON]
     funcs += [{"group": "Dates", "name": n, "insert": i, "help": d} for n, i, d in _DATES.get(dialect, _DATES["duckdb"])]
@@ -192,6 +225,8 @@ def check_expression(conn, expression: str) -> dict:
     import sqlglot
     from sqlglot import exp
     from . import connectors, graph
+    if is_graph(conn):
+        return check_cypher(conn, expression)
     text = (expression or "").strip().rstrip(";")
     if not text:
         return {"ok": False, "problems": ["Write an expression first."], "warnings": [], "fields": [], "tables": []}
@@ -230,11 +265,101 @@ def check_expression(conn, expression: str) -> dict:
             "sql": sel[0].this.sql(dialect=dialect) if len(sel) == 1 else text}
 
 
+_CYPHER_AGG = {"sum", "count", "avg", "min", "max", "collect", "percentiledisc", "percentilecont", "stdev", "stdevp"}
+_CYPHER_CLAUSES = {"match", "optional", "return", "with", "unwind", "where", "union", "order", "limit", "skip", "call", "yield"}
+_CYPHER_NAMESPACES = {"date", "datetime", "localdatetime", "time", "localtime", "duration", "point", "vector"}
+
+
+def check_cypher(conn, expression: str) -> dict:
+    """The Cypher counterpart of check_expression: one aggregate expression over `Label.property` references (a node label or a
+    relationship type, a dot, a property - the same shape as table.field), checked against the synced graph model and the read-only
+    Cypher guard. Text only: nothing is run here."""
+    from . import cypherguard
+    text = (expression or "").strip().rstrip(";")
+    empty = {"ok": False, "warnings": [], "fields": [], "tables": []}
+    if not text:
+        return {**empty, "problems": ["Write an expression first."]}
+    if "…" in text:
+        return {**empty, "problems": ["Replace each … with a property or a value."]}
+    try:
+        toks = cypherguard._tokens(text)
+        cypherguard.check("RETURN " + text + " AS value")
+    except cypherguard.CypherBlocked as e:
+        return {**empty, "problems": [str(e)]}
+    problems = []
+    if any(k == "word" and v.lower() in _CYPHER_CLAUSES and not (i and toks[i - 1] == ("punct", ".")) for i, (k, v) in enumerate(toks)):
+        problems.append("Write one expression, such as sum(Transaction.amount), not a whole query (no MATCH, WHERE or RETURN).")
+    model = {t["name"].lower(): t for t in (conn.schema_json or {}).get("tables", [])}
+    fields, used, aggregated = [], [], False
+    for i, (k, v) in enumerate(toks):
+        if k not in ("word", "name"):
+            continue
+        prev = toks[i - 1] if i else ("", "")
+        nxt = toks[i + 1] if i + 1 < len(toks) else ("", "")
+        if prev == ("punct", "."):
+            continue
+        if k == "word" and nxt == ("punct", "(") and v.lower() in _CYPHER_AGG:
+            aggregated = True
+        t = model.get(v.lower())
+        if nxt == ("punct", ".") and i + 2 < len(toks) and toks[i + 2][0] in ("word", "name"):
+            prop, after = toks[i + 2][1], toks[i + 3] if i + 3 < len(toks) else ("", "")
+            if v.lower() in _CYPHER_NAMESPACES and (after == ("punct", "(") or t is None):
+                continue                                                   # date.truncate(...), duration.inDays(...)
+            if t is None:
+                problems.append(f"There is no node label or relationship type {v} in this graph." if v.lower() not in {"n", "a", "b", "r", "t", "c", "m"}
+                                else f"Write each property with its label, e.g. Transaction.amount (not {v}.{prop}) - there is no pattern variable here.")
+                continue
+            name = next((c["name"] for c in t["columns"] if c["name"].lower() == prop.lower()), None)
+            if not name:
+                problems.append(f"{t['name']}.{prop} is not a property of {t['name']} in this graph.")
+                continue
+            f = f"{t['name']}.{name}"
+            if f not in fields:
+                fields.append(f)
+            if t["name"] not in used:
+                used.append(t["name"])
+        elif t is not None and not (prev[0] == "punct" and prev[1] in "{") and nxt != ("punct", ":"):
+            if t["name"] not in used:                                      # count(Transaction): the nodes of that label
+                used.append(t["name"])
+    warnings = [] if aggregated else ["There is no total (sum, count, avg…): a measure is usually a total over many nodes or relationships."]
+    return {"ok": not problems, "problems": problems, "warnings": warnings, "fields": fields, "tables": sorted(used), "sql": text}
+
+
+def _cypher_trial(conn, checked: dict) -> str | None:
+    """`MATCH <the pattern> RETURN <the expression> AS value`: one label, one relationship type, or two labels with a relationship
+    type between them (either direction). Anything else cannot be tried without guessing a pattern."""
+    import re
+    names = checked["tables"]
+    model = {t["name"]: t for t in (conn.schema_json or {}).get("tables", [])}
+    q = lambda n: "`" + n.replace("`", "``") + "`"
+    kinds = [(model.get(n) or {}).get("type") for n in names]
+
+    def substitute(mapping: dict) -> str:
+        out = checked["sql"]
+        for label, var in mapping.items():
+            out = re.sub(rf"(?<![\w.`]){re.escape(label)}(?![\w`])", var, out, flags=re.I)
+        return out
+    if len(names) == 1 and kinds == ["node"]:
+        return f"MATCH (a:{q(names[0])}) RETURN {substitute({names[0]: 'a'})} AS value"
+    if len(names) == 1 and kinds == ["relationship"]:
+        return f"MATCH ()-[a:{q(names[0])}]->() RETURN {substitute({names[0]: 'a'})} AS value"
+    if len(names) == 2 and kinds == ["node", "node"]:
+        raw = (conn.schema_json or {}).get("graph") or {}
+        for r in raw.get("relationship_types", []):
+            for j in r.get("joins", []):
+                for x, y in ((names[0], names[1]), (names[1], names[0])):
+                    if (j["from"], j["to"]) == (x, y):
+                        return f"MATCH (a:{q(x)})-[:{q(r['type'])}]->(b:{q(y)}) RETURN {substitute({x: 'a', y: 'b'})} AS value"
+    return None
+
+
 def trial_sql(db, conn, checked: dict) -> str | None:
     """A query that computes the expression over its table - or two tables joined by a confirmed join - or None when its tables
     cannot be joined that simply. The query is run like any other (guard, the person's data filters, masking)."""
     from sqlalchemy import select as sa_select
     from .models import GraphEdge
+    if is_graph(conn):
+        return _cypher_trial(conn, checked)
     t = checked["tables"]
     if len(t) == 1:
         return f"SELECT {checked['sql']} AS value FROM {t[0]}"
@@ -267,17 +392,53 @@ notes (cancelled documents, returns, taxes); do not repeat the existing measures
 documentation does not settle. Measures the schema cannot support are left out."""
 
 
+SUGGEST_SYSTEM_CYPHER = """You are a finance and business-intelligence analyst. You propose the business measures (KPI definitions) that a
+company in the industry {industry} would track, using ONLY the node labels, relationship types and properties of the graph below.
+You never see data.
+
+Return JSON only: {{"measures": [{{"key": "snake_case_key", "name": "Short name", "formula": "the definition in business words",
+"sql_expression": "one Cypher aggregate expression over Label.property references, e.g. sum(Transaction.amount)",
+"aggregation": one of {aggregations}, "unit": one of {units}, "grain": "...", "date_basis": "...", "exclusions": "...",
+"source_fields": ["Label.property", ...], "open_decisions": ["a business question someone must decide", ...]}}]}}
+
+Rules: up to {limit} measures, the most important for this industry first. The expression is Cypher, not SQL: only the expression
+(no MATCH, WHERE or RETURN); every property is written Label.property with the label or relationship type exactly as listed, and
+exists in the graph; aggregate with sum, count, avg, min, max (count(Transaction) counts the nodes of a label); a ratio or percentage
+is a ratio of totals - 100.0 * sum(a) / CASE WHEN sum(b) = 0 THEN null ELSE sum(b) END (Cypher has no NULLIF) - never an average of
+row ratios, with aggregation "ratio"; a condition inside a total is sum(CASE WHEN Transaction.status = 'Settled' THEN Transaction.amount
+ELSE 0 END); dates use date.truncate('month', X.date), .year, duration.inDays(a, b).days; a balance at a date is "semi_additive".
+Use only read-only Cypher functions; never CREATE, MERGE, SET, DELETE, apoc.* or a procedure. Follow the business notes; do not
+repeat the existing measures listed; list as open decisions anything the documentation does not settle. Measures the graph cannot
+support are left out."""
+
+
+def _graph_schema_lines(conn) -> list[str]:
+    """The graph as text for a prompt: `(:Label) property type, ...` and `[:TYPE] (:A)->(:B) property type, ...` - names and types only."""
+    out = ["## Node labels and relationship types"]
+    for t in (conn.schema_json or {}).get("tables", []):
+        props = ", ".join(f"{c['name']} {c.get('type') or ''}".strip() for c in t["columns"]) or "(no properties)"
+        if t.get("type") == "relationship":
+            out.append(f"[:{t['name']}] {(t.get('comment') or '').replace('Relationship type', '').strip()} properties: {props}")
+        else:
+            out.append(f"(:{t['name']}) properties: {props}")
+    return out
+
+
 def suggest_prompt(db, conn, industry: str, limit: int = 10) -> tuple[str, str]:
     """The prompt for suggested measures: table and field names with types, the approved field dictionary and business notes, the
     existing measures' names - names and approved training text only, never data (rule 1)."""
     from sqlalchemy import select as sa_select
     from . import connectors
     from .models import TrainingItem
-    system = SUGGEST_SYSTEM.format(industry=industry, dialect=connectors.DIALECT_NAME.get(conn.db_type, "SQL"), limit=limit,
-                                   aggregations=", ".join(AGGREGATIONS), units=", ".join(UNITS))
-    parts = ["## Tables and fields"]
-    for t in (conn.schema_json or {}).get("tables", []):
-        parts.append(f"{connectors.table_fqn(t)}: " + ", ".join(f"{c['name']} {c.get('type') or ''}".strip() for c in t["columns"]))
+    if is_graph(conn):
+        system = SUGGEST_SYSTEM_CYPHER.format(industry=industry, limit=limit, aggregations=", ".join(AGGREGATIONS), units=", ".join(UNITS))
+        parts = _graph_schema_lines(conn)
+    else:
+        system = SUGGEST_SYSTEM.format(industry=industry, dialect=connectors.DIALECT_NAME.get(conn.db_type, "SQL"), limit=limit,
+                                       aggregations=", ".join(AGGREGATIONS), units=", ".join(UNITS))
+        parts = ["## Tables and fields"]
+        for t in (conn.schema_json or {}).get("tables", []):
+            parts.append(f"{connectors.table_fqn(t)}: " + ", ".join(f"{c['name']} {c.get('type') or ''}".strip() for c in t["columns"]))
     items = list(db.scalars(sa_select(TrainingItem).where(TrainingItem.connection_id == conn.id, TrainingItem.status == "approved",
                                                           TrainingItem.kind.in_(["ddl", "documentation"])).order_by(TrainingItem.id)))
     ddl = [i.content for i in items if i.kind == "ddl"]

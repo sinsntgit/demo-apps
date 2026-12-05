@@ -277,6 +277,15 @@ def _bi(system: str, user: str) -> dict:
 def _measures(user: str) -> dict:
     """Suggested measures: two good ones, one the data model already has, one with a field that does not exist, one that is not
     a valid definition - the app must keep only the first two (and the bad-field one, flagged)."""
+    if "(:Transaction)" in user:                    # a graph: Cypher expressions over Label.property (one good, one not Cypher, one bad property)
+        return {"measures": [
+            {"key": "settled_value", "name": "Settled transaction value", "formula": "Total amount of settled transactions.",
+             "sql_expression": "sum(CASE WHEN Transaction.status = 'Settled' THEN Transaction.amount ELSE 0 END)", "aggregation": "additive", "unit": "currency",
+             "grain": "transaction", "date_basis": "transaction date", "open_decisions": ["Count flagged transactions?"]},
+            {"key": "average_ticket", "name": "Average ticket", "formula": "Average amount of a transaction.", "sql_expression": "avg(Transaction.amount)",
+             "aggregation": "ratio", "unit": "currency"},
+            {"key": "sql_style", "name": "Written as SQL", "formula": "x", "sql_expression": "SELECT SUM(amount) FROM transactions", "aggregation": "additive", "unit": "currency"},
+            {"key": "bad_property", "name": "Bad property", "formula": "x", "sql_expression": "sum(Transaction.nope)", "aggregation": "additive", "unit": "currency"}]}
     if "invoice_lines" not in user:
         return {"measures": []}
     return {"measures": [

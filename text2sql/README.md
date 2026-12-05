@@ -76,7 +76,7 @@ answers a few questions about the sample data (add it as a *Self-hosted* model, 
 | **Help** | Built-in Help page for users, stewards and administrators with screenshots, search and print (`static/help/help.html`). |
 | **Security** | TOTP two-factor authentication with recovery codes (optional or enforced org-wide), bcrypt passwords with policy, account lockout, session revocation, roles, per-data-model access, CSRF protection, security headers, full audit log. |
 | **Admin** | Users (roles, reset password / 2FA, unlock), AI models, settings (row limit, timeout, rate limit, 2FA enforcement, feedback mode, result retention), audit log with CSV export. |
-| **Dashboard** | Success rate, SQL accuracy from user verdicts, auto-corrections, latency, tokens and spend; trends; breakdown by AI model, data model and user; common failures; a drill-down log of every query with its SQL, output and what was sent to the model. |
+| **Admin Dashboard** | Success rate, SQL accuracy from user verdicts, auto-corrections, latency, tokens and spend; trends; breakdown by AI model, data model and user; common failures; a drill-down log of every query with its SQL, output and what was sent to the model. |
 
 Roles: **analyst** (ask, own history) · **data steward** (plus training, review queue, dashboard) · **admin** (everything).
 

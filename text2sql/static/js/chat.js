@@ -262,6 +262,17 @@ export async function historyView(root) {
     clarification: 'It needs more detail - answer the question in the chat first', pending_review: 'Run the SQL first (it is waiting for review)' };
   const monthOf = iso => new Date(iso + 'Z').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const picked = new Set();
+  // Filters: a date range, a data model and a person. History only ever holds the person's own questions, so the person list is
+  // "anyone" and themselves; the server refuses any other id.
+  const conns = await api('GET', '/api/connections').catch(() => []);
+  const from = h('input', { type: 'date', 'aria-label': 'From date', style: 'width:auto' }), to = h('input', { type: 'date', 'aria-label': 'To date', style: 'width:auto' });
+  const srcSel = select([['', 'All data sources'], ...conns.map(c => [c.id, c.name])], '', () => load().catch(fail), { 'aria-label': 'Data source', style: 'width:auto;max-width:260px' });
+  const userSel = select([['', 'All users'], [state.me?.id ?? 0, (state.me?.name || 'Me') + ' (you)']], '', () => load().catch(fail), { 'aria-label': 'User', style: 'width:auto;max-width:220px' });
+  const anyFilter = () => from.value || to.value || srcSel.value || userSel.value || search.value;
+  const clearFilters = h('button', { class: 'btn ghost sm', onclick: () => { from.value = to.value = search.value = ''; srcSel.value = userSel.value = ''; load().catch(fail); } }, 'Clear filters');
+  from.addEventListener('change', () => load().catch(fail)); to.addEventListener('change', () => load().catch(fail));
+  const filterBar = h('div', { class: 'row wrap', style: 'gap:8px;margin:0 0 10px;align-items:center' },
+    h('label', { class: 'small muted row', style: 'gap:4px' }, 'From', from), h('label', { class: 'small muted row', style: 'gap:4px' }, 'To', to), srcSel, userSel, clearFilters);
   const gen = h('button', { class: 'btn primary', disabled: true, onclick: () => busy(gen, async () => (await import('./biassistant.js')).openAssistant([...picked])) }, '✨ Generate report');
   const clear = h('button', { class: 'btn ghost sm', onclick: () => { picked.clear(); load().catch(fail); } }, 'Clear');
   const sync = () => { gen.disabled = !picked.size; gen.textContent = picked.size ? `✨ Generate report (${picked.size})` : '✨ Generate report'; clear.classList.toggle('hidden', !picked.size); };
@@ -278,9 +289,14 @@ export async function historyView(root) {
       h('td', {}, r.feedback ? h('span', { class: 'badge ' + (r.feedback === 'incorrect' ? 'bad' : 'good') }, r.feedback) : ''));
   };
   const load = async () => {
-    const rows = await api('GET', '/api/chat/history?q=' + encodeURIComponent(search.value));
-    sync();
-    if (!rows.length) return fill(body, h('div', { class: 'empty' }, 'Nothing here yet.'));
+    const qs = new URLSearchParams({ q: search.value });
+    if (from.value) qs.set('date_from', from.value);
+    if (to.value) qs.set('date_to', to.value);
+    if (srcSel.value) qs.set('connection_id', srcSel.value);
+    if (userSel.value) qs.set('user_id', userSel.value);
+    const rows = await api('GET', '/api/chat/history?' + qs);
+    sync(); clearFilters.disabled = !anyFilter();
+    if (!rows.length) return fill(body, h('div', { class: 'empty' }, anyFilter() ? 'No questions match these filters.' : 'Nothing here yet.'));
     const trs = [];
     rows.forEach((r, i) => {       // newest first, with a heading row per month
       const m = monthOf(r.created_at);
@@ -293,6 +309,6 @@ export async function historyView(root) {
   };
   let t; search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => load().catch(fail), 250); });
   fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'History'), h('span', { class: 'spacer' }), search, clear, gen),
-    h('p', { class: 'muted', style: 'max-width:760px;margin-top:0' }, 'Your questions and answers. Tick answered questions and press ✨ Generate report to have the AI Powered BI Assistant turn them into a management report.'), body));
+    h('p', { class: 'muted', style: 'max-width:760px;margin-top:0' }, 'Your questions and answers. Tick answered questions and press ✨ Generate report to have the AI Powered BI Assistant turn them into a management report.'), filterBar, body));
   await load();
 }

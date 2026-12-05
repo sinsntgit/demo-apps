@@ -14,7 +14,7 @@ const ROUTES = [
   { sect: 'Curate', roles: ['admin', 'steward'] },
   { path: 'training', label: 'Training', icon: '🎓', roles: ['admin', 'steward'], load: async (root, arg) => (await import('./training.js')).trainingView(root, arg) },
   { path: 'data', label: 'Data models', icon: '🗄', roles: ['admin', 'steward'], load: async root => (await import('./connections.js')).connectionsView(root) },
-  { path: 'dashboard', label: 'Dashboard', icon: '📈', roles: ['admin', 'steward'], load: async root => (await import('./dashboard.js')).dashboardView(root) },
+  { path: 'dashboard', label: 'Admin Dashboard', icon: '📈', roles: ['admin', 'steward'], load: async root => (await import('./dashboard.js')).dashboardView(root) },
   { path: 'accuracy', label: 'Accuracy tests', icon: '🎯', roles: ['admin', 'steward'], load: async root => (await import('./accuracy.js')).accuracyView(root) },
   { sect: 'Manage', roles: ['admin'] },
   { path: 'admin', label: 'Admin', icon: '⚙', roles: ['admin'], load: async (root, arg) => (await import('./admin.js')).adminView(root, arg) },

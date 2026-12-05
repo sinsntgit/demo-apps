@@ -1,3 +1,4 @@
+import datetime as dt
 import io
 import re
 
@@ -601,9 +602,12 @@ def delete_conversation(conv_id: int, request: Request, user: User = Depends(cur
 
 
 @router.get("/chat/history")
-def history(q: str = "", conversations: str = "", user: User = Depends(current_user), db: Session = Depends(get_db)):
+def history(q: str = "", conversations: str = "", date_from: str = "", date_to: str = "", connection_id: int = 0, user_id: int = 0,
+            user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Search the user's past questions and SQL. `conversations` (comma-separated chat ids) keeps only the person's own questions
-    in those chats - the answer pickers' chat filter; every run is still the person's own."""
+    in those chats - the answer pickers' chat filter; every run is still the person's own. `date_from` / `date_to` (YYYY-MM-DD,
+    both days included), `connection_id` and `user_id` narrow it further; `user_id` can only name the person themselves, because
+    History never shows anybody else's questions."""
     stmt = select(QueryRun, Connection.name).join(Connection, Connection.id == QueryRun.connection_id) \
         .where(QueryRun.user_id == user.id)
     ids = [int(x) for x in conversations.split(",") if x.strip().isdigit()][:200]
@@ -611,6 +615,17 @@ def history(q: str = "", conversations: str = "", user: User = Depends(current_u
         return []
     if ids:
         stmt = stmt.where(QueryRun.conversation_id.in_(ids))
+    if connection_id:
+        stmt = stmt.where(QueryRun.connection_id == connection_id)
+    if user_id and user_id != user.id:
+        return []
+    for text, up in ((date_from, False), (date_to, True)):
+        if text:
+            try:
+                day = dt.datetime.strptime(text, "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(400, "Dates are written YYYY-MM-DD.")
+            stmt = stmt.where(QueryRun.created_at < day + dt.timedelta(days=1)) if up else stmt.where(QueryRun.created_at >= day)
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(QueryRun.question.ilike(like), QueryRun.final_sql.ilike(like)) if sees_sql(user)

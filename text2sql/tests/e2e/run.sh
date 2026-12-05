@@ -3,7 +3,7 @@
 # stand-in AI model (tests/fake_llm.py, port 8765) and a local mail sink (port 2525).
 #
 #   tests/e2e/run.sh              run every suite
-#   tests/e2e/run.sh reports      run one suite (features | reports | groups | predictive | sharing | rephrase | resultsonly | tenancy | graph | combined | bi | accuracy | answers | dashboards | neo4j (needs T2S_TEST_NEO4J) | session)
+#   tests/e2e/run.sh reports      run one suite (features | reports | groups | predictive | sharing | rephrase | resultsonly | tenancy | graph | combined | bi | accuracy | answers | dashboards | neo4j (needs T2S_TEST_NEO4J) | layout | session)
 #
 # Needs Node with Playwright + Chromium, and the Python dev requirements.
 # Screenshots land in $OUT (default: a temp dir, printed at the end). The Help page's images
@@ -50,6 +50,7 @@ want="${1:-all}"
 [ "$want" = all ] || [ "$want" = answers ] && suite answers "$OUT"
 [ "$want" = all ] || [ "$want" = dashboards ] && suite dashboards "$OUT"
 [ "$want" = all ] || [ "$want" = neo4j ] && [ -n "${T2S_TEST_NEO4J:-}" ] && suite neo4j "$OUT"     # needs a Neo4j server holding tests/neo4j_seed.cypher
+[ "$want" = all ] || [ "$want" = layout ]   && suite layout "$OUT"
 [ "$want" = all ] || [ "$want" = session ]  && suite session
 echo; echo "screenshots: $OUT"
 [ $fail = 0 ] && echo "ALL BROWSER CHECKS PASSED" || { echo "SOME BROWSER CHECKS FAILED"; exit 1; }

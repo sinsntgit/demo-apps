@@ -37,10 +37,31 @@ def matching(conn: Connection) -> dict | None:
     return next((s for s in specs() if set(s["needs_labels"]) <= have), None)
 
 
+def install_docs(db, conn: Connection, spec: dict, user) -> int:
+    """The demo's documentation notes (Training → Documentation), once per data model and file, never over a note of the same title."""
+    flag = f"graph_demo_docs:{spec['key']}:{conn.id}"
+    docs = spec.get("documentation") or []
+    if not docs or db.get(Setting, flag):
+        return 0
+    have = {(t.title or "").strip().lower() for t in db.scalars(select(TrainingItem).where(
+        TrainingItem.connection_id == conn.id, TrainingItem.kind == "documentation"))}
+    added = 0
+    for d in docs:
+        if d["title"].strip().lower() not in have:
+            db.add(TrainingItem(connection_id=conn.id, kind="documentation", title=d["title"], content=d["content"], source="import",
+                                status="approved", created_by=user.id))
+            added += 1
+    db.add(Setting(key=flag, value={"v": True, "added": added}))
+    return added
+
+
 def install(db, conn: Connection, user) -> str:
     """Verified examples and the demo chat for a synced Neo4j data model; returns a short note ('' when nothing applies)."""
     spec = matching(conn)
-    if spec is None or not spec.get("chat_title"):
+    if spec is None:
+        return ""
+    install_docs(db, conn, spec, user)
+    if not spec.get("chat_title"):
         return ""
     from . import engine
     from .deps import get_settings
@@ -51,6 +72,18 @@ def install(db, conn: Connection, user) -> str:
     cfg = get_settings(db, conn.company_id)
     have = {(t.question or "").strip().lower() for t in db.scalars(select(TrainingItem).where(
         TrainingItem.connection_id == conn.id, TrainingItem.kind == "sql_pair"))}
+    # Run every question first, writing nothing: the statistics take seconds, and an open write would hold SQLite's lock for all of them.
+    answered, skipped = [], []
+    for q in spec["questions"]:
+        try:
+            answered.append((q, engine.run_sql(db, conn, q["cypher"], cfg, user, spec=q.get("analysis"))))
+        except Exception as e:                                  # not loaded, or this person has row filters: skip, never fail the sync
+            skipped.append(f"{q['question']} ({e})")
+    done = len(answered)
+    if done == 0:
+        db.rollback()
+        log.warning("The graph demo chat was not made for %s: %s", conn.name, "; ".join(skipped)[:300])
+        return ""
     for q in spec["questions"]:
         if q["question"].strip().lower() not in have:
             db.add(TrainingItem(connection_id=conn.id, kind="sql_pair", question=q["question"], sql=q["cypher"], source="import",
@@ -59,14 +92,8 @@ def install(db, conn: Connection, user) -> str:
     conv = Conversation(user_id=user.id, connection_id=conn.id, title=spec["chat_title"])
     db.add(conv)
     db.flush()
-    done, skipped = 0, []
-    for q in spec["questions"]:
+    for q, res in answered:
         analysis = q.get("analysis")
-        try:
-            res = engine.run_sql(db, conn, q["cypher"], cfg, user, spec=analysis)
-        except Exception as e:                                  # not loaded, or this person has row filters: skip, never fail the sync
-            skipped.append(f"{q['question']} ({e})")
-            continue
         run = QueryRun(conversation_id=conv.id, user_id=user.id, connection_id=conn.id, company_id=conn.company_id, model_label=SAMPLE_LABEL,
                        question=q["question"], generated_sql=q["cypher"], final_sql=q["cypher"], attempts=1,
                        explanation="Answered with the demo's verified Cypher." + (" The statistics ran on the rows it returns." if analysis else ""))
@@ -77,11 +104,6 @@ def install(db, conn: Connection, user) -> str:
         db.add(run)
         db.flush()
         run.context = {**(run.context or {}), "source": engine.answer_source(db, conn, run)}
-        done += 1
-    if done == 0:
-        db.rollback()
-        log.warning("The graph demo chat was not made for %s: %s", conn.name, "; ".join(skipped)[:300])
-        return ""
     db.add(Setting(key=flag, value={"v": True, "answered": done, "skipped": skipped[:5]}))
     return f"Added the demo chat “{spec['chat_title']}” with {done} answered questions."
 
@@ -98,7 +120,7 @@ def start(db, conn: Connection, user) -> str:
         return ""
     key = f"graph_demo:{spec['key']}:{conn.id}"
     with _lock:
-        if db.get(Setting, key) or key in _running:
+        if key in _running or (db.get(Setting, key) and (db.get(Setting, f"graph_demo_docs:{spec['key']}:{conn.id}") or not spec.get("documentation"))):
             return ""
         _running.add(key)
     threading.Thread(target=_work, args=(key, conn.id, user.id), daemon=True, name="graph-demo").start()

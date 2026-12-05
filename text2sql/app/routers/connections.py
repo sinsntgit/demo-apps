@@ -3,14 +3,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import connectors, engine, neo4j_conn, security, sqlguard
 from ..db import get_db, now
 from .. import config
 from ..deps import admin_only, audit, can_use, current_user, get_connection, get_settings, same_company, steward_up
-from ..models import CombinedMember, Connection, ConnectionAccess, GraphEdge, TrainingItem, User
+from ..models import CombinedMember, Connection, ConnectionAccess, GraphEdge, Setting, TrainingItem, User
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
 
@@ -178,6 +178,8 @@ def remove(conn_id: int, request: Request, user: User = Depends(admin_only), db:
             comb.config_enc, comb.is_active = security.encrypt_json(cfg), False
             audit(db, request, user, "combined.member_removed", comb.name, c.name)
     audit(db, request, user, "connection.deleted", c.name)
+    for st in db.scalars(select(Setting).where(or_(Setting.key.like(f"graph_demo:%:{c.id}"), Setting.key.like(f"graph_demo_docs:%:{c.id}")))):
+        db.delete(st)                               # ids are reused: a new data model must not inherit "demo already made"
     db.delete(c)
     db.commit()
     if c.db_type == "files":

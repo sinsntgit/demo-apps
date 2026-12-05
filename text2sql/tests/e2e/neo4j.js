@@ -114,6 +114,28 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await page.locator('.run').last().screenshot({ path: `${OUT}/neo4j-typed.png` });
   });
 
+  await step('the graph opens on the first node and what it touches; a click on a node shows what that node touches; the legend names the colours', async () => {
+    const st = () => page.locator('.run').last().locator('.kg-bar > span.small').last().innerText();
+    const names = () => page.evaluate(() => document.querySelector('.run:last-child .kg, .kg')._cy && [...document.querySelectorAll('.kg')].pop()._cy().nodes().filter(n => n.style('display') !== 'none').map(n => n.data('name')).sort().join(','));
+    await page.waitForFunction(() => { const k = [...document.querySelectorAll('.kg')].pop(); return k && k._cy() && k._cy().nodes().length === 5; });
+    if (!(await st()).startsWith('2 of 5 nodes shown')) throw new Error('first view: ' + await st());
+    if (await names() !== 'Acme,Ann') throw new Error('first view shows ' + await names());
+    const pos = n => page.evaluate(x => { const k = [...document.querySelectorAll('.kg')].pop(); const p = k._cy().nodes().filter(e => e.data('name') === x)[0].renderedPosition(); const r = k.querySelector('.kg-canvas').getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }, n);
+    await page.locator('.run').last().locator('.kg-canvas').scrollIntoViewIfNeeded(); await page.waitForTimeout(700);
+    const p = await pos('Acme'); await page.mouse.move(p.x, p.y); await page.mouse.click(p.x, p.y);
+    await page.waitForFunction(() => [...document.querySelectorAll('.kg')].pop()._cy().nodes().filter(n => n.style('display') !== 'none').length === 3, null, { timeout: 8000 });
+    if (await names() !== 'Acme,Ann,Bob') throw new Error('after the click: ' + await names());
+    const legend = await page.locator('.run').last().locator('.kg-legend').innerText();
+    if (!/Person/.test(legend) || !/Company/.test(legend)) throw new Error('legend: ' + legend);
+    const colours = await page.evaluate(() => { const c = [...document.querySelectorAll('.kg')].pop()._cy(); return [...new Set(c.nodes().map(n => n.style('border-color')))].length; });
+    if (colours < 2) throw new Error('node types share one colour');
+    const box = await page.evaluate(() => { const k = [...document.querySelectorAll('.kg')].pop(); const a = k.querySelector('.kg-legend').getBoundingClientRect(), b = k.querySelector('.kg-canvas').getBoundingClientRect(), st = k.querySelector('.kg-stage').getBoundingClientRect(); return a.left >= st.left && a.right <= st.right && a.bottom <= b.top + 1; });
+    if (!box) throw new Error('the legend is not in a strip above the nodes');
+    await page.locator('.run').last().locator('.kg').screenshot({ path: `${OUT}/neo4j-graph-hops.png` });
+    await page.locator('.run').last().locator('button:text-is("Show all")').click(); await page.waitForTimeout(300);
+    if (!(await st()).startsWith('5 nodes')) throw new Error('show all: ' + await st());
+  });
+
   await step('PDF report of a graph answer holds the graph picture and the table, not a chart', async () => {
     const run = page.locator('.run').last();
     for (const view of ['graph', 'table']) {
@@ -222,6 +244,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     if (!vals.values || vals.values.length < 3) throw new Error('no values: ' + JSON.stringify(vals));
   });
 
+  let bankConn = null;
   await step('a bank demo graph: syncing adds a chat with the forecast, churn, spend, segments and anomaly answers; the chat opens with them', async () => {
     if (!process.env.T2S_TEST_NEO4J_BANK) return console.log('     (skipped: T2S_TEST_NEO4J_BANK not set)');
     const made = await page.evaluate(async uri => {
@@ -234,6 +257,7 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
       return { sync, conv };
     }, URI);
     if (!made.conv || !/demo chat/.test(made.sync.note || '')) throw new Error('no demo chat: ' + JSON.stringify(made));
+    bankConn = made.conv.connection_id;
     await page.goto(B + '#/ask/' + made.conv.id); await page.reload(); await page.waitForSelector('.run', { timeout: 20000 });
     await page.waitForFunction(() => document.querySelectorAll('.run').length >= 10, null, { timeout: 30000 });
     const text = await page.locator('.thread').innerText();
@@ -242,6 +266,64 @@ const OUT = process.argv[2], B = 'http://localhost:8010/', URI = process.env.T2S
     await page.screenshot({ path: `${OUT}/neo4j-demo-chat-churn.png` });
     await page.locator('.run').nth(0).scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${OUT}/neo4j-demo-chat-forecast.png` });
+  });
+
+  const skipBank = () => !process.env.T2S_TEST_NEO4J_BANK || !bankConn;
+  await step('Training > Relationships on a graph shows its labels, relationship types and their properties', async () => {
+    if (skipBank()) return console.log('     (skipped: no bank graph)');
+    await page.goto(B + '#/training/' + bankConn); await page.reload(); await page.waitForSelector('.tabs');
+    await page.click('.tabs button:has-text("Relationships")'); await page.waitForSelector('.kg .kg-canvas');
+    await page.waitForFunction(() => { const k = document.querySelector('.kg'); return k && k._cy && k._cy() && k._cy().nodes().length >= 5 && k._cy().edges().length >= 5; }, null, { timeout: 15000 });
+    const t = await page.locator('.kg').innerText();
+    for (const w of ['OWNS', 'MADE', 'REFERRED', 'USES', 'Relationship type', 'Properties', 'Customer', 'Transaction']) if (!t.includes(w)) throw new Error('missing ' + w);
+    const pos = await page.evaluate(() => { const k = document.querySelector('.kg'); const p = k._cy().nodes().filter(e => e.data('name') === 'Transaction')[0].renderedPosition(); const r = k.querySelector('.kg-canvas').getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; });
+    await page.mouse.click(pos.x, pos.y); await page.waitForSelector('.kg-panel:has-text("amount")');
+    await page.locator('.kg').screenshot({ path: `${OUT}/neo4j-training-model.png` });
+  });
+
+  await step('Training > Documentation holds the Bank risk notes', async () => {
+    if (skipBank()) return console.log('     (skipped: no bank graph)');
+    await page.goto(B + '#/training/' + bankConn); await page.reload(); await page.waitForSelector('.tabs');
+    await page.click('.tabs button:has-text("Documentation")'); await page.waitForSelector('text=Bank risk graph - overview');
+    const t = await page.locator('main, .main').first().innerText();
+    for (const w of ['Node labels and what they mean', 'Relationship types and how to join them', 'Business rules', 'Known patterns in the data']) if (!t.includes(w)) throw new Error('missing ' + w);
+    await page.screenshot({ path: `${OUT}/neo4j-training-docs.png` });
+  });
+
+  await step('Training > Measures on a graph asks for Cypher, offers its labels and functions, checks and tries an expression', async () => {
+    if (skipBank()) return console.log('     (skipped: no bank graph)');
+    await page.goto(B + '#/training/' + bankConn); await page.reload(); await page.waitForSelector('.tabs');
+    await page.click('.tabs button:has-text("Measures")'); await page.click('button:has-text("Add measure")'); await page.waitForSelector('.modal');
+    if (!(await page.locator('.modal').innerText()).includes('How to compute it in Cypher')) throw new Error('the form still says SQL');
+    await page.click('.modal button:has-text("Expression builder")'); await page.waitForSelector('.modal .xb-grid');
+    const bt = await page.locator('.modal .xb').innerText();
+    for (const w of ['Cypher (Neo4j)', 'Transaction', 'stDev', 'date.truncate', 'Safe ratio']) if (!bt.includes(w)) throw new Error('builder lacks ' + w);
+    const ta = page.locator('.modal textarea[placeholder="sum(Transaction.amount)"]'); await ta.fill("sum(CASE WHEN Transaction.status = 'Settled' THEN Transaction.amount ELSE 0 END)");
+    await page.click('.modal button:has-text("Check")'); await page.waitForSelector('.modal .banner.good:has-text("Valid expression")');
+    await page.click('.modal button:has-text("Try on the data")'); await page.waitForSelector('.modal .xb-trial');
+    if (!/\d/.test(await page.locator('.modal .xb-trial').innerText())) throw new Error('no figure');
+    await ta.fill('sum(Transaction.nope)'); await page.click('.modal button:has-text("Check")'); await page.waitForSelector('.modal .banner.warn:has-text("not a property of Transaction")');
+    await page.locator('.modal').screenshot({ path: `${OUT}/neo4j-training-measure.png` });
+    await page.click('.modal button:has-text("Cancel")');
+  });
+
+  await step('History: filter by date, data source and person, and clear the filters', async () => {
+    await page.goto(B + '#/history'); await page.reload(); await page.waitForSelector('.page-head h1:has-text("History")');
+    await page.waitForSelector('table.tbl tbody tr');
+    const rows = () => page.locator('table.tbl tbody tr:not(.group)').count();
+    const all = await rows();
+    if (!all) throw new Error('no history');
+    await page.selectOption('select[aria-label="Data source"]', { label: 'Bank risk graph' }).catch(() => {});
+    await page.waitForTimeout(500);
+    const bank = await rows();
+    if (process.env.T2S_TEST_NEO4J_BANK && !(bank > 0 && bank < all)) throw new Error(`data source filter: ${bank} of ${all}`);
+    await page.fill('input[aria-label="From date"]', '2999-01-01'); await page.waitForTimeout(500);
+    if (!(await page.locator('.empty:has-text("No questions match")').count())) throw new Error('a future start date should leave nothing');
+    await page.click('button:text-is("Clear filters")'); await page.waitForTimeout(600);
+    if (await rows() !== all) throw new Error('clearing the filters did not bring everything back');
+    await page.selectOption('select[aria-label="User"]', { index: 1 }); await page.waitForTimeout(500);
+    if (await rows() !== all) throw new Error('the person filter should keep your own questions');
+    await page.screenshot({ path: `${OUT}/history-filters.png` });
   });
 
   console.log(errors.length ? 'console errors: ' + errors.join(' | ') : 'console errors: none');

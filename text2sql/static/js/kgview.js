@@ -83,6 +83,7 @@ export function graphBlock(run, ctx = {}) {
   const colourOf = lab => labelColor[lab] || (labelColor[lab] = PALETTE[Object.keys(labelColor).length % PALETTE.length]);
   const orig = new Set((run.graph.nodes || []).map(n => n.id));
   const hidden = new Set();                                      // labels switched off in the legend
+  const base = new Set();                                        // what is drawn when the graph opens: the first node and what it is directly connected to
   let cy = null, layoutName = ({ force: 'cose', rings: 'concentric', tree: 'breadthfirst' })[ctx.layout] || ctx.layout || (run.graph.rels.length ? 'cose' : 'grid');
   const details = new Map();                                     // node id -> degree list from the server
 
@@ -91,7 +92,7 @@ export function graphBlock(run, ctx = {}) {
   const legend = h('div', { class: 'kg-legend' });
   const status = h('span', { class: 'small muted' });
   const bar = h('div', { class: 'kg-bar row wrap' });
-  const el = h('div', { class: 'kg' }, bar, h('div', { class: 'kg-main' }, canvas, panel), legend);
+  const el = h('div', { class: 'kg' }, bar, h('div', { class: 'kg-main' }, h('div', { class: 'kg-stage' }, canvas, legend), panel));
 
   // ---- graph data ------------------------------------------------------------------
   const nodeData = n => ({ id: n.id, label: short(nodeName(n)), name: nodeName(n), labels: n.labels || [], props: n.props || {}, kind: (n.labels || [])[0] || 'Node', via: [] });
@@ -102,6 +103,7 @@ export function graphBlock(run, ctx = {}) {
     for (const n of g.nodes || []) {
       const ex = cy.getElementById(n.id);
       if (ex.nonempty()) {
+        if (via && ex.hasClass('gone')) { ex.removeClass('gone'); ex.data('via', [...(ex.data('via') || []), via]); continue; }
         if (via && !orig.has(n.id)) { const v = ex.data('via') || []; if (!v.includes(via)) ex.data('via', [...v, via]); }
         continue;
       }
@@ -114,13 +116,19 @@ export function graphBlock(run, ctx = {}) {
     return added;
   }
 
-  const relayout = (fit = false) => cy.layout({ name: layoutName, animate: false, fit, padding: 40, randomize: false, nodeDimensionsIncludeLabels: true,
-    ...(layoutName === 'breadthfirst' ? { directed: true, spacingFactor: 1.5 } : {}), ...(layoutName === 'cose' ? { idealEdgeLength: 190, nodeRepulsion: 60000, nodeOverlap: 40, gravity: 0.4 } : {}) }).run();
+  const visible = () => { const v = cy.nodes().filter(n => n.style('display') !== 'none'); return v.union(v.edgesWith(v)); };
+  const relayout = (fit = false) => { applyHidden(); visible().layout({ name: layoutName, animate: false, fit, padding: 40, randomize: false, nodeDimensionsIncludeLabels: true,
+    ...(layoutName === 'breadthfirst' ? { directed: true, spacingFactor: 1.5 } : {}), ...(layoutName === 'cose' ? { idealEdgeLength: 190, nodeRepulsion: 60000, nodeOverlap: 40, gravity: 0.4 } : {}) }).run(); };
 
   async function expand(ids) {
-    if (!live) return toast('Expanding needs a live connection to the graph.', true);
     ids = ids.filter(i => !cy.getElementById(i).hasClass('expanded'));
     if (!ids.length) return toast('Already expanded. Collapse it to undo.');
+    if (!live) {                                                 // a shared / saved view: show what the answer already holds
+      let shown = 0;
+      for (const id of ids) { shown += revealLocal(id); cy.getElementById(id).addClass('expanded'); }
+      relayout(true); afterChange();
+      return toast(shown ? `Showed ${shown} connected node${shown === 1 ? '' : 's'}` : 'This view holds no further connected nodes');
+    }
     try {
       const g = await api('POST', `/api/connections/${connId}/graph/expand`, { ids, limit: 50 });
       let added = 0;
@@ -139,12 +147,21 @@ export function graphBlock(run, ctx = {}) {
     } catch (e) { fail(e); }
   }
 
+  // the answer's own nodes that are not drawn yet (see `base`) and touch this node
+  function revealLocal(id) {
+    const hiddenNear = cy.getElementById(id).neighborhood('node.gone');
+    hiddenNear.forEach(k => { k.removeClass('gone'); k.data('via', [...(k.data('via') || []), id]); });
+    return hiddenNear.length;
+  }
+
   function collapse(id) {
     const node = cy.getElementById(id);
     cy.nodes().filter(n => (n.data('via') || []).includes(id)).forEach(k => {
       const v = (k.data('via') || []).filter(x => x !== id);
       k.data('via', v);
-      if (!v.length && !orig.has(k.id())) { collapse(k.id()); k.remove(); }
+      if (v.length || base.has(k.id())) return;
+      collapse(k.id());
+      if (orig.has(k.id())) k.addClass('gone'); else k.remove();   // a node of the answer goes back to hidden, one fetched later is dropped
     });
     node.removeClass('expanded');
   }
@@ -247,21 +264,36 @@ export function graphBlock(run, ctx = {}) {
 
   function drawLegend() {
     const labels = [...new Set(cy.nodes().map(n => n.data('kind')))].sort();
-    fill(legend, h('span', { class: 'small muted' }, 'Node types:'), labels.map(l => h('button', {
+    fill(legend, h('b', { class: 'small' }, 'Node types'), labels.map(l => h('button', {
       class: 'chip kg-chip' + (hidden.has(l) ? ' off' : ''), title: 'Show / hide this type', 'aria-pressed': String(!hidden.has(l)),
       onclick: () => { hidden.has(l) ? hidden.delete(l) : hidden.add(l); applyHidden(); drawLegend(); } },
       h('span', { class: 'kg-dot', style: `background:${colourOf(l)}` }), l)));
   }
-  const applyHidden = () => cy.nodes().forEach(n => { n.style('display', hidden.has(n.data('kind')) ? 'none' : 'element'); });
-  const afterChange = () => { applyHidden(); drawLegend(); fill(status, `${cy.nodes().length} nodes · ${cy.edges().length} relationships`); };
+  const applyHidden = () => cy.nodes().forEach(n => { n.style('display', hidden.has(n.data('kind')) || n.hasClass('gone') ? 'none' : 'element'); });
+  const afterChange = () => {
+    applyHidden(); drawLegend(); cy.style().update();
+    const total = cy.nodes().length, shown = cy.nodes().filter(n => !n.hasClass('gone')).length, rels = cy.edges().filter(e => !e.source().hasClass('gone') && !e.target().hasClass('gone')).length;
+    fill(status, shown < total ? `${shown} of ${total} nodes shown · ${rels} relationships` : `${total} nodes · ${rels} relationships`);
+    showAll.classList.toggle('hidden', shown >= total);
+  };
+  // Open on the first node and its direct connections; a click on a node shows what that node is connected to.
+  function firstView() {
+    base.clear(); cy.nodes().removeClass('gone expanded');
+    const root = run.graph.nodes[0] && cy.getElementById(run.graph.nodes[0].id);
+    if (!root || root.empty() || !cy.edges().length) return;                 // no relationships: nothing to open step by step
+    base.add(root.id()); root.neighborhood('node').forEach(k => base.add(k.id()));
+    cy.nodes().filter(n => !base.has(n.id())).addClass('gone');
+  }
 
   // ---- toolbar ---------------------------------------------------------------------
+  const showAll = h('button', { class: 'btn sm hidden', title: 'Draw every node of the answer', onclick: () => { cy.nodes().removeClass('gone'); relayout(true); afterChange(); } }, 'Show all');
   const layouts = [['cose', 'Force'], ['concentric', 'Rings'], ['breadthfirst', 'Tree'], ['circle', 'Circle'], ['grid', 'Grid']];
   const layoutSel = h('select', { 'aria-label': 'Layout', onchange: e => { layoutName = e.target.value; relayout(true); } }, layouts.map(([v, l]) => h('option', { value: v, selected: v === layoutName }, l)));
   fill(bar,
     live ? h('button', { class: 'btn sm', title: 'Show what the selected nodes are connected to', onclick: () => { const ids = cy.nodes(':selected').map(n => n.id()); ids.length ? expand(ids) : toast('Select one or more nodes first.'); } }, '＋ Expand') : null,
     live ? h('button', { class: 'btn sm', title: 'Remove what an expanded node brought in', onclick: collapseSel }, '− Collapse') : null,
     live ? h('button', { class: 'btn sm', title: 'Show the relationships between the selected nodes', onclick: between_ }, '⇄ Relationships') : null,
+    showAll,
     h('button', { class: 'btn sm', onclick: () => cy.fit(undefined, 30) }, 'Fit'),
     h('button', { class: 'btn sm', title: 'Back to the nodes of the answer', onclick: reset }, 'Reset'),
     h('label', { class: 'small muted row', style: 'gap:4px' }, 'Layout', layoutSel),
@@ -270,7 +302,7 @@ export function graphBlock(run, ctx = {}) {
 
   function reset() {
     cy.elements().remove(); cy.add([...run.graph.nodes.map(n => ({ group: 'nodes', data: nodeData(n) })), ...run.graph.rels.map(r => ({ group: 'edges', data: edgeData(r) }))].filter(x => x.group === 'nodes' || (orig.has(x.data.source) && orig.has(x.data.target))));
-    hidden.clear(); relayout(true); afterChange(); showPanel();
+    hidden.clear(); firstView(); relayout(true); afterChange(); showPanel();
   }
 
   // ---- start -----------------------------------------------------------------------
@@ -282,9 +314,9 @@ export function graphBlock(run, ctx = {}) {
     cy = cytoscape({
       container: canvas, boxSelectionEnabled: true, wheelSensitivity: 0.25, minZoom: 0.1, maxZoom: 3,
       elements: [], style: [
-        { selector: 'node', style: { shape: 'ellipse', width: 118, height: 118, 'background-color': dark ? '#1c1c1a' : '#ffffff', 'background-image': n => nodeFace(n, live ? (n.hasClass('expanded') ? '− ' : '+ ') : '', dark),
-          'background-fit': 'contain', 'background-clip': 'none', 'background-image-containment': 'over', 'border-width': 2.5, 'border-color': dark ? '#4a4a44' : '#d3d7de', label: '' } },
-        { selector: 'node.expanded', style: { 'border-style': 'double', 'border-width': 6 } },
+        { selector: 'node', style: { shape: 'ellipse', width: 118, height: 118, 'background-color': n => colourOf(n.data('kind')), 'background-opacity': 0.13, 'background-image': n => nodeFace(n, live ? (n.hasClass('expanded') ? '− ' : '+ ') : '', dark),
+          'background-fit': 'contain', 'background-clip': 'none', 'background-image-containment': 'over', 'border-width': 4, 'border-color': n => colourOf(n.data('kind')), label: '' } },
+        { selector: 'node.expanded', style: { 'border-style': 'double', 'border-width': 7 } },
         { selector: 'node:selected', style: { 'border-color': '#ffb000', 'border-width': 4, 'overlay-opacity': 0 } },
         { selector: 'edge', style: { width: 1.5, 'line-color': line, 'target-arrow-color': line, 'target-arrow-shape': 'triangle', 'arrow-scale': 1.1, 'curve-style': 'bezier', 'loop-direction': '-90deg', 'loop-sweep': '40deg', label: e => String(e.data('label')).toUpperCase(),
           'font-size': 10, 'font-weight': 600, 'letter-spacing': 0.6, color: dark ? '#c3c2b7' : '#4b5563', 'text-rotation': 'none', 'text-background-color': dark ? '#222220' : '#ffffff', 'text-background-opacity': 1, 'text-background-shape': 'roundrectangle',
@@ -292,15 +324,21 @@ export function graphBlock(run, ctx = {}) {
         { selector: 'edge:selected', style: { 'line-color': '#ffb000', 'target-arrow-color': '#ffb000', width: 3 } },
       ] });
     cy.add([...run.graph.nodes.map(n => ({ group: 'nodes', data: nodeData(n) })), ...run.graph.rels.map(r => ({ group: 'edges', data: edgeData(r) }))]);
-    relayout(true);
+    firstView(); relayout(true);
     cy.on('select unselect', () => { clearTimeout(cy._t); cy._t = setTimeout(() => showPanel(), 60); });
-    let lastTap = { id: '', at: 0 };                               // Cytoscape has no double-click event: two taps on a node within 400 ms
+    // A click on a node shows what it is connected to (the answer's own nodes first; a live graph also asks the server). Two quick clicks on
+    // a node that was already open close it again. Cytoscape has no double-click event, so two taps within 400 ms are paired here.
+    let lastTap = { id: '', at: 0, opened: false };
     cy.on('tap', 'node', e => {
-      const n = e.target, now = Date.now();
-      if (lastTap.id === n.id() && now - lastTap.at < 400) {
-        lastTap = { id: '', at: 0 };
-        if (n.hasClass('expanded')) { collapse(n.id()); relayout(true); afterChange(); showPanel(); } else if (live) expand([n.id()]);
-      } else lastTap = { id: n.id(), at: now };
+      const n = e.target, now = Date.now(), second = lastTap.id === n.id() && now - lastTap.at < 400;
+      if (second) {
+        const was = lastTap; lastTap = { id: '', at: 0, opened: false };
+        if (!was.opened && n.hasClass('expanded')) { collapse(n.id()); relayout(true); afterChange(); showPanel(); }
+        return;
+      }
+      const opens = !n.hasClass('expanded');
+      lastTap = { id: n.id(), at: now, opened: opens };
+      if (opens) expand([n.id()]);
     });
     afterChange(); showPanel();
     const ro = new ResizeObserver(() => { if (cy && canvas.clientWidth > 0) { cy.resize(); cy.fit(undefined, 30); } }); ro.observe(canvas); cy._ro = ro;
@@ -318,4 +356,58 @@ export function graphBlock(run, ctx = {}) {
   };
   el._cy = () => cy;                                               // lets the browser tests drive the graph
   return { el, png, destroy() { clearInterval(wait); window.removeEventListener('themechange', onTheme); cy?._ro?.disconnect(); cy?.destroy(); cy = null; } };
+}
+
+/** The model of a graph data model (Training → Relationships): node labels as round nodes, relationship types as labelled arrows,
+ *  and a table of every relationship type with its properties. `model` = what the schema sync stored: {labels, relationship_types}. */
+export function schemaModel(model) {
+  const labels = model.labels || [], rels = model.relationship_types || [];
+  const colour = {}, colourOf = l => colour[l] || (colour[l] = PALETTE[Object.keys(colour).length % PALETTE.length]);
+  labels.forEach(l => colourOf(l.label));
+  const propMap = list => Object.fromEntries((list || []).map(p => [p.name, p.type]));
+  const canvas = h('div', { class: 'kg-canvas', role: 'img', 'aria-label': 'Model of the graph: node labels and relationship types' });
+  const side = h('div', { class: 'kg-panel' });
+  const typeTable = (name, list) => (list || []).length
+    ? h('table', { class: 'tbl kg-props' }, h('tbody', {}, list.map(p => h('tr', {}, h('th', { scope: 'row' }, p.name), h('td', {}, p.type))))) : h('p', { class: 'small dim', style: 'margin:4px 0' }, `${name} has no properties.`);
+  const overview = () => h('div', { class: 'stack', style: 'gap:8px' }, h('h4', { style: 'margin:0' }, 'The graph model'),
+    h('p', { class: 'small muted', style: 'margin:0' }, `${labels.length} node label${labels.length === 1 ? '' : 's'} and ${rels.length} relationship type${rels.length === 1 ? '' : 's'}, read from the database (names and counts only, never values). Click a node or an arrow for its properties.`));
+  fill(side, overview());
+  const joinsText = r => (r.joins || []).map(j => `(:${j.from}) → (:${j.to})`).join(', ') || 'between labels the database did not report';
+  const relRows = rels.map(r => h('tr', {}, h('td', {}, h('b', {}, r.type)), h('td', {}, joinsText(r)), h('td', { class: 'num' }, r.count ?? '—'),
+    h('td', {}, (r.properties || []).length ? r.properties.map(p => h('span', { class: 'badge', title: p.type }, `${p.name}: ${p.type}`)) : h('span', { class: 'dim' }, 'none'))));
+  const table = h('div', { class: 'tbl-wrap', style: 'max-height:none;margin-top:10px' }, h('table', { class: 'tbl' },
+    h('thead', {}, h('tr', {}, ['Relationship type', 'Joins', 'Count', 'Properties'].map(t => h('th', {}, t)))), h('tbody', {}, relRows.length ? relRows : h('tr', {}, h('td', { colspan: 4, class: 'dim' }, 'No relationship types found.')))));
+  const legend = h('div', { class: 'kg-legend' }, h('b', { class: 'small' }, 'Node types'),
+    labels.map(l => h('span', { class: 'chip kg-chip' }, h('span', { class: 'kg-dot', style: `background:${colourOf(l.label)}` }), `${l.label}${l.count != null ? ' · ' + l.count : ''}`)));
+  const el = h('div', { class: 'kg' }, h('div', { class: 'kg-main' }, h('div', { class: 'kg-stage' }, canvas, labels.length ? legend : null), side), table);
+  let cy = null;
+  function start() {
+    if (cy || !canvas.isConnected) return;
+    if (typeof cytoscape !== 'function') return fill(canvas, h('p', { class: 'banner bad' }, 'The graph library did not load.'));
+    const dark = theme() === 'dark', line = dark ? '#8d8c83' : '#8a8982', ink = getComputedStyle(el).color;
+    const ids = new Set(labels.map(l => l.label));
+    cy = cytoscape({ container: canvas, wheelSensitivity: 0.25, minZoom: 0.2, maxZoom: 3, elements: [], style: [
+      { selector: 'node', style: { shape: 'ellipse', width: 118, height: 118, 'background-color': n => colourOf(n.data('kind')), 'background-opacity': 0.13, 'background-image': n => nodeFace(n, '', dark),
+        'background-fit': 'contain', 'background-clip': 'none', 'background-image-containment': 'over', 'border-width': 4, 'border-color': n => colourOf(n.data('kind')), label: '' } },
+      { selector: 'node:selected', style: { 'border-color': '#ffb000', 'border-width': 5, 'overlay-opacity': 0 } },
+      { selector: 'edge', style: { width: 1.5, 'line-color': line, 'target-arrow-color': line, 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', 'loop-direction': '-90deg', 'loop-sweep': '40deg',
+        label: e => String(e.data('label')).toUpperCase(), 'font-size': 10, 'font-weight': 600, color: ink, 'text-rotation': 'none', 'text-background-color': dark ? '#222220' : '#ffffff', 'text-background-opacity': 1,
+        'text-background-shape': 'roundrectangle', 'text-background-padding': 4, 'text-border-width': 1, 'text-border-opacity': 1, 'text-border-style': 'solid', 'text-border-color': dark ? '#46463f' : '#cfd4dc' } },
+      { selector: 'edge:selected', style: { 'line-color': '#ffb000', 'target-arrow-color': '#ffb000', width: 3 } },
+    ] });
+    cy.add(labels.map(l => ({ group: 'nodes', data: { id: 'n:' + l.label, name: l.label, kind: l.label, props: propMap(l.properties), count: l.count } })));
+    rels.forEach(r => (r.joins || []).forEach((j, i) => { if (ids.has(j.from) && ids.has(j.to)) cy.add({ group: 'edges', data: { id: `r:${r.type}:${i}`, source: 'n:' + j.from, target: 'n:' + j.to, label: r.type, rel: r } }); }));
+    cy.layout({ name: cy.edges().length ? 'cose' : 'grid', animate: false, fit: true, padding: 40, randomize: false, nodeDimensionsIncludeLabels: true, idealEdgeLength: 190, nodeRepulsion: 60000, nodeOverlap: 40, gravity: 0.4 }).run();
+    cy.on('select unselect', () => {
+      const n = cy.nodes(':selected')[0], e = cy.edges(':selected')[0];
+      const lab = n && labels.find(l => l.label === n.data('name')), rel = e && e.data('rel');
+      if (lab) fill(side, h('h4', { style: 'margin:0 0 6px' }, h('span', { class: 'kg-dot', style: `background:${colourOf(lab.label)}` }), lab.label), h('p', { class: 'small muted', style: 'margin:0 0 6px' }, lab.count != null ? `${lab.count} nodes` : 'Node label'), typeTable(lab.label, lab.properties));
+      else if (rel) fill(side, h('h4', { style: 'margin:0 0 6px' }, rel.type), h('p', { class: 'small muted', style: 'margin:0 0 6px' }, `${joinsText(rel)}${rel.count != null ? ' · ' + rel.count + ' relationships' : ''}`), typeTable(rel.type, rel.properties));
+      else fill(side, overview());
+    });
+    const ro = new ResizeObserver(() => { if (cy && canvas.clientWidth > 0) { cy.resize(); cy.fit(undefined, 30); } }); ro.observe(canvas); cy._ro = ro;
+  }
+  const wait = setInterval(() => { if (!el.isConnected && !canvas.isConnected) return; if (canvas.isConnected && canvas.clientWidth > 0) { clearInterval(wait); start(); } }, 50);
+  el._cy = () => cy;
+  return { el, destroy() { clearInterval(wait); cy?._ro?.disconnect(); cy?.destroy(); cy = null; } };
 }

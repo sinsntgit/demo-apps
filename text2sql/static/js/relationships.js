@@ -1,4 +1,5 @@
 // Training → Relationships: how the tables of a data model join, and the business words for them (the metadata graph).
+import { schemaModel } from './kgview.js';
 import { h, fill, api, busy, fail, toast, modal, field, select, check, confirmDialog } from './core.js';
 
 const CARD = [['', 'Not sure'], ['N:1', 'N:1 — many rows on the left, one on the right'], ['1:N', '1:N — one row on the left, many on the right'], ['1:1', '1:1 — one to one']];
@@ -90,7 +91,13 @@ export async function relationshipsTab(el, connId) {
         li('This is worked out again automatically after a schema sync and whenever examples change - the next time this tab is opened or a question is asked. ⟳ Rebuild does it now.')));
   }
 
+  let model = null;
   function draw() {
+    if (g.graph_model) {                                  // a graph database: the model of labels and relationship types, not tables and joins
+      model?.destroy();
+      model = schemaModel(g.graph_model);
+      return fill(el, h('div', { class: 'stack' }, h('p', { class: 'small dim', style: 'margin:0' }, 'The model of this graph: node labels and the relationship types between them, with their properties - names and counts only, never data. Press Sync schema on the Data models page after the graph changes.'), model.el));
+    }
     const by = s => g.edges.filter(e => e.status === s);
     const sugg = by('suggested'), conf = by('confirmed'), rej = by('rejected');
     const rebuild = h('button', { class: 'btn', title: 'Read the schema and the verified examples again', onclick: () => busy(rebuild, async () => {

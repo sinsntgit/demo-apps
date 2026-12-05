@@ -72,6 +72,7 @@ def list_measures(conn_id: int, user: User = Depends(steward_up), db: Session = 
     names = _names(db, user)
     rows = db.scalars(select(BusinessMeasure).where(BusinessMeasure.connection_id == conn.id).order_by(BusinessMeasure.status == "retired", BusinessMeasure.key))
     return {"measures": [_dto(m, names) for m in rows], "aggregations": measures.AGGREGATIONS, "units": list(measures.UNITS),
+            "language": "Cypher" if measures.is_graph(conn) else "SQL",
             "four_eyes": bool(get_settings(db, user.company_id)["measure_four_eyes"]),
             **_industries(db, user, conn)}
 
@@ -195,8 +196,11 @@ def check_expression(conn_id: int, body: ExpressionIn, user: User = Depends(stew
     if body.run and out["ok"]:
         sql = measures.trial_sql(db, conn, out)
         if not sql:
-            out["trial"] = {"error": "It uses fields of tables without one confirmed join between them, so it cannot be tried here. "
-                                     "Ask a question that uses it on the Ask page instead."}
+            out["trial"] = {"error": ("It uses labels without one relationship type between them (or something other than node labels and "
+                                     "relationship types), so it cannot be tried here. Ask a question that uses it on the Ask page instead."
+                                     if measures.is_graph(conn) else
+                                     "It uses fields of tables without one confirmed join between them, so it cannot be tried here. "
+                                     "Ask a question that uses it on the Ask page instead.")}
         else:
             try:
                 res = engine.run_sql(db, conn, sql, get_settings(db, user.company_id), user)

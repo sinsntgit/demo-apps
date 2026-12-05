@@ -966,7 +966,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 </ul>
 <p>Schema, documents and extra DDL stay on each data model's own Training page. <i>Sample: SAP + CRM</i> comes with 4 verified plans and 2 business notes.</p>
 <figure><img src="/static/help/img/combined-fix-plan.png" alt="Fix the plan: the user's report, the question, step s1 on SAP and s2 on the CRM with their SQL, the combine query, and a tested result of 31 rows"><figcaption>Fixing a reported answer: correct a step or the combine query, test it, save it as a verified example.</figcaption></figure>
-<p>The <b>Dashboard</b> shows how often questions across data models are answered right first time compared with questions on one data model, and what went wrong: a row limit, nothing matched between the data models (usually the key rule), a step that failed on its data model, the read-only check, or an automatic repair.</p>
+<p>The <b>Admin Dashboard</b> shows how often questions across data models are answered right first time compared with questions on one data model, and what went wrong: a row limit, nothing matched between the data models (usually the key rule), a step that failed on its data model, the read-only check, or an automatic repair.</p>
 <figure><img src="/static/help/img/combined-dashboard.png" alt="Dashboard card: Questions across data models, right first time 80%, with reasons such as nothing matched between the data models and row limit reached"><figcaption>The dashboard's view of questions across data models.</figcaption></figure>
 </section>
 
@@ -1198,7 +1198,17 @@ GRANT SELECT ON ALL TABLES IN SCHEMA db.public TO ROLE askdata_ro;</pre>
 <p><b>Admin → Audit log</b> records who did what and when: sign-ins (successful and failed), questions asked, SQL edits, feedback, training changes, report opening, sharing and scheduling, data-access and data-filter changes, user-group and email-sender changes, test emails, connection, user, model and setting changes. Filter by event type, search, and export to CSV.</p>
 </section>
 
-<section id="dashboard" data-title="Dashboard (stewards)" data-role="Data stewards &amp; administrators">
+<section id="graph-training" data-title="Graph data models: model, measures and documentation" data-role="Data stewards &amp; administrators">
+<h2>Graph data models: model, measures and documentation</h2>
+<ul>
+<li><b>Opening a graph.</b> A graph answer opens on its first node and the nodes directly connected to it ("2 of 5 nodes shown"). Click a node to show what it is connected to; click it again twice quickly to hide those again; <b>Show all</b> draws everything. Each node type has its own colour, named in the strip above the graph; click a name to hide or show that type.</li>
+<li><b>Training &rarr; Relationships</b> on a graph shows the model: node labels as round nodes, relationship types as arrows, and a table of every relationship type with its properties. Click a node or an arrow for its properties. Press <b>Sync schema</b> on the Data models page after the graph changes.</li>
+<li><b>Training &rarr; Measures</b> on a graph are written in Cypher as one expression over <code>Label.property</code>, for example <code>sum(Transaction.amount)</code>. The expression builder offers the graph's labels, relationship types, properties and Cypher functions; <b>Check</b> tests it against the graph and <b>Try on the data</b> runs it. <b>Suggest measures</b> writes Cypher too.</li>
+<li><b>Bank risk demo.</b> Syncing the bank demo graph also adds its documentation notes (overview, labels, relationship types, business rules, metrics and known patterns) under Training &rarr; Documentation.</li>
+<li><b>History</b> can be narrowed by date, data source and person. It only ever holds your own questions, so the person list is you.</li>
+</ul>
+</section>
+<section id="dashboard" data-title="Admin Dashboard (stewards)" data-role="Data stewards &amp; administrators">
 <h2>The dashboard</h2>
 <p>The dashboard shows how well the system is performing and how it is being used. Filter by period, data model, AI model and user using the boxes at the top right.</p>
 <figure><img src="/static/help/img/dashboard.png" alt="The dashboard with headline tiles, charts and breakdown tables"><figcaption>The dashboard.</figcaption></figure>

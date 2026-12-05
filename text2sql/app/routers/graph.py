@@ -57,7 +57,8 @@ def _view(db: Session, conn) -> dict:
     tables = [{"name": connectors.table_fqn(t), "columns": [{"name": c["name"], "type": c.get("type") or "", "pk": bool(c.get("pk"))}
                                                            for c in t["columns"]]}
               for t in (conn.schema_json or {}).get("tables", [])]
-    return {"connection": {"id": conn.id, "name": conn.name}, "tables": tables,
+    model = (conn.schema_json or {}).get("graph") if conn.db_type == "neo4j" else None     # node labels, relationship types and their properties
+    return {"connection": {"id": conn.id, "name": conn.name, "db_type": conn.db_type}, "tables": tables, "graph_model": model,
             "edges": [_edge_dto(e) for e in edges],
             "entities": [{"id": ent.id, "name": ent.name, "synonyms": ent.synonyms or [], "description": ent.description,
                           "bindings": [{"table": b.table_name, "key_columns": b.key_columns or [], "source_of_truth": b.source_of_truth}

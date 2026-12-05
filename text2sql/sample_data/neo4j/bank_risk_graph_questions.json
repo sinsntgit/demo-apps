@@ -1,35 +1,124 @@
 {
-  "name": "Bank risk graph (Neo4j predictive sample)",
-  "description": "Questions for sample_data/neo4j/bank_risk_graph.cypher. Each has the Cypher that answers it and, for the predictive ones, the analysis AskData runs on the rows (tick \"Use predictive capability\" when you ask them yourself).",
-  "needs_labels": ["Customer", "Account", "Transaction", "Merchant", "Device"],
-  "chat_title": "Bank risk graph - prediction, segments and anomalies",
-  "questions": [
-    {"question": "Forecast the monthly value of transactions for the next 6 months", "shows": "analysis",
-     "cypher": "MATCH (:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' AND t.date < date('2026-11-01') RETURN toString(date.truncate('month', t.date)) AS month, sum(t.amount) AS transaction_value, count(t) AS txn_count ORDER BY month",
-     "analysis": {"type": "forecast", "date": "month", "target": "transaction_value", "horizon": 6}},
-    {"question": "Which customers are likely to churn? Predict it from their profile and activity", "shows": "analysis",
-     "cypher": "MATCH (c:Customer) OPTIONAL MATCH (c)-[:OWNS]->(a:Account) WITH c, count(a) AS accounts OPTIONAL MATCH (c)-[:OWNS]->(:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' WITH c, accounts, count(t) AS txn_count, coalesce(avg(t.amount), 0) AS avg_transaction, count(DISTINCT t.channel) AS channels_used OPTIONAL MATCH (c)-[:REFERRED]->(r:Customer) RETURN c.customer_id AS customer_id, c.age AS age, c.tenure_months AS tenure_months, c.income AS income, c.credit_score AS credit_score, c.engagement_score AS engagement_score, accounts, txn_count, round(avg_transaction) AS avg_transaction, channels_used, count(r) AS referrals_made, c.churned AS churned",
-     "analysis": {"type": "classification", "target": "churned", "id": "customer_id"}},
-    {"question": "What drives customer churn?", "shows": "analysis",
-     "cypher": "MATCH (c:Customer) OPTIONAL MATCH (c)-[:OWNS]->(a:Account) WITH c, count(a) AS accounts OPTIONAL MATCH (c)-[:OWNS]->(:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' WITH c, accounts, count(t) AS txn_count, coalesce(avg(t.amount), 0) AS avg_transaction OPTIONAL MATCH (c)-[:REFERRED]->(r:Customer) RETURN c.customer_id AS customer_id, c.age AS age, c.tenure_months AS tenure_months, c.income AS income, c.credit_score AS credit_score, c.engagement_score AS engagement_score, accounts, txn_count, round(avg_transaction) AS avg_transaction, count(r) AS referrals_made, c.churned AS churned",
-     "analysis": {"type": "drivers", "target": "churned"}},
-    {"question": "Predict how much each customer spends from their profile", "shows": "analysis",
-     "cypher": "MATCH (c:Customer) OPTIONAL MATCH (c)-[:OWNS]->(a:Account) WITH c, count(a) AS accounts OPTIONAL MATCH (c)-[:OWNS]->(:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' WITH c, accounts, coalesce(sum(t.amount), 0) AS total_spend OPTIONAL MATCH (c)-[:REFERRED]->(r:Customer) RETURN c.customer_id AS customer_id, c.age AS age, c.tenure_months AS tenure_months, c.income AS income, c.credit_score AS credit_score, c.engagement_score AS engagement_score, accounts, count(r) AS referrals_made, total_spend",
-     "analysis": {"type": "regression", "target": "total_spend", "id": "customer_id"}},
-    {"question": "Segment our customers into 4 groups by spend, activity and tenure", "shows": "analysis",
-     "cypher": "MATCH (c:Customer) OPTIONAL MATCH (c)-[:OWNS]->(:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' WITH c, count(t) AS txn_count, coalesce(sum(t.amount), 0) AS total_spend, coalesce(avg(t.amount), 0) AS avg_transaction, count(DISTINCT t.channel) AS channels_used RETURN c.customer_id AS customer_id, c.tenure_months AS tenure_months, c.income AS income, txn_count, total_spend, round(avg_transaction) AS avg_transaction, channels_used",
-     "analysis": {"type": "clustering", "id": "customer_id", "k": 4}},
-    {"question": "Which days had unusual transaction value?", "shows": "analysis",
-     "cypher": "MATCH (:Account)-[:MADE]->(t:Transaction) WITH t.date AS day, sum(t.amount) AS transaction_value, count(t) AS txn_count RETURN toString(day) AS day, transaction_value, txn_count ORDER BY day",
-     "analysis": {"type": "anomaly", "date": "day", "target": "transaction_value"}},
-    {"question": "Which accounts behave unusually compared with the others?", "shows": "analysis",
-     "cypher": "MATCH (a:Account)<-[:OWNS]-(c:Customer) OPTIONAL MATCH (a)-[:MADE]->(t:Transaction) OPTIONAL MATCH (t)-[:AT]->(m:Merchant) RETURN a.account_id AS account_id, a.type AS account_type, count(t) AS txn_count, coalesce(sum(t.amount), 0) AS total_value, coalesce(max(t.amount), 0) AS largest_transaction, count(DISTINCT m) AS merchants, count(DISTINCT t.date) AS active_days",
-     "analysis": {"type": "anomaly", "id": "account_id"}},
-    {"question": "Show the customers who share a device", "shows": "graph",
-     "cypher": "MATCH (a:Customer)-[u1:USES]->(d:Device)<-[u2:USES]-(b:Customer) WHERE a.customer_id < b.customer_id RETURN a, u1, d, u2, b LIMIT 60"},
-    {"question": "Show who referred whom among the first 40 customers", "shows": "graph",
-     "cypher": "MATCH (r:Customer)-[f:REFERRED]->(c:Customer) WHERE r.customer_no <= 40 AND c.customer_no <= 80 RETURN r, f, c LIMIT 80"},
-    {"question": "How much is spent in each merchant category?", "shows": "chart",
-     "cypher": "MATCH (:Account)-[:MADE]->(t:Transaction)-[:AT]->(m:Merchant) RETURN m.category AS category, sum(t.amount) AS spend, count(t) AS txn_count ORDER BY spend DESC"}
-  ]
+ "name": "Bank risk graph (Neo4j predictive sample)",
+ "description": "Questions for sample_data/neo4j/bank_risk_graph.cypher. Each has the Cypher that answers it and, for the predictive ones, the analysis AskData runs on the rows (tick \"Use predictive capability\" when you ask them yourself).",
+ "needs_labels": [
+  "Customer",
+  "Account",
+  "Transaction",
+  "Merchant",
+  "Device"
+ ],
+ "chat_title": "Bank risk graph - prediction, segments and anomalies",
+ "questions": [
+  {
+   "question": "Forecast the monthly value of transactions for the next 6 months",
+   "shows": "analysis",
+   "cypher": "MATCH (:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' AND t.date < date('2026-11-01') RETURN toString(date.truncate('month', t.date)) AS month, sum(t.amount) AS transaction_value, count(t) AS txn_count ORDER BY month",
+   "analysis": {
+    "type": "forecast",
+    "date": "month",
+    "target": "transaction_value",
+    "horizon": 6
+   }
+  },
+  {
+   "question": "Which customers are likely to churn? Predict it from their profile and activity",
+   "shows": "analysis",
+   "cypher": "MATCH (c:Customer) OPTIONAL MATCH (c)-[:OWNS]->(a:Account) WITH c, count(a) AS accounts OPTIONAL MATCH (c)-[:OWNS]->(:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' WITH c, accounts, count(t) AS txn_count, coalesce(avg(t.amount), 0) AS avg_transaction, count(DISTINCT t.channel) AS channels_used OPTIONAL MATCH (c)-[:REFERRED]->(r:Customer) RETURN c.customer_id AS customer_id, c.age AS age, c.tenure_months AS tenure_months, c.income AS income, c.credit_score AS credit_score, c.engagement_score AS engagement_score, accounts, txn_count, round(avg_transaction) AS avg_transaction, channels_used, count(r) AS referrals_made, c.churned AS churned",
+   "analysis": {
+    "type": "classification",
+    "target": "churned",
+    "id": "customer_id"
+   }
+  },
+  {
+   "question": "What drives customer churn?",
+   "shows": "analysis",
+   "cypher": "MATCH (c:Customer) OPTIONAL MATCH (c)-[:OWNS]->(a:Account) WITH c, count(a) AS accounts OPTIONAL MATCH (c)-[:OWNS]->(:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' WITH c, accounts, count(t) AS txn_count, coalesce(avg(t.amount), 0) AS avg_transaction OPTIONAL MATCH (c)-[:REFERRED]->(r:Customer) RETURN c.customer_id AS customer_id, c.age AS age, c.tenure_months AS tenure_months, c.income AS income, c.credit_score AS credit_score, c.engagement_score AS engagement_score, accounts, txn_count, round(avg_transaction) AS avg_transaction, count(r) AS referrals_made, c.churned AS churned",
+   "analysis": {
+    "type": "drivers",
+    "target": "churned"
+   }
+  },
+  {
+   "question": "Predict how much each customer spends from their profile",
+   "shows": "analysis",
+   "cypher": "MATCH (c:Customer) OPTIONAL MATCH (c)-[:OWNS]->(a:Account) WITH c, count(a) AS accounts OPTIONAL MATCH (c)-[:OWNS]->(:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' WITH c, accounts, coalesce(sum(t.amount), 0) AS total_spend OPTIONAL MATCH (c)-[:REFERRED]->(r:Customer) RETURN c.customer_id AS customer_id, c.age AS age, c.tenure_months AS tenure_months, c.income AS income, c.credit_score AS credit_score, c.engagement_score AS engagement_score, accounts, count(r) AS referrals_made, total_spend",
+   "analysis": {
+    "type": "regression",
+    "target": "total_spend",
+    "id": "customer_id"
+   }
+  },
+  {
+   "question": "Segment our customers into 4 groups by spend, activity and tenure",
+   "shows": "analysis",
+   "cypher": "MATCH (c:Customer) OPTIONAL MATCH (c)-[:OWNS]->(:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' WITH c, count(t) AS txn_count, coalesce(sum(t.amount), 0) AS total_spend, coalesce(avg(t.amount), 0) AS avg_transaction, count(DISTINCT t.channel) AS channels_used RETURN c.customer_id AS customer_id, c.tenure_months AS tenure_months, c.income AS income, txn_count, total_spend, round(avg_transaction) AS avg_transaction, channels_used",
+   "analysis": {
+    "type": "clustering",
+    "id": "customer_id",
+    "k": 4
+   }
+  },
+  {
+   "question": "Which days had unusual transaction value?",
+   "shows": "analysis",
+   "cypher": "MATCH (:Account)-[:MADE]->(t:Transaction) WITH t.date AS day, sum(t.amount) AS transaction_value, count(t) AS txn_count RETURN toString(day) AS day, transaction_value, txn_count ORDER BY day",
+   "analysis": {
+    "type": "anomaly",
+    "date": "day",
+    "target": "transaction_value"
+   }
+  },
+  {
+   "question": "Which accounts behave unusually compared with the others?",
+   "shows": "analysis",
+   "cypher": "MATCH (a:Account)<-[:OWNS]-(c:Customer) OPTIONAL MATCH (a)-[:MADE]->(t:Transaction) OPTIONAL MATCH (t)-[:AT]->(m:Merchant) RETURN a.account_id AS account_id, a.type AS account_type, count(t) AS txn_count, coalesce(sum(t.amount), 0) AS total_value, coalesce(max(t.amount), 0) AS largest_transaction, count(DISTINCT m) AS merchants, count(DISTINCT t.date) AS active_days",
+   "analysis": {
+    "type": "anomaly",
+    "id": "account_id"
+   }
+  },
+  {
+   "question": "Show the customers who share a device",
+   "shows": "graph",
+   "cypher": "MATCH (a:Customer)-[u1:USES]->(d:Device)<-[u2:USES]-(b:Customer) WHERE a.customer_id < b.customer_id RETURN a, u1, d, u2, b LIMIT 60"
+  },
+  {
+   "question": "Show who referred whom among the first 40 customers",
+   "shows": "graph",
+   "cypher": "MATCH (r:Customer)-[f:REFERRED]->(c:Customer) WHERE r.customer_no <= 40 AND c.customer_no <= 80 RETURN r, f, c LIMIT 80"
+  },
+  {
+   "question": "How much is spent in each merchant category?",
+   "shows": "chart",
+   "cypher": "MATCH (:Account)-[:MADE]->(t:Transaction)-[:AT]->(m:Merchant) RETURN m.category AS category, sum(t.amount) AS spend, count(t) AS txn_count ORDER BY spend DESC"
+  }
+ ],
+ "documentation": [
+  {
+   "title": "Bank risk graph - overview",
+   "content": "Purpose: an invented retail bank used to show prediction, clustering, segmentation and anomaly detection on a graph. All names, amounts and dates are made up (as of 31 Oct 2026; transactions run from Jan 2025).\n\nWhat the graph holds: 300 customers, their accounts (one or two each), the transactions made from those accounts, the merchants where they were made, the devices customers sign in with, and who referred whom.\n\nHow to read it: a question about people starts at Customer, a question about money starts at Transaction, a question about where money goes ends at Merchant, a question about shared logins goes through Device.\n\nGood first questions: monthly transaction value and its forecast; which customers are likely to churn and why; customer segments by spend, activity and tenure; unusual days and unusual accounts; customers who share a device; spend by merchant category."
+  },
+  {
+   "title": "Node labels and what they mean",
+   "content": "Customer - a person who banks with us. Properties: customer_id (C001...), name, city, age, tenure_months (how long they have been a customer), income (yearly, INR), credit_score (520-850), engagement_score (0-100, higher = more active), churned ('Yes' = has left or is leaving, 'No').\n\nAccount - an account a customer owns. Properties: account_id, type (Savings, Current, Credit card), opened (date), balance (INR).\n\nTransaction - one payment from an account. Properties: txn_id, date, amount (INR), channel (UPI, Card, NetBanking, ATM), status ('Settled' = normal, 'Flagged' = held for review).\n\nMerchant - where a payment was made. Properties: merchant_id, name, category (eight categories, for example Groceries or Travel), city.\n\nDevice - a phone or browser a customer signs in with. Properties: device_id, type (Android, iOS, Web)."
+  },
+  {
+   "title": "Relationship types and how to join them",
+   "content": "(:Customer)-[:OWNS]->(:Account) - a customer owns one or two accounts.\n(:Account)-[:MADE]->(:Transaction) - every transaction belongs to one account.\n(:Transaction)-[:AT]->(:Merchant) - where the payment went.\n(:Customer)-[:USES]->(:Device) - the device a customer signs in with. Two customers on the same Device node share it.\n(:Customer)-[:REFERRED]->(:Customer) - the first customer brought in the second.\n\nTo go from a customer to their spend: MATCH (c:Customer)-[:OWNS]->(:Account)-[:MADE]->(t:Transaction). To go on to the merchant add -[:AT]->(m:Merchant). Customers sharing a device: MATCH (a:Customer)-[:USES]->(d:Device)<-[:USES]-(b:Customer) WHERE a.customer_id < b.customer_id."
+  },
+  {
+   "title": "Business rules",
+   "content": "1. Spend and transaction value count only Settled transactions (t.status = 'Settled'). Flagged transactions are reported separately, never mixed into customer spend.\n2. Months are calendar months of Transaction.date; the last complete month is October 2026 - leave the current partial month out of forecasts.\n3. Churn is the Customer.churned flag. It is the target when predicting churn; do not use it as a feature.\n4. A device is 'shared' when two or more customers use it. A few shared devices are normal (families); seven or more customers on one device is a risk signal.\n5. All amounts are in INR. Show large figures in lakh or crore where it reads better.\n6. Do not show customer names in a chart with more than 20 points; use customer_id."
+  },
+  {
+   "title": "Metrics and ready-made queries",
+   "content": "Transaction value (month): MATCH (:Account)-[:MADE]->(t:Transaction) WHERE t.status = 'Settled' RETURN toString(date.truncate('month', t.date)) AS month, sum(t.amount) AS transaction_value ORDER BY month\n\nActive customers: count of customers with at least one Settled transaction in the period.\n\nAverage spend per customer: sum of Settled transaction amounts divided by the number of customers who made one.\n\nChurn rate: 100.0 * count of customers with churned = 'Yes' / total customers.\n\nFlagged share: Flagged transactions as a percentage of all transactions - normally close to zero.\n\nPrediction and analysis: forecast = monthly value; churn = classification of Customer.churned from tenure_months, income, credit_score, engagement_score and age; spend = regression of total spend on the same profile; segments = clustering on spend, activity and tenure; anomalies = unusual days (daily value) and unusual accounts (spend, activity, shared devices). Tick \"Use predictive capability\" on the Ask page for these."
+  },
+  {
+   "title": "Known patterns in the data",
+   "content": "These are planted on purpose so the analysis has something to find.\n- 1 November 2025 is a festive-sale day: transaction value is far above a normal day.\n- 14 and 15 March 2026: a burst of large Flagged payments to online merchants.\n- Seven customers (C291-C297) share one device and make those payments: they stand out as unusual accounts and as a device-sharing group.\n- Customers with a short tenure (under 18 months) or a low credit score churn more often.\n- About a third of customers after the first twenty were referred by an earlier customer."
+  }
+ ]
 }

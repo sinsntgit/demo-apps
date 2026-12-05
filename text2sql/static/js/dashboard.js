@@ -13,7 +13,7 @@ export async function dashboardView(root) {
   const body = h('div', { class: 'stack' });
   const logBody = h('div', {});
   let charts = [];
-  fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Dashboard'), h('span', { class: 'spacer' }), filters), body,
+  fill(root, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Admin Dashboard'), h('span', { class: 'spacer' }), filters), body,
     h('h2', { style: 'margin-top:26px' }, 'Query log'), logBody));
   const qs = extra => new URLSearchParams(Object.entries({ ...f, ...extra }).filter(([, v]) => v !== '' && v != null)).toString();
 

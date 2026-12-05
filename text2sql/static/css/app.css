@@ -441,7 +441,10 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .kg-main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 10px; }
 .kg-canvas { height: 560px; min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
 .kg-panel { height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--surface-2); }
-.kg-legend { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.kg-stage { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.kg-stage .kg-canvas { width: 100%; border: 0; border-radius: 0; flex: 1; }
+.kg-legend { order: -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.kg-legend .kg-chip { padding: 2px 8px; }
 .kg-chip.off { opacity: .45; text-decoration: line-through; }
 .kg-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
 .kg-card { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; background: var(--surface); }
@@ -460,11 +463,14 @@ details.calc > summary { cursor: pointer; font-size: 13px; color: var(--accent);
 .dock-grip:hover, .dock-resizing .dock-grip { background: var(--accent-soft); }
 .dock-resizing { cursor: col-resize; user-select: none; }
 .dock-rail, .dock-open { display: none; }
-.dock.collapsed:not(.peek) > :not(.dock-rail) { display: none !important; }
-.dock.collapsed:not(.peek) .dock-rail { display: flex; justify-content: center; padding-top: 6px; }
-.dock.collapsed:not(.peek) .dock-open { display: inline-flex; }
-.dock.collapsed:not(.peek) { padding-left: 4px; padding-right: 4px; overflow: hidden; }
-.dock.collapsed.peek { position: relative; width: var(--dock-w); z-index: 30; box-shadow: 6px 0 18px rgba(0,0,0,.18); background: var(--surface); }
-.dock.collapsed.peek .dock-rail { display: none; }
-.dock.collapsed.peek .dock-grip { display: none; }
-@media (max-width: 860px) { .dock-bar, .dock-grip, .dock-rail { display: none !important; } .shell { grid-template-columns: 1fr; } .ask { grid-template-columns: 1fr; } }
+/* the rail / peek behaviour only on wide screens: below 900 px (a small window, or browser zoom 150% and more) the menu is a bar across the top and the chat list is hidden */
+@media (min-width: 901px) {
+  .dock.collapsed:not(.peek) > :not(.dock-rail) { display: none !important; }
+  .dock.collapsed:not(.peek) .dock-rail { display: flex; justify-content: center; padding-top: 6px; }
+  .dock.collapsed:not(.peek) .dock-open { display: inline-flex; }
+  .dock.collapsed:not(.peek) { padding-left: 4px; padding-right: 4px; overflow: hidden; }
+  .dock.collapsed.peek { position: relative; width: var(--dock-w); z-index: 30; box-shadow: 6px 0 18px rgba(0,0,0,.18); background: var(--surface); }
+  .dock.collapsed.peek .dock-rail { display: none; }
+  .dock.collapsed.peek .dock-grip { display: none; }
+}
+@media (max-width: 900px) { .dock-bar, .dock-grip, .dock-rail { display: none !important; } .shell { grid-template-columns: 1fr; } .ask { grid-template-columns: 1fr; } }

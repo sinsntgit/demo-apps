@@ -465,6 +465,8 @@ No filler, no internal identifiers, no claiming more than the checks showed.
 
 ---
 
+- Graph data models in Training: `routers/graph.py::_view` returns `graph_model` (labels, relationship types, properties from the schema sync) and `kgview.js::schemaModel` draws it; `measures.py` has a Cypher branch (`check_cypher`: one aggregate over `Label.property`, `_cypher_trial` builds the MATCH pattern, `SUGGEST_SYSTEM_CYPHER`); `graphdemo.install_docs` adds the demo's documentation notes. The answer graph (`kgview.js::graphBlock`) opens on the first node and its neighbours (`base`, class `gone`), a click reveals neighbours. Layout checks at several window sizes: `tests/e2e/layout.js`; `test_graph_training.py`.
+
 - Neo4j rules that bite: (1) a read transaction is **not** enough - keep the guard; (2) Cytoscape has no double-click event - `kgview.js` pairs two taps on a node within 400 ms;
   (3) node ids are `elementId()` strings, never the old integer ids; (4) graph answers are supported in AI Powered BI Assistant reports and dashboards (component `graph_chart`, `bi._graph`; `bi_layout._parts` makes it for any answer whose contract has `graph`; `graph_draw.png` draws it for PDF / deck / email; `graphtext.cell` writes node and relationship cells readably in tables, PDF, Excel, CSV; a viewer with row filters gets no graph because `engine._filter` refuses; dashboard filters are skipped for graph sources) but deliberately **not** in the designer Reports (`routers/reports.py`), drill-through, measures or
   accuracy tests (they are SQL-specific) - add the refusal where a new feature picks a data model; (5) row filters cannot be applied to Cypher, so `engine._filter` refuses
