@@ -156,6 +156,7 @@ export async function graphTab(el, ctx) {
     g.problems.length ? h('details', {},h('summary', { style: 'cursor:pointer;color:var(--warn)' }, `${g.problems.length} entr${g.problems.length === 1 ? 'y was' : 'ies were'} left out of the mapping`),
       h('ul', { class: 'bul small' }, g.problems.map(p => h('li', {}, p)))) : null,
     cov?.unmapped_classes.length ? h('details', {}, h('summary', { style: 'cursor:pointer;color:var(--accent)' }, `${cov.unmapped_classes.length} classes have no source`),
+      h('p', { class: 'small muted' }, 'The graph is built only from tables you map to a class, so these classes hold no records and the Test bed and queries find none. Add a table or file that holds their rows to a data source, then map them above (or press Suggest) and build again.'),
       h('p', { class: 'small muted' }, cov.unmapped_classes.map(x => clsLabel(ctx, x)).join(', '))) : null);
 
   // ---- data coverage --------------------------------------------------------------------------------
@@ -406,15 +407,22 @@ function overviewCard(ctx, g, explorer) {
   let selected = null;
   const over = store.get(`onto-graph-icons-o${ctx.id}`, {});                  // icons the person chose, per class
   const open = store.get('onto-graph-sections', { attributes: true, relationships: true, values: false, hierarchy: false });
-  const whole = () => {
+  let before = null, stay = false;                                             // style to go back to when leaving the maximised view
+  const setStyle = (k, keepMax, remember = true) => { style = k; if (remember) store.set('onto-graph-style', k); whole(keepMax); };
+  const styleSwitch = () => h('span', { class: 'seg' }, [['circles', '◯ Circles'], ['icons', '⬢ Icons']].map(([k, l]) => h('button', { class: 'btn sm' + (style === k ? ' on' : ''), 'aria-pressed': style === k,
+    title: k === 'icons' ? 'Hexagon tiles with pictures' : 'Round nodes', onclick: () => { before = null; setStyle(k, !!wrapNow()?.classList.contains('dg-max')); } }, l)));
+  const wrapNow = () => body.querySelector('.ovsplit');
+  const whole = (keepMax = false) => {
     const shown = { ...ov, nodes: ov.nodes.map(nd => ({ ...nd, icon: over[nd.id] || nd.icon })) };
     const side = h('div', { class: 'side ovside' });
     const wrap = h('div', { class: 'split ovsplit' });
     let dg;
     const pick = id => { selected = id; dg.select(id); fill(side, panel(id, pick, redrawIcons)); };
     const redrawIcons = () => whole();
-    dg = diagram(shown, { maxHeight: Math.max(560, window.innerHeight - 240), persist: 'o' + ctx.id, style, maxTarget: wrap, selected, onNode: nd => pick(nd.id) });
+    dg = diagram(shown, { maxHeight: 560, fillOffset: 240, persist: 'o' + ctx.id, style, maxTarget: wrap, selected, onNode: nd => pick(nd.id), extra: styleSwitch(),
+      onMax: on => { if (on && !stay && style !== 'icons') { before = style; setStyle('icons', true); } else if (!on && before && !stay) { const b = before; before = null; setStyle(b, true, false); } } });
     fill(wrap, [h('div', { style: 'min-width:0' }, dg), side]);
+    if (keepMax) { stay = true; dg.setMax(true); stay = false; }
     fill(side, selected && node(selected) ? panel(selected, pick, redrawIcons) : h('div', { class: 'small muted' }, 'Click a class in the picture to see its properties, relationships and values here. Drag circles and labels to rearrange.'));
     fill(body, h('div', { class: 'stack' }, wrap));
   };
@@ -495,9 +503,7 @@ function overviewCard(ctx, g, explorer) {
     h('button', { class: 'btn sm', onclick: whole }, 'Whole graph'),
     h('span', { class: 'small muted' }, 'or build it step by step from'), start,
     h('button', { class: 'btn sm primary', onclick: () => stepwise(start.value) }, '🌳 Expand from this class'),
-    h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, 'Style'),
-    h('span', { class: 'seg' }, [['circles', '◯ Circles'], ['icons', '⬢ Icons']].map(([k, l]) => h('button', { class: 'btn sm' + (style === k ? ' on' : ''), 'aria-pressed': style === k,
-      onclick: e => { style = k; store.set('onto-graph-style', k); mode.querySelectorAll('.seg button').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); whole(); } }, l))));
+    h('span', { class: 'spacer' }));
   whole();
   return h('div', { class: 'card stack' }, h('h2', { style: 'margin:0' }, 'The graph at a glance'), mode, body);
 }

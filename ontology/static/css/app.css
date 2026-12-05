@@ -64,7 +64,7 @@ label.check { display: flex; gap: 8px; align-items: flex-start; cursor: pointer;
 .nav .sect { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); padding: 14px 10px 4px; }
 .nav .who { margin-top: auto; padding: 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
 .main { overflow: auto; min-width: 0; }
-.page { padding: 22px 28px 60px; max-width: 1280px; margin: 0 auto; }
+.page { padding: 22px clamp(14px, 2.2vw, 40px) 60px; max-width: min(100%, 2200px); margin: 0 auto; }   /* fills the window; only very wide screens get margins */
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
 .card.flush { padding: 0; overflow: hidden; }
@@ -371,7 +371,7 @@ table.changes td { vertical-align: top; } table.changes tr.dim td { opacity: .6;
 .dg-neosvg:not(.dg-icons) .dg-neo.sel circle { stroke: var(--accent); stroke-width: 4; }
 /* the class panel next to the graph picture */
 .ovsplit { grid-template-columns: minmax(0, 1fr) 360px; } .ovsplit.dg-max { display: grid !important; padding: 12px; gap: 12px; background: var(--bg); }
-.ovsplit.dg-max .dg-scroll { max-height: none !important; height: calc(100vh - 150px); } .ovsplit.dg-max .ovside { max-height: calc(100vh - 24px); top: 0; }
+.ovsplit.dg-max { height: 100vh; grid-template-rows: minmax(0, 1fr); align-items: stretch; } .ovsplit.dg-max > div:first-child { display: flex; flex-direction: column; min-height: 0; } .ovsplit.dg-max .dg { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; } .ovsplit.dg-max .dg-scroll { max-height: none !important; height: 0 !important; flex: 1 1 0; min-height: 0; } .ovsplit.dg-max .ovside { max-height: calc(100vh - 24px); top: 0; }
 .ovside { font-size: 13px; } .ovsec { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; }
 .ovsec-h { display: flex; gap: 8px; align-items: center; width: 100%; background: var(--surface-2); border: 0; padding: 8px 10px; font: inherit; font-weight: 600; cursor: pointer; color: var(--text); }
 .ovsec-h:hover { background: var(--accent-soft); } .ovchev { width: 12px; color: var(--text-3); } .ovsec-b { padding: 6px 10px 8px; }

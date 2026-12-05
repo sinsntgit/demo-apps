@@ -170,7 +170,7 @@ export function diagram(spec, opts = {}) {
 
   // zoom and pan
   const keep = opts.keep || {};
-  const scroller = h('div', { class: 'dg-scroll', style: opts.maxHeight ? (neo ? `height:${opts.maxHeight}px` : `max-height:${opts.maxHeight}px`) : null,
+  const scroller = h('div', { class: 'dg-scroll', style: neo && opts.fillOffset ? `height:max(460px, calc(100vh - ${opts.fillOffset}px))` : opts.maxHeight ? (neo ? `height:${opts.maxHeight}px` : `max-height:${opts.maxHeight}px`) : null,
     onscroll: () => { keep.left = scroller.scrollLeft; keep.top = scroller.scrollTop; } }, svg);
   let zoom = 1;
   const apply = () => { svg.style.width = W * zoom + 'px'; svg.style.height = H * zoom + 'px'; pct.textContent = Math.round(zoom * 100) + '%'; };
@@ -219,11 +219,12 @@ export function diagram(spec, opts = {}) {
     try { storeKey && localStorage.removeItem(storeKey); } catch { /* ignore */ }
     fit();
   };
-  const set = z => { zoom = Math.max(neo ? 0.12 : 0.25, Math.min(2.5, z)); keep.zoom = zoom; apply(); };
+  let autoFit = true;                                    // still showing the whole picture: keep it fitted when the window changes
+  const set = z => { autoFit = false; zoom = Math.max(neo ? 0.12 : 0.25, Math.min(2.5, z)); keep.zoom = zoom; apply(); };
   const fit = () => {
     const w = scroller.clientWidth - 4;
-    if (neo) { const hh = (isMax() ? window.innerHeight - 160 : opts.maxHeight || 640) - 4; set(w > 0 ? Math.min(1.6, Math.max(0.15, Math.min(w / W, hh / H))) : 1); return; }
-    set(w > 0 ? Math.min(1, Math.max(0.3, w / W)) : 1);
+    if (neo) { const hh = (scroller.clientHeight || opts.maxHeight || 640) - 4; set(w > 0 ? Math.min(1.6, Math.max(0.15, Math.min(w / W, hh / H))) : 1); autoFit = true; return; }
+    set(w > 0 ? Math.min(1, Math.max(0.3, w / W)) : 1); autoFit = true;
   };
   const pct = h('span', { class: 'small dim', style: 'min-width:38px;text-align:center' });
   // maximise: the target fills the window; Esc or the button restores it
@@ -234,6 +235,7 @@ export function diagram(spec, opts = {}) {
     target().classList.toggle('dg-max', on);
     document.body.classList.toggle('dg-max-open', !!document.querySelector('.dg-max'));
     label(); requestAnimationFrame(fit);
+    if (opts.onMax) opts.onMax(on);
   };
   const maxBtn = h('button', { class: 'btn sm', onclick: () => setMax(!isMax()) });
   const onKey = e => {
@@ -252,7 +254,7 @@ export function diagram(spec, opts = {}) {
     opts.onExpandAll ? h('button', { class: 'btn sm', title: 'Show every class', onclick: () => opts.onExpandAll() }, '⊞ Expand all') : null,
     opts.onCollapseAll ? h('button', { class: 'btn sm', title: 'Show only the top-level classes', onclick: () => opts.onCollapseAll() }, '⊟ Collapse all') : null,
     spec.kind === 'hierarchy' && opts.onToggle ? h('span', { class: 'small dim dg-hint' }, '⊕ / ⊖ beside a box: expand / collapse') : null,
-    h('span', { class: 'spacer' }), maxBtn);
+    h('span', { class: 'spacer' }), opts.extra || null, maxBtn);
   scroller.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); set(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); } }, { passive: false });
   let drag = null;
   scroller.addEventListener('mousedown', e => { if (e.target.closest('.click, .dg-hit')) return; drag = { x: e.clientX, y: e.clientY, l: scroller.scrollLeft, t: scroller.scrollTop }; scroller.classList.add('grabbing'); });
@@ -264,7 +266,11 @@ export function diagram(spec, opts = {}) {
       spec.nodes.some(n => n.style === 'hit') ? h('span', {}, h('i', { class: 'hitbox' }), spec.kind === 'instances' ? 'In the answer' : spec.kind === 'relations' && opts.hitLabel ? opts.hitLabel : 'Used by this use case') : null,
       spec.nodes.some(n => n.style === 'dim') ? h('span', {}, h('i', { class: 'dimbox' }), spec.kind === 'instances' ? 'More records, not drawn' : 'Other module') : null);
   const el = h('div', { class: 'dg' }, bar, scroller, legend);
-  el.fit = fit;
+  el.fit = fit; el.setMax = setMax; el.isMax = isMax;
+  if (typeof ResizeObserver === 'function') {            // the window, the screen resolution or a panel changed size: fit again
+    let t = null;
+    new ResizeObserver(() => { if (!el.isConnected) return; clearTimeout(t); t = setTimeout(() => { if (autoFit) fit(); }, 60); }).observe(scroller);
+  }
   el.select = nodeId => { for (const n of spec.nodes) n.el?.classList.toggle('sel', n.id === nodeId); };
   if (opts.selected && neo) el.select(opts.selected);
   if (neo) resize();
