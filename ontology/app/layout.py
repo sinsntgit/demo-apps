@@ -258,6 +258,13 @@ def circles(spec: dict, extra: dict | None = None, r: int = 66) -> dict:
         base_y, left = 0.0, 0.0
     for k, i in enumerate(alone):
         pos[i] = [left + k * (2 * r + 36), base_y]
+    wide = max(p[0] for p in pos) - min(p[0] for p in pos) or 1
+    tall = max(p[1] for p in pos) - min(p[1] for p in pos) or 1
+    if wide / tall < 1.9:                                                              # use the width of the screen: stretch sideways
+        sx = min(1.9 * tall / wide, 2.2)
+        x0 = min(p[0] for p in pos)
+        for p_ in pos:
+            p_[0] = x0 + (p_[0] - x0) * sx
     pad = r + 60
     minx, miny = min(p[0] for p in pos), min(p[1] for p in pos)
     maxx, maxy = max(p[0] for p in pos), max(p[1] for p in pos)

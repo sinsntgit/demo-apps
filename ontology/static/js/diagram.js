@@ -26,42 +26,64 @@ let uid = 0;
  *  keep - an object the caller keeps between redraws; zoom and scroll position are remembered in it. */
 export function diagram(spec, opts = {}) {
   const id = 'dg' + (++uid);
-  const W = Math.max(spec.width, 120), H = Math.max(spec.height, 60);
+  const neo = spec.nodes.length > 0 && spec.nodes[0].r != null;
+  let W = Math.max(spec.width, 120), H = Math.max(spec.height, 60);
   const nodes = Object.fromEntries(spec.nodes.map(n => [n.id, n]));
   const marker = (name, cls) => s('marker', { id: `${id}-${name}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
     s('path', { d: 'M0,0 L10,5 L0,10 z', class: cls }));
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'dg-svg' + (spec.nodes[0]?.r != null ? ' dg-neosvg' : ''), role: 'img', 'aria-label': 'Ontology diagram' },
     s('defs', {}, marker('rel', 'dg-m-rel'), marker('gap', 'dg-m-gap'), marker('sub', 'dg-m-sub')));
   const gEdges = s('g', {}), gLabels = s('g', {}), gNodes = s('g', {});
-  svg.append(gEdges, gLabels, gNodes);
+  if (neo) svg.append(gEdges, gNodes, gLabels); else svg.append(gEdges, gLabels, gNodes);
 
   // the "graph" look (round nodes, label pills): used for the knowledge graph overview
-  const neo = spec.nodes.length > 0 && spec.nodes[0].r != null;
   const has = new Set(spec.edges.map(e => e.a + '>' + e.b));
-  function drawNeoEdge(e, a, b) {
-    const sub = e.style.endsWith('sub');
-    if (sub) [a, b] = [b, a];
-    let d, lx, ly;
+  const live = [];                                                          // drawn edges, redrawn when something is dragged
+  const pop = {};                                                           // saved arrangement: node positions and label offsets
+  const storeKey = opts.persist ? 'onto-graph-layout-' + opts.persist : null;
+  try { Object.assign(pop, JSON.parse((storeKey && localStorage.getItem(storeKey)) || '{}')); } catch { /* none saved */ }
+  const origin = Object.fromEntries(spec.nodes.map(n => [n.id, [n.x, n.y]]));
+  if (neo && pop.n) for (const n of spec.nodes) if (pop.n[n.id]) { n.x = pop.n[n.id][0]; n.y = pop.n[n.id][1]; }
+  function geom(e) {
+    let a = nodes[e.a], b = nodes[e.b];
+    if (e.style.endsWith('sub')) [a, b] = [b, a];
+    const off = e.off || [0, 0];
     if (a === b) {                                                          // a relationship from a class to itself: a loop above the circle
       const r = a.r, x = a.x, y = a.y - r;
-      d = `M${x - r * 0.45},${y + r * 0.1} C${x - r * 1.0},${y - r * 1.5} ${x + r * 1.0},${y - r * 1.5} ${x + r * 0.45},${y + r * 0.1}`;
-      lx = x; ly = y - r * 1.05;
-    } else {
-      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
-      const bend = has.has(e.b + '>' + e.a) ? 26 : 0;                       // two links in opposite directions do not lie on one line
-      const nx = -uy * bend, ny = ux * bend;
-      const ax = a.x + ux * a.r + nx * 0.4, ay = a.y + uy * a.r + ny * 0.4, bx = b.x - ux * (b.r + 3) + nx * 0.4, by = b.y - uy * (b.r + 3) + ny * 0.4;
-      const cx = (a.x + b.x) / 2 + nx * 2, cy = (a.y + b.y) / 2 + ny * 2;
-      d = bend ? `M${ax},${ay} Q${cx},${cy} ${bx},${by}` : `M${ax},${ay} L${bx},${by}`;
-      lx = bend ? (ax + 2 * cx + bx) / 4 : (ax + bx) / 2; ly = bend ? (ay + 2 * cy + by) / 4 : (ay + by) / 2;
+      return { d: `M${x - r * 0.45},${y + r * 0.1} C${x - r * 1.0 + off[0]},${y - r * 1.5 + off[1]} ${x + r * 1.0 + off[0]},${y - r * 1.5 + off[1]} ${x + r * 0.45},${y + r * 0.1}`,
+        lx: x + off[0], ly: y - r * 1.05 + off[1] };
     }
-    gEdges.append(s('path', { d, class: `dg-edge dg-rel${sub ? ' dashed' : ''}`, 'marker-end': `url(#${id}-rel)` }));
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+    const bend = has.has(e.b + '>' + e.a) ? 26 : 0;                         // two links in opposite directions do not lie on one line
+    const mx = (a.x + b.x) / 2 - uy * bend + off[0], my = (a.y + b.y) / 2 + ux * bend + off[1];   // where the curve passes in the middle
+    const cx = 2 * mx - (a.x + b.x) / 2, cy = 2 * my - (a.y + b.y) / 2;     // the control point that makes it pass there
+    const ta = Math.hypot(cx - a.x, cy - a.y) || 1, tb = Math.hypot(cx - b.x, cy - b.y) || 1;
+    const p1 = [a.x + (cx - a.x) / ta * a.r, a.y + (cy - a.y) / ta * a.r], p2 = [b.x + (cx - b.x) / tb * (b.r + 3), b.y + (cy - b.y) / tb * (b.r + 3)];
+    const straight = !bend && !off[0] && !off[1];
+    return { d: straight ? `M${p1[0]},${p1[1]} L${p2[0]},${p2[1]}` : `M${p1[0]},${p1[1]} Q${cx},${cy} ${p2[0]},${p2[1]}`, lx: (p1[0] + 2 * cx + p2[0]) / 4, ly: (p1[1] + 2 * cy + p2[1]) / 4 };
+  }
+  function place(rec) {
+    const { d, lx, ly } = geom(rec.e);
+    rec.path.setAttribute('d', d);
+    if (rec.pill) {
+      const w = rec.w;
+      rec.rect.setAttribute('x', lx - w / 2); rec.rect.setAttribute('y', ly - 11);
+      rec.text.setAttribute('x', lx); rec.text.setAttribute('y', ly + 4);
+    }
+  }
+  function drawNeoEdge(e) {
+    const sub = e.style.endsWith('sub');
+    const k = e.a + '>' + e.b;
+    e.off = (pop.e && pop.e[k]) || [0, 0];
+    const rec = { e, path: s('path', { class: `dg-edge dg-rel${sub ? ' dashed' : ''}`, 'marker-end': `url(#${id}-rel)` }) };
+    gEdges.append(rec.path);
     if (e.label) {
-      const w = e.label.length * 6.9 + 18;
-      const pill = s('g', { class: 'dg-pill' }, s('rect', { x: lx - w / 2, y: ly - 11, width: w, height: 22, rx: 4 }),
-        s('text', { x: lx, y: ly + 4, 'text-anchor': 'middle' }, e.label));
-      gLabels.append(pill);
+      rec.w = e.label.length * 6.9 + 18;
+      rec.rect = s('rect', { width: rec.w, height: 22, rx: 4 }); rec.text = s('text', { 'text-anchor': 'middle' }, e.label);
+      rec.pill = s('g', { class: 'dg-pill click', 'data-edge': k }, s('title', {}, 'Drag to bend the line or move the label'), rec.rect, rec.text);
+      gLabels.append(rec.pill);
     }
+    live.push(rec); place(rec);
   }
   for (const e of spec.edges) {
     let a = nodes[e.a], b = nodes[e.b];
@@ -70,7 +92,7 @@ export function diagram(spec, opts = {}) {
       gEdges.append(s('path', { d: `M${x1},${a.y} H${mid} V${b.y} H${x2}`, class: 'dg-tree' }));
       continue;
     }
-    if (neo) { drawNeoEdge(e, a, b); continue; }
+    if (neo) { drawNeoEdge(e); continue; }
     const gap = e.style.startsWith('gap'), sub = e.style.endsWith('sub');
     if (sub) [a, b] = [b, a];                                  // "is a kind of": the arrow points at the parent
     const kind = gap ? 'gap' : sub ? 'sub' : 'rel';
@@ -100,15 +122,15 @@ export function diagram(spec, opts = {}) {
   }
   for (const n of spec.nodes) {
     if (neo) {
-      const g = s('g', { class: `dg-node dg-neo${opts.selected === n.id ? ' sel' : ''}${opts.picked?.has(n.id) ? ' pick' : ''}${opts.onNode ? ' click' : ''}`, 'data-id': n.id },
-        s('title', {}, `${n.lines.join(' ')}${n.records != null ? ' — ' + n.records.toLocaleString() + ' records' : ''}`),
-        s('circle', { cx: n.x, cy: n.y, r: n.r }));
+      const g = s('g', { class: `dg-node dg-neo click${opts.selected === n.id ? ' sel' : ''}${opts.picked?.has(n.id) ? ' pick' : ''}`, 'data-id': n.id, transform: `translate(${n.x},${n.y})` },
+        s('title', {}, `${n.lines.join(' ')}${n.records != null ? ' — ' + n.records.toLocaleString() + ' records' : ''}\nDrag to move; click to list its records`),
+        s('circle', { cx: 0, cy: 0, r: n.r }));
       const rows = [...n.lines.map(t => ({ t, c: 'dg-neo-name' })), n.records != null ? { t: n.records.toLocaleString() + (n.records === 1 ? ' record' : ' records'), c: 'dg-neo-sub' } : null,
         n.props ? { t: n.props + ' props', c: 'dg-neo-sub' } : null].filter(Boolean);
-      const lh = 16, y0 = n.y - ((rows.length - 1) * lh) / 2 - (n.key ? 7 : 0);
-      rows.forEach((r, i) => g.append(s('text', { x: n.x, y: y0 + i * lh + 4, class: r.c, 'text-anchor': 'middle' }, r.t)));
-      if (n.key) g.append(s('text', { x: n.x, y: y0 + rows.length * lh + 6, class: 'dg-neo-key', 'text-anchor': 'middle' }, '⚷ ' + (n.key.length > 14 ? n.key.slice(0, 13) + '…' : n.key)));
-      if (opts.onNode) g.addEventListener('click', ev => { ev.stopPropagation(); opts.onNode(n, ev); });
+      const lh = 16, y0 = -((rows.length - 1) * lh) / 2 - (n.key ? 7 : 0);
+      rows.forEach((r, i) => g.append(s('text', { x: 0, y: y0 + i * lh + 4, class: r.c, 'text-anchor': 'middle' }, r.t)));
+      if (n.key) g.append(s('text', { x: 0, y: y0 + rows.length * lh + 6, class: 'dg-neo-key', 'text-anchor': 'middle' }, '⚷ ' + (n.key.length > 14 ? n.key.slice(0, 13) + '…' : n.key)));
+      n.el = g;
       gNodes.append(g);
       continue;
     }
@@ -138,10 +160,55 @@ export function diagram(spec, opts = {}) {
     onscroll: () => { keep.left = scroller.scrollLeft; keep.top = scroller.scrollTop; } }, svg);
   let zoom = 1;
   const apply = () => { svg.style.width = W * zoom + 'px'; svg.style.height = H * zoom + 'px'; pct.textContent = Math.round(zoom * 100) + '%'; };
+  // dragging: circles and label pills move; a click that does not move still lists the class's records
+  const GROW = 60;
+  const resize = () => {
+    const need = [Math.max(...spec.nodes.map(n => n.x + n.r)) + GROW, Math.max(...spec.nodes.map(n => n.y + n.r)) + GROW];
+    if (need[0] > W || need[1] > H) { W = Math.max(W, need[0]); H = Math.max(H, need[1]); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); apply(); }
+  };
+  const save = () => {
+    if (!storeKey) return;
+    try { localStorage.setItem(storeKey, JSON.stringify({ n: Object.fromEntries(spec.nodes.map(n => [n.id, [Math.round(n.x), Math.round(n.y)]])),
+      e: Object.fromEntries(live.filter(r => r.e.off && (r.e.off[0] || r.e.off[1])).map(r => [r.e.a + '>' + r.e.b, r.e.off.map(Math.round)])) })); } catch { /* storage unavailable */ }
+  };
+  const redraw = n => { n.el.setAttribute('transform', `translate(${n.x},${n.y})`); for (const r of live) if (!n || r.e.a === n.id || r.e.b === n.id) place(r); };
+  if (neo) {
+    let d = null;
+    svg.addEventListener('pointerdown', ev => {
+      const node = ev.target.closest('.dg-neo'), pill = ev.target.closest('.dg-pill');
+      if (!node && !pill || ev.button) return;
+      ev.preventDefault(); ev.stopPropagation();
+      d = { node: node && nodes[node.dataset.id], rec: pill && live.find(r => r.pill === pill), x: ev.clientX, y: ev.clientY, moved: false };
+      svg.setPointerCapture?.(ev.pointerId);
+    });
+    svg.addEventListener('pointermove', ev => {
+      if (!d) return;
+      const dx = (ev.clientX - d.x) / zoom, dy = (ev.clientY - d.y) / zoom;
+      if (!d.moved && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 4) return;
+      d.moved = true; d.x = ev.clientX; d.y = ev.clientY;
+      if (d.node) { d.node.x = Math.max(d.node.r + 10, d.node.x + dx); d.node.y = Math.max(d.node.r + 10, d.node.y + dy); redraw(d.node); }
+      else if (d.rec) { d.rec.e.off = [(d.rec.e.off?.[0] || 0) + dx, (d.rec.e.off?.[1] || 0) + dy]; place(d.rec); }
+    });
+    const end = ev => {
+      if (!d) return;
+      const was = d; d = null;
+      if (was.moved) { resize(); save(); }
+      else if (was.node && opts.onNode) opts.onNode(was.node, ev);
+    };
+    svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', () => { d = null; });
+  }
+  const reset = () => {
+    for (const n of spec.nodes) { n.x = origin[n.id][0]; n.y = origin[n.id][1]; }
+    for (const r of live) r.e.off = [0, 0];
+    for (const n of spec.nodes) n.el.setAttribute('transform', `translate(${n.x},${n.y})`);
+    live.forEach(place);
+    try { storeKey && localStorage.removeItem(storeKey); } catch { /* ignore */ }
+    fit();
+  };
   const set = z => { zoom = Math.max(neo ? 0.12 : 0.25, Math.min(2.5, z)); keep.zoom = zoom; apply(); };
   const fit = () => {
     const w = scroller.clientWidth - 4;
-    if (neo) { const hh = (isMax() ? window.innerHeight - 160 : opts.maxHeight || 640) - 4; set(w > 0 ? Math.min(1, Math.max(0.15, Math.min(w / W, hh / H))) : 1); return; }
+    if (neo) { const hh = (isMax() ? window.innerHeight - 160 : opts.maxHeight || 640) - 4; set(w > 0 ? Math.min(1.6, Math.max(0.15, Math.min(w / W, hh / H))) : 1); return; }
     set(w > 0 ? Math.min(1, Math.max(0.3, w / W)) : 1);
   };
   const pct = h('span', { class: 'small dim', style: 'min-width:38px;text-align:center' });
@@ -165,6 +232,8 @@ export function diagram(spec, opts = {}) {
     h('button', { class: 'btn sm', title: 'Zoom in', onclick: () => set(zoom * 1.2) }, '+'),
     h('button', { class: 'btn sm', title: 'Fit to width', onclick: fit }, 'Fit'),
     h('button', { class: 'btn sm', title: 'Actual size', onclick: () => set(1) }, '100%'),
+    neo ? h('button', { class: 'btn sm', title: 'Put the circles back where they were first placed', onclick: reset }, '↺ Reset layout') : null,
+    neo ? h('span', { class: 'small dim dg-hint' }, 'Drag a circle or a label to rearrange') : null,
     opts.onExpandAll ? h('span', { class: 'dg-sep' }) : null,
     opts.onExpandAll ? h('button', { class: 'btn sm', title: 'Show every class', onclick: () => opts.onExpandAll() }, '⊞ Expand all') : null,
     opts.onCollapseAll ? h('button', { class: 'btn sm', title: 'Show only the top-level classes', onclick: () => opts.onCollapseAll() }, '⊟ Collapse all') : null,
@@ -182,6 +251,7 @@ export function diagram(spec, opts = {}) {
       spec.nodes.some(n => n.style === 'dim') ? h('span', {}, h('i', { class: 'dimbox' }), spec.kind === 'instances' ? 'More records, not drawn' : 'Other module') : null);
   const el = h('div', { class: 'dg' }, bar, scroller, legend);
   el.fit = fit;
+  if (neo) resize();
   label();
   if (keep.zoom) {                    // a redraw (expand / collapse) keeps the zoom and the part of the picture in view
     set(keep.zoom);

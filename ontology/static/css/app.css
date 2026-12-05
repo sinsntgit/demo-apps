@@ -356,3 +356,6 @@ table.changes td { vertical-align: top; } table.changes tr.dim td { opacity: .6;
 .dg-neo-sub { font-size: 12px; fill: var(--text-3); } .dg-neo-key { font-size: 11px; fill: var(--neo-key); }
 .dg-pill rect { fill: var(--surface); stroke: var(--neo-line); stroke-width: 1.4; }
 .dg-pill text { font-size: 11px; font-weight: 600; letter-spacing: .03em; fill: var(--neo-pill); }
+.dg-neosvg { user-select: none; touch-action: none; } .dg-neosvg text { user-select: none; }
+.dg-neo.click, .dg-pill.click { cursor: grab; } .dg-pill.click:hover rect { stroke: var(--accent); }
+.dg-neosvg .dg-hit { display: none; }
