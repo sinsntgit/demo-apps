@@ -4,6 +4,7 @@
 import { h, fill, api, busy, fail, toast, modal, field, check, select, confirmDialog, fmtTime, state } from './core.js';
 import { recordTree } from './kgtree.js';
 import { diagram } from './diagram.js';
+import { ICON_NAMES, iconSvg } from './icons.js';
 
 const anc = (ctx, id) => { const out = []; let cur = ctx.c.classes.find(k => k.id === id)?.parent; while (cur && !out.includes(cur)) { out.push(cur); cur = ctx.c.classes.find(k => k.id === cur)?.parent; } return out; };
 const isA = (ctx, a, b) => a === b || anc(ctx, a).includes(b);
@@ -397,9 +398,80 @@ function overviewCard(ctx, g, explorer) {
   const ov = g.overview, body = h('div', {});
   const rel = ov.edges.filter(e => e.style === 'rel');
   const node = id => ov.nodes.find(x => x.id === id);
+  const store = {
+    get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+  };
+  let style = store.get('onto-graph-style', 'circles') === 'icons' ? 'icons' : 'circles';
+  let selected = null;
+  const over = store.get(`onto-graph-icons-o${ctx.id}`, {});                  // icons the person chose, per class
+  const open = store.get('onto-graph-sections', { attributes: true, relationships: true, values: false, hierarchy: false });
   const whole = () => {
-    fill(body, h('div', { class: 'stack' }, h('p', { class: 'small muted', style: 'margin:0' }, 'Each box is a class with how many records it holds; each line a relationship with how many links.' + (explorer ? ' Click a box to list its records below.' : '')),
-      diagram(ov, { maxHeight: Math.max(560, window.innerHeight - 240), persist: 'o' + ctx.id, onNode: explorer ? nd => explorer.showClass(nd.id) : null })));
+    const shown = { ...ov, nodes: ov.nodes.map(nd => ({ ...nd, icon: over[nd.id] || nd.icon })) };
+    const side = h('div', { class: 'side ovside' });
+    const wrap = h('div', { class: 'split ovsplit' });
+    let dg;
+    const pick = id => { selected = id; dg.select(id); fill(side, panel(id, pick, redrawIcons)); };
+    const redrawIcons = () => whole();
+    dg = diagram(shown, { maxHeight: Math.max(560, window.innerHeight - 240), persist: 'o' + ctx.id, style, maxTarget: wrap, selected, onNode: nd => pick(nd.id) });
+    fill(wrap, [h('div', { style: 'min-width:0' }, dg), side]);
+    fill(side, selected && node(selected) ? panel(selected, pick, redrawIcons) : h('div', { class: 'small muted' }, 'Click a class in the picture to see its properties, relationships and values here. Drag circles and labels to rearrange.'));
+    fill(body, h('div', { class: 'stack' }, wrap));
+  };
+  // the properties of one class, in sections that fold
+  const panel = (id, pick, redraw) => {
+    const k = ctx.c.classes.find(x => x.id === id);
+    if (!k) return h('div', { class: 'small muted' }, 'This class is not in the ontology any more.');
+    const m = g.mapping.maps.find(x => x.class === id);
+    const col = pid => (m?.attributes || []).find(a => a.property === pid)?.column;
+    const attrs = ctx.c.properties.filter(p => p.kind === 'data' && fits(ctx, id, p));
+    const outs = ctx.c.properties.filter(p => p.kind === 'object' && fits(ctx, id, p));
+    const ins = ctx.c.properties.filter(p => p.kind === 'object' && p.domain !== id && isA(ctx, id, p.range) && !outs.some(o => o.inverse === p.id || p.inverse === o.id));
+    const values = ctx.c.individuals.filter(i => isA(ctx, i.type, id));
+    const subs = ctx.c.classes.filter(x => x.parent === id), parents = anc(ctx, id);
+    const sections = [];
+    const section = (key, title, count, content) => {
+      const body = h('div', { class: 'ovsec-b' }, content);
+      const head = h('button', { class: 'ovsec-h', 'aria-expanded': !!open[key] }, h('span', { class: 'ovchev' }, open[key] ? '▾' : '▸'), h('span', { style: 'flex:1;text-align:left' }, title), h('span', { class: 'badge' }, count));
+      const set = v => { open[key] = v; body.hidden = !v; head.setAttribute('aria-expanded', v); head.firstChild.textContent = v ? '▾' : '▸'; store.set('onto-graph-sections', open); };
+      head.onclick = () => set(!open[key]);
+      body.hidden = !open[key];
+      sections.push({ key, set });
+      return h('div', { class: 'ovsec' }, head, body);
+    };
+    const row = (main, sub, tail) => h('div', { class: 'ovrow' }, h('div', { style: 'min-width:0;flex:1' }, main, sub ? h('div', { class: 'small dim ovdef' }, sub) : null), tail || null);
+    const link = (cid, text) => ode(cid) ? h('a', { href: '#', class: 'ovlink', onclick: e => { e.preventDefault(); pick(cid); } }, text) : h('span', {}, text);
+    const ode = cid => !!node(cid);
+    const count = pid => g.stats?.properties?.[pid];
+    const mapped = m ? `${m.table}${m.key ? ' · key ' + m.key : ''}` : null;
+    const top = h('div', { class: 'stack', style: 'gap:6px' },
+      h('div', { class: 'row', style: 'gap:8px;align-items:flex-start' },
+        style === 'icons' ? h('span', { class: 'ovico', html: iconSvg(over[id] || node(id)?.icon || 'cube', 26) }) : null,
+        h('div', { style: 'flex:1;min-width:0' }, h('h3', { style: 'margin:0' }, k.label), h('div', { class: 'small dim' }, `${n(g.stats?.classes?.[id])} records` + (mapped ? ` · ${mapped}` : ' · not mapped to a table'))),
+        h('button', { class: 'btn sm', title: 'Close this panel', onclick: () => { selected = null; whole(); } }, '✕')),
+      k.definition ? h('p', { class: 'small', style: 'margin:0' }, k.definition) : null,
+      parents.length ? h('div', { class: 'small dim' }, 'Kind of ', parents.map((a, i) => [i ? ' › ' : '', link(a, clsLabel(ctx, a))])) : null);
+    const tools = h('div', { class: 'row wrap', style: 'gap:6px' },
+      explorer ? h('button', { class: 'btn sm primary', onclick: () => explorer.showClass(id) }, 'Show its records ↓') : null,
+      h('button', { class: 'btn sm', onclick: () => sections.forEach(x => x.set(true)) }, '⊞ Expand all'), h('button', { class: 'btn sm', onclick: () => sections.forEach(x => x.set(false)) }, '⊟ Collapse all'));
+    const iconPick = style === 'icons' ? h('div', { class: 'row', style: 'gap:6px' }, h('span', { class: 'small dim' }, 'Icon'),
+      select(ICON_NAMES.map(x => [x, x]), over[id] || node(id)?.icon || 'cube', v => { over[id] = v; store.set(`onto-graph-icons-o${ctx.id}`, over); redraw(); }, { class: 'inline' })) : null;
+    const attrBody = attrs.length ? attrs.map(p => row(h('span', {}, h('b', {}, p.label), ' ', h('span', { class: 'badge' }, p.range), p.cardinality === '1' ? h('span', { class: 'badge warn', title: 'Every record has a value' }, 'required') : null,
+      p.domain !== id ? h('span', { class: 'small dim' }, ` from ${clsLabel(ctx, p.domain)}`) : null), p.definition,
+      col(p.id) ? h('span', { class: 'small dim', style: 'white-space:nowrap', title: 'The column it is read from' }, '← ' + col(p.id)) : null)) : h('div', { class: 'small dim' }, 'No attributes.');
+    const relRow = (p, outgoing) => {
+      const other = outgoing ? p.range : p.domain, c = count(p.id);
+      return row(h('span', {}, outgoing ? '→ ' : '← ', h('b', {}, p.label), ' ', link(other, clsLabel(ctx, other)), h('span', { class: 'small dim' }, ` ${outgoing ? p.cardinality : ''}`)), p.definition,
+        h('span', { class: 'small ' + (c ? '' : 'dim'), style: 'white-space:nowrap' }, c ? `${n(c)} links` : 'no links'));
+    };
+    const relBody = outs.length + ins.length ? [...outs.map(p => relRow(p, true)), ...ins.map(p => relRow(p, false))] : h('div', { class: 'small dim' }, 'No relationships.');
+    const valBody = values.length ? h('div', { class: 'row wrap', style: 'gap:4px' }, values.map(v => h('span', { class: 'badge', title: v.definition || '' }, v.label))) : h('div', { class: 'small dim' }, 'No controlled values.');
+    const hierBody = h('div', { class: 'small' }, parents.length ? h('div', {}, 'Above: ', parents.map((a, i) => [i ? ' › ' : '', link(a, clsLabel(ctx, a))])) : 'Top-level class.',
+      subs.length ? h('div', { style: 'margin-top:4px' }, 'Below: ', subs.map((x, i) => [i ? ', ' : '', link(x.id, x.label)])) : null);
+    const out = h('div', { class: 'stack', style: 'gap:8px' }, top, iconPick, tools,
+      section('attributes', 'Attributes', attrs.length, attrBody), section('relationships', 'Relationships', outs.length + ins.length, relBody),
+      section('values', 'Controlled values', values.length, valBody), section('hierarchy', 'Where it sits', parents.length + subs.length, hierBody));
+    return out;
   };
   // step by step: start from one class and open the classes around it; every level stays on the picture
   const stepwise = (startId) => {
@@ -422,7 +494,10 @@ function overviewCard(ctx, g, explorer) {
   const mode = h('div', { class: 'row wrap', style: 'gap:6px' },
     h('button', { class: 'btn sm', onclick: whole }, 'Whole graph'),
     h('span', { class: 'small muted' }, 'or build it step by step from'), start,
-    h('button', { class: 'btn sm primary', onclick: () => stepwise(start.value) }, '🌳 Expand from this class'));
+    h('button', { class: 'btn sm primary', onclick: () => stepwise(start.value) }, '🌳 Expand from this class'),
+    h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, 'Style'),
+    h('span', { class: 'seg' }, [['circles', '◯ Circles'], ['icons', '⬢ Icons']].map(([k, l]) => h('button', { class: 'btn sm' + (style === k ? ' on' : ''), 'aria-pressed': style === k,
+      onclick: e => { style = k; store.set('onto-graph-style', k); mode.querySelectorAll('.seg button').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); whole(); } }, l))));
   whole();
   return h('div', { class: 'card stack' }, h('h2', { style: 'margin:0' }, 'The graph at a glance'), mode, body);
 }

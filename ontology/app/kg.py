@@ -1359,7 +1359,9 @@ def overview(c: dict, rec) -> dict | None:
                     props.append(f"{p['id']}__to_{k}")
     spec = layout.relations(c2, ids, prop_ids=props, attrs=False)
     maps = {m["class"]: m for m in (rec.mapping or {}).get("maps", [])}
+    from . import icons
     extra = {k: {"records": st["classes"][k], "key": (maps.get(k) or {}).get("key", ""),
+                 "icon": icons.pick(ix["classes"][k], [ix["classes"][a] for a in onto.ancestors(ix, k)], c["meta"].get("domain", "")),
                  "props": sum(1 for p in c["properties"] if p["kind"] == "data" and (p["domain"] == k or p["domain"] in onto.ancestors(ix, k)))} for k in ids}
     layout.circles(spec, extra)
     spec["kind"] = "overview"

@@ -349,9 +349,9 @@ table.changes td { vertical-align: top; } table.changes tr.dim td { opacity: .6;
 :root[data-theme="dark"] { --neo-ink: #9fd0f2; --neo-line: #5b6572; --neo-pill: #a9b3c0; --neo-key: #f0b84a; }
 .dg-neosvg { background: var(--surface); }
 .dg-neosvg .dg-edge { stroke: var(--neo-line); stroke-width: 2; } .dg-neosvg .dg-m-rel { fill: var(--neo-line); }
-.dg-neo circle { fill: var(--surface); stroke: var(--neo-line); stroke-width: 3; transition: stroke .12s; }
-.dg-neo.click { cursor: pointer; } .dg-neo.click:hover circle { stroke: var(--accent); }
-.dg-neo.sel circle, .dg-neo.pick circle { stroke: var(--accent); stroke-width: 4; }
+.dg-neo > circle { fill: var(--surface); stroke: var(--neo-line); stroke-width: 3; transition: stroke .12s; }
+.dg-neo.click { cursor: pointer; } .dg-neo.click:hover > circle { stroke: var(--accent); }
+.dg-neo.sel > circle, .dg-neo.pick > circle { stroke: var(--accent); stroke-width: 4; }
 .dg-neo-name { font-size: 14px; font-weight: 700; fill: var(--neo-ink); }
 .dg-neo-sub { font-size: 12px; fill: var(--text-3); } .dg-neo-key { font-size: 11px; fill: var(--neo-key); }
 .dg-pill rect { fill: var(--surface); stroke: var(--neo-line); stroke-width: 1.4; }
@@ -359,3 +359,25 @@ table.changes td { vertical-align: top; } table.changes tr.dim td { opacity: .6;
 .dg-neosvg { user-select: none; touch-action: none; } .dg-neosvg text { user-select: none; }
 .dg-neo.click, .dg-pill.click { cursor: grab; } .dg-pill.click:hover rect { stroke: var(--accent); }
 .dg-neosvg .dg-hit { display: none; }
+/* icon style: dark hexagon tiles, orange arrows, plain labels */
+:root { --ico-line: #ff7a00; }
+.dg-m-or { fill: var(--ico-line); }
+.dg-icons .dg-edge.dg-or { stroke: var(--ico-line); stroke-width: 3; }
+.dg-icons .dg-pill rect { fill: transparent; stroke: none; }
+.dg-icons .dg-pill text { font-size: 13px; font-weight: 500; letter-spacing: 0; fill: var(--neo-ink); paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+.dg-icons .dg-neo .dg-hex { stroke: transparent; stroke-width: 3; stroke-linejoin: round; transition: stroke .12s; }
+.dg-icons .dg-neo.click:hover .dg-hex { stroke: var(--accent); } .dg-icons .dg-neo.sel .dg-hex, .dg-icons .dg-neo.pick .dg-hex { stroke: var(--accent); stroke-width: 4; }
+.dg-icons .dg-neo-name.dg-below { font-size: 14px; font-weight: 600; } .dg-icons .dg-neo-sub.dg-below { font-size: 12px; }
+.dg-neosvg:not(.dg-icons) .dg-neo.sel circle { stroke: var(--accent); stroke-width: 4; }
+/* the class panel next to the graph picture */
+.ovsplit { grid-template-columns: minmax(0, 1fr) 360px; } .ovsplit.dg-max { display: grid !important; padding: 12px; gap: 12px; background: var(--bg); }
+.ovsplit.dg-max .dg-scroll { max-height: none !important; height: calc(100vh - 150px); } .ovsplit.dg-max .ovside { max-height: calc(100vh - 24px); top: 0; }
+.ovside { font-size: 13px; } .ovsec { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; }
+.ovsec-h { display: flex; gap: 8px; align-items: center; width: 100%; background: var(--surface-2); border: 0; padding: 8px 10px; font: inherit; font-weight: 600; cursor: pointer; color: var(--text); }
+.ovsec-h:hover { background: var(--accent-soft); } .ovchev { width: 12px; color: var(--text-3); } .ovsec-b { padding: 6px 10px 8px; }
+.ovrow { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--border); } .ovrow:first-child { border-top: 0; }
+.ovdef { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .ovlink { color: var(--accent); text-decoration: none; font-weight: 600; } .ovlink:hover { text-decoration: underline; }
+.ovico { display: inline-flex; background: #25236a; border-radius: 8px; padding: 4px; }
+.seg { display: inline-flex; gap: 0; } .seg .btn { border-radius: 0; } .seg .btn:first-child { border-radius: 8px 0 0 8px; } .seg .btn:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; } .seg .btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.ovside .badge { font-weight: 500; }
+.dg-neosvg { margin: 0 auto; } .dg.dg-max .dg-scroll[style] { height: auto; }

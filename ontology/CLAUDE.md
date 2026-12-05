@@ -72,6 +72,7 @@ modules, hash routes. Run: `python -m uvicorn app.main:app --port 8000`.
 | `app/builder.py` | Prompts and pipeline stages, `read_sources` (verbatim or distilled), jobs (threads, queue, `recover`), `save_version`. |
 | `app/llm.py` | Providers: `anthropic` (official SDK, streamed), `openai`, `openai_compatible`. Tolerant JSON parser. |
 | `app/sources.py` | Text extraction from documents; database structure introspection; `Unreadable` messages for users. |
+| `app/icons.py` | Picks an icon name per class (keywords, ancestors, domain). Client drawing in `static/js/icons.js`. |
 | `app/layout.py` | Diagram layouts → neutral spec (nodes, edges, legend). **One layout, two renderers.** |
 | `app/render.py` | `draw` (spec → PNG), `build_pdf`, `build_pptx`, `build_xlsx`. |
 | `app/exports.py` | rdflib graph → OWL / Turtle / JSON-LD; native JSON; `import_file`. |

@@ -250,6 +250,21 @@ def circles(spec: dict, extra: dict | None = None, r: int = 66) -> dict:
                     moved = True
         if not moved:
             break
+    # as close together as the circles and the label on each line allow: the picture is shown to fit the window, so empty space only makes it small
+    need = 2 * r + 40
+    f = 0.0
+    for i in range(n):
+        for j in range(i + 1, n):
+            if deg[i] and deg[j]:
+                f = max(f, need / (math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) or 1))
+    for e in spec["edges"]:
+        if e["a"] in idx and e["b"] in idx and e["a"] != e["b"]:
+            i, j = idx[e["a"]], idx[e["b"]]
+            lab = len((e.get("label") or "").split(", ")[0]) * 6.9 + 18
+            f = max(f, (2 * r + lab * 0.8 + 24) / (math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) or 1))
+    if live and 0 < f < 1:
+        for i in live:
+            pos[i][0] *= f; pos[i][1] *= f
     alone = [i for i in range(n) if not deg[i]]
     if live:
         base_y = max(pos[i][1] for i in live) + 2 * r + 80
@@ -258,13 +273,6 @@ def circles(spec: dict, extra: dict | None = None, r: int = 66) -> dict:
         base_y, left = 0.0, 0.0
     for k, i in enumerate(alone):
         pos[i] = [left + k * (2 * r + 36), base_y]
-    wide = max(p[0] for p in pos) - min(p[0] for p in pos) or 1
-    tall = max(p[1] for p in pos) - min(p[1] for p in pos) or 1
-    if wide / tall < 1.9:                                                              # use the width of the screen: stretch sideways
-        sx = min(1.9 * tall / wide, 2.2)
-        x0 = min(p[0] for p in pos)
-        for p_ in pos:
-            p_[0] = x0 + (p_[0] - x0) * sx
     pad = r + 60
     minx, miny = min(p[0] for p in pos), min(p[1] for p in pos)
     maxx, maxy = max(p[0] for p in pos), max(p[1] for p in pos)
@@ -281,9 +289,10 @@ def circles(spec: dict, extra: dict | None = None, r: int = 66) -> dict:
         x = extra.get(nd["id"], {})
         name = nd["label"].rsplit(" · ", 1)[0]
         nd.update({"x": pos[i][0] - minx + pad, "y": pos[i][1] - miny + pad, "w": 2 * r, "h": 2 * r, "r": r, "lines": wrap(name),
-                   "records": x.get("records"), "props": x.get("props"), "key": x.get("key", ""), "attrs": []})
+                   "records": x.get("records"), "props": x.get("props"), "key": x.get("key", ""), "icon": x.get("icon", "cube"), "attrs": []})
     import re
     for e in spec["edges"]:
+        e["plain"] = ", ".join((e["label"] or "").split(", ")[:2])                  # as written in the ontology, for the icon view
         parts = []
         for q in (e["label"] or "").split(", ")[:2]:
             m = re.fullmatch(r"(.*?)\s*\(([\d,]+)\)", q)

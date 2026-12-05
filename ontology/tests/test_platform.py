@@ -1557,3 +1557,11 @@ def test_apqc_framework_loads_into_a_linked_graph(admin):
     q = c.post(f"/api/ontologies/{oid}/graph/query", headers=H, json={"sparql": "SELECT ?u ?p WHERE { ?u a :OrganisationUnit ; :owns ?p } LIMIT 5"}).json()
     assert len(q["rows"]) == 5
     c.delete(f"/api/ontologies/{oid}", headers=H)
+
+
+def test_icon_choice_follows_the_ontology():
+    from app import icons
+    def pick(name, anc=(), domain=""):
+        return icons.pick({"id": name, "label": name, "definition": ""}, [{"id": a, "label": a, "definition": ""} for a in anc], domain)
+    assert pick("ProcessGroup") == "layers" and pick("Role") == "person" and pick("Benchmark") == "chart"
+    assert pick("Activity") == "process" and pick("Anything") in icons.ICONS

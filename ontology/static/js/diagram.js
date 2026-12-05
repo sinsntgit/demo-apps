@@ -1,6 +1,7 @@
 // Draws a diagram spec (app/layout.py) as SVG: zoom, drag to pan, clickable boxes and links.
 // The server draws the same spec with matplotlib for PDF and PowerPoint (app/render.py) - change both.
 import { h } from './core.js';
+import { iconPath, iconColour } from './icons.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 function s(tag, attrs, ...kids) {
@@ -27,12 +28,15 @@ let uid = 0;
 export function diagram(spec, opts = {}) {
   const id = 'dg' + (++uid);
   const neo = spec.nodes.length > 0 && spec.nodes[0].r != null;
+  const icons = neo && opts.style === 'icons';
   let W = Math.max(spec.width, 120), H = Math.max(spec.height, 60);
   const nodes = Object.fromEntries(spec.nodes.map(n => [n.id, n]));
   const marker = (name, cls) => s('marker', { id: `${id}-${name}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
     s('path', { d: 'M0,0 L10,5 L0,10 z', class: cls }));
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'dg-svg' + (spec.nodes[0]?.r != null ? ' dg-neosvg' : ''), role: 'img', 'aria-label': 'Ontology diagram' },
-    s('defs', {}, marker('rel', 'dg-m-rel'), marker('gap', 'dg-m-gap'), marker('sub', 'dg-m-sub')));
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'dg-svg' + (spec.nodes[0]?.r != null ? ' dg-neosvg' + (opts.style === 'icons' ? ' dg-icons' : '') : ''), role: 'img', 'aria-label': 'Ontology diagram' },
+    s('defs', {}, marker('rel', 'dg-m-rel'), marker('gap', 'dg-m-gap'), marker('sub', 'dg-m-sub'), marker('or', 'dg-m-or'),
+      s('linearGradient', { id: `${id}-hex`, x1: 0, y1: 0, x2: 1, y2: 1 }, s('stop', { offset: '0%', 'stop-color': '#2d2b7a' }), s('stop', { offset: '52%', 'stop-color': '#25236a' }),
+        s('stop', { offset: '52.5%', 'stop-color': '#16163f' }), s('stop', { offset: '100%', 'stop-color': '#12122f' }))));
   const gEdges = s('g', {}), gLabels = s('g', {}), gNodes = s('g', {});
   if (neo) svg.append(gEdges, gNodes, gLabels); else svg.append(gEdges, gLabels, gNodes);
 
@@ -58,7 +62,7 @@ export function diagram(spec, opts = {}) {
     const mx = (a.x + b.x) / 2 - uy * bend + off[0], my = (a.y + b.y) / 2 + ux * bend + off[1];   // where the curve passes in the middle
     const cx = 2 * mx - (a.x + b.x) / 2, cy = 2 * my - (a.y + b.y) / 2;     // the control point that makes it pass there
     const ta = Math.hypot(cx - a.x, cy - a.y) || 1, tb = Math.hypot(cx - b.x, cy - b.y) || 1;
-    const p1 = [a.x + (cx - a.x) / ta * a.r, a.y + (cy - a.y) / ta * a.r], p2 = [b.x + (cx - b.x) / tb * (b.r + 3), b.y + (cy - b.y) / tb * (b.r + 3)];
+    const ka = icons ? 0.9 : 1, p1 = [a.x + (cx - a.x) / ta * a.r * ka, a.y + (cy - a.y) / ta * a.r * ka], p2 = [b.x + (cx - b.x) / tb * (b.r * ka + 3), b.y + (cy - b.y) / tb * (b.r * ka + 3)];
     const straight = !bend && !off[0] && !off[1];
     return { d: straight ? `M${p1[0]},${p1[1]} L${p2[0]},${p2[1]}` : `M${p1[0]},${p1[1]} Q${cx},${cy} ${p2[0]},${p2[1]}`, lx: (p1[0] + 2 * cx + p2[0]) / 4, ly: (p1[1] + 2 * cy + p2[1]) / 4 };
   }
@@ -75,11 +79,12 @@ export function diagram(spec, opts = {}) {
     const sub = e.style.endsWith('sub');
     const k = e.a + '>' + e.b;
     e.off = (pop.e && pop.e[k]) || [0, 0];
-    const rec = { e, path: s('path', { class: `dg-edge dg-rel${sub ? ' dashed' : ''}`, 'marker-end': `url(#${id}-rel)` }) };
+    const rec = { e, path: s('path', { class: `dg-edge dg-rel${sub ? ' dashed' : ''}${icons ? ' dg-or' : ''}`, 'marker-end': `url(#${id}-${icons ? 'or' : 'rel'})` }) };
     gEdges.append(rec.path);
+    const caption = icons ? (e.plain || e.label || '').replace(/_/g, ' ') : e.label;
     if (e.label) {
-      rec.w = e.label.length * 6.9 + 18;
-      rec.rect = s('rect', { width: rec.w, height: 22, rx: 4 }); rec.text = s('text', { 'text-anchor': 'middle' }, e.label);
+      rec.w = caption.length * (icons ? 7.4 : 6.9) + 18;
+      rec.rect = s('rect', { width: rec.w, height: 22, rx: 4 }); rec.text = s('text', { 'text-anchor': 'middle' }, caption);
       rec.pill = s('g', { class: 'dg-pill click', 'data-edge': k }, s('title', {}, 'Drag to bend the line or move the label'), rec.rect, rec.text);
       gLabels.append(rec.pill);
     }
@@ -123,13 +128,22 @@ export function diagram(spec, opts = {}) {
   for (const n of spec.nodes) {
     if (neo) {
       const g = s('g', { class: `dg-node dg-neo click${opts.selected === n.id ? ' sel' : ''}${opts.picked?.has(n.id) ? ' pick' : ''}`, 'data-id': n.id, transform: `translate(${n.x},${n.y})` },
-        s('title', {}, `${n.lines.join(' ')}${n.records != null ? ' — ' + n.records.toLocaleString() + ' records' : ''}\nDrag to move; click to list its records`),
-        s('circle', { cx: 0, cy: 0, r: n.r }));
-      const rows = [...n.lines.map(t => ({ t, c: 'dg-neo-name' })), n.records != null ? { t: n.records.toLocaleString() + (n.records === 1 ? ' record' : ' records'), c: 'dg-neo-sub' } : null,
-        n.props ? { t: n.props + ' props', c: 'dg-neo-sub' } : null].filter(Boolean);
-      const lh = 16, y0 = -((rows.length - 1) * lh) / 2 - (n.key ? 7 : 0);
-      rows.forEach((r, i) => g.append(s('text', { x: 0, y: y0 + i * lh + 4, class: r.c, 'text-anchor': 'middle' }, r.t)));
-      if (n.key) g.append(s('text', { x: 0, y: y0 + rows.length * lh + 6, class: 'dg-neo-key', 'text-anchor': 'middle' }, '⚷ ' + (n.key.length > 14 ? n.key.slice(0, 13) + '…' : n.key)));
+        s('title', {}, `${n.lines.join(' ')}${n.records != null ? ' — ' + n.records.toLocaleString() + ' records' : ''}\nDrag to move; click to see its properties`));
+      if (icons) {
+        const pts = Array.from({ length: 6 }, (_, k) => { const a = (Math.PI / 3) * k - Math.PI / 2; return `${(n.r * 0.96 * Math.cos(a)).toFixed(1)},${(n.r * 0.96 * Math.sin(a)).toFixed(1)}`; }).join(' ');
+        g.append(s('polygon', { points: pts, class: 'dg-hex', fill: `url(#${id}-hex)` }),
+          s('g', { class: 'dg-ico', transform: `translate(${-n.r * 0.5},${-n.r * 0.5}) scale(${(n.r * 1.0) / 24})`, fill: 'none', stroke: iconColour(n.icon), 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', innerHTML: null }));
+        g.lastChild.innerHTML = iconPath(n.icon);
+        n.lines.forEach((t, i) => g.append(s('text', { x: 0, y: n.r + 20 + i * 16, class: 'dg-neo-name dg-below', 'text-anchor': 'middle' }, t)));
+        if (n.records != null) g.append(s('text', { x: 0, y: n.r + 20 + n.lines.length * 16, class: 'dg-neo-sub dg-below', 'text-anchor': 'middle' }, n.records.toLocaleString() + (n.records === 1 ? ' record' : ' records')));
+      } else {
+        g.append(s('circle', { cx: 0, cy: 0, r: n.r }));
+        const rows = [...n.lines.map(t => ({ t, c: 'dg-neo-name' })), n.records != null ? { t: n.records.toLocaleString() + (n.records === 1 ? ' record' : ' records'), c: 'dg-neo-sub' } : null,
+          n.props ? { t: n.props + ' props', c: 'dg-neo-sub' } : null].filter(Boolean);
+        const lh = 16, y0 = -((rows.length - 1) * lh) / 2 - (n.key ? 7 : 0);
+        rows.forEach((r, i) => g.append(s('text', { x: 0, y: y0 + i * lh + 4, class: r.c, 'text-anchor': 'middle' }, r.t)));
+        if (n.key) g.append(s('text', { x: 0, y: y0 + rows.length * lh + 6, class: 'dg-neo-key', 'text-anchor': 'middle' }, '⚷ ' + (n.key.length > 14 ? n.key.slice(0, 13) + '…' : n.key)));
+      }
       n.el = g;
       gNodes.append(g);
       continue;
@@ -156,14 +170,14 @@ export function diagram(spec, opts = {}) {
 
   // zoom and pan
   const keep = opts.keep || {};
-  const scroller = h('div', { class: 'dg-scroll', style: opts.maxHeight ? `max-height:${opts.maxHeight}px` : null,
+  const scroller = h('div', { class: 'dg-scroll', style: opts.maxHeight ? (neo ? `height:${opts.maxHeight}px` : `max-height:${opts.maxHeight}px`) : null,
     onscroll: () => { keep.left = scroller.scrollLeft; keep.top = scroller.scrollTop; } }, svg);
   let zoom = 1;
   const apply = () => { svg.style.width = W * zoom + 'px'; svg.style.height = H * zoom + 'px'; pct.textContent = Math.round(zoom * 100) + '%'; };
   // dragging: circles and label pills move; a click that does not move still lists the class's records
   const GROW = 60;
   const resize = () => {
-    const need = [Math.max(...spec.nodes.map(n => n.x + n.r)) + GROW, Math.max(...spec.nodes.map(n => n.y + n.r)) + GROW];
+    const need = [Math.max(...spec.nodes.map(n => n.x + n.r)) + GROW, Math.max(...spec.nodes.map(n => n.y + n.r)) + GROW + (icons ? 56 : 0)];
     if (need[0] > W || need[1] > H) { W = Math.max(W, need[0]); H = Math.max(H, need[1]); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); apply(); }
   };
   const save = () => {
@@ -251,6 +265,8 @@ export function diagram(spec, opts = {}) {
       spec.nodes.some(n => n.style === 'dim') ? h('span', {}, h('i', { class: 'dimbox' }), spec.kind === 'instances' ? 'More records, not drawn' : 'Other module') : null);
   const el = h('div', { class: 'dg' }, bar, scroller, legend);
   el.fit = fit;
+  el.select = nodeId => { for (const n of spec.nodes) n.el?.classList.toggle('sel', n.id === nodeId); };
+  if (opts.selected && neo) el.select(opts.selected);
   if (neo) resize();
   label();
   if (keep.zoom) {                    // a redraw (expand / collapse) keeps the zoom and the part of the picture in view
